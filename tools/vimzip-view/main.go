@@ -1,12 +1,13 @@
 // vimzip-view: images and PDFs for vim, which has no pixels.
 //
-//	vimzip-view image FILE COLS ROWS [256]
+//	vimzip-view image FILE COLS ROWS [256] [CELLWxCELLH]
 //	  first line: "WIDTHxHEIGHT FORMAT"; then the picture fitted into COLS x ROWS cells, one line per
 //	  row of cells as runs "COUNT:TOP:BOTTOM" (each cell is a half block: two square pixels), the
-//	  colors as rrggbb in 16 steps a channel, or xterm-256 numbers with the 256 argument
+//	  colors as rrggbb in 16 steps a channel, or xterm-256 numbers with the 256 argument; with a
+//	  cell's size in screen pixels (8x16), never larger than the picture is (a README's badges)
 //	vimzip-view pdf FILE
 //	  the text, pages separated by form feeds (for when pdftotext is not installed)
-//	vimzip-view cells FILE COLS ROWS [256]
+//	vimzip-view cells FILE COLS ROWS [256] [CELLWxCELLH]
 //	  finer than half blocks with Unicode 16's octants (see cells.go)
 //	vimzip-view sixel|kitty FILE COLS ROWS CELLW CELLH
 //	  the picture in real pixels, for terminals that can draw them (see pixels.go)
@@ -42,9 +43,8 @@ func main() {
 	var err error
 	switch {
 	case len(os.Args) >= 5 && os.Args[1] == "image":
-		cols, _ := strconv.Atoi(os.Args[3])
-		rows, _ := strconv.Atoi(os.Args[4])
-		err = picture(os.Args[2], max(cols, 1), max(rows, 1), len(os.Args) > 5 && os.Args[5] == "256")
+		cols, rows, palette := fit(os.Args[2], os.Args[3:])
+		err = picture(os.Args[2], cols, rows, palette)
 	case len(os.Args) == 7 && (os.Args[1] == "sixel" || os.Args[1] == "kitty"):
 		var n [4]int
 		for i := range n {
@@ -53,18 +53,41 @@ func main() {
 		}
 		err = pixels(os.Args[1], os.Args[2], n[0], n[1], n[2], n[3])
 	case len(os.Args) >= 5 && os.Args[1] == "cells":
-		cols, _ := strconv.Atoi(os.Args[3])
-		rows, _ := strconv.Atoi(os.Args[4])
-		err = cells(os.Args[2], max(cols, 1), max(rows, 1), len(os.Args) > 5 && os.Args[5] == "256")
+		cols, rows, palette := fit(os.Args[2], os.Args[3:])
+		err = cells(os.Args[2], cols, rows, palette)
 	case len(os.Args) == 3 && os.Args[1] == "pdf":
 		err = text(os.Args[2])
 	default:
-		err = fmt.Errorf("usage: vimzip-view image FILE COLS ROWS [256] | pdf FILE | cells FILE COLS ROWS [256] | sixel|kitty FILE COLS ROWS CELLW CELLH")
+		err = fmt.Errorf("usage: vimzip-view image FILE COLS ROWS [256] [CELLWxCELLH] | pdf FILE | cells FILE COLS ROWS [256] [CELLWxCELLH] | sixel|kitty FILE COLS ROWS CELLW CELLH")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "vimzip-view:", err)
 		os.Exit(1)
 	}
+}
+
+// COLS ROWS [256] [CELLWxCELLH]: the cells for the picture (with a cell's size, no more than it
+// takes at its own size), and whether colors are xterm-256 numbers
+func fit(path string, args []string) (int, int, bool) {
+	cols, _ := strconv.Atoi(args[0])
+	rows, _ := strconv.Atoi(args[1])
+	cols, rows = max(cols, 1), max(rows, 1)
+	palette := false
+	for _, a := range args[2:] {
+		var cw, ch int
+		if a == "256" {
+			palette = true
+		} else if n, _ := fmt.Sscanf(a, "%dx%d", &cw, &ch); n == 2 && cw > 0 && ch > 0 {
+			if f, err := os.Open(path); err == nil {
+				if c, _, err := image.DecodeConfig(bufio.NewReader(f)); err == nil && c.Width > 0 && c.Height > 0 {
+					cols = min(cols, (c.Width+cw-1)/cw)
+					rows = min(rows, (c.Height+ch-1)/ch)
+				}
+				f.Close()
+			}
+		}
+	}
+	return cols, rows, palette
 }
 
 func picture(path string, cols, rows int, palette bool) error {

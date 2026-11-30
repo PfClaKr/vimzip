@@ -46,7 +46,10 @@ Opens the file tree and the files you had open last time. Files save themselves.
   depth, the function or block you are in kept at the top while scrolling, the definition in a popup
   (`Alt+F12` / `Space cd`), the project's symbols from the language server (`Space fS`), the mouse
   resting on code shows its problem or documentation, and a Markdown preview beside the file
-  (`Ctrl+Shift+v` / `Space cv`)
+  (`Ctrl+Shift+v` / `Space cv`) as VSCode's: tables drawn and fitted to the width, code in its
+  language's colors, pictures (also `<img>`, badges and ones on the web, kept in
+  `~/.cache/vimzip/md`; SVG with `rsvg-convert` installed), GitHub's `> [!NOTE]` notes and README
+  HTML (`<p align>`, `<details>`, `<kbd>`, `<br>`). `let g:vimzip_md_web_images = 0` fetches nothing
 - **Git**: status, line blame, file history, a timeline under the tree, change marks at the window
   edge, merge conflicts colored with a key for each choice (`Space mc` / `mi` / `mb`), switch branch
   (`Space go`, or click it in the status bar), push and pull (`Space gP` / `Space gF`)
