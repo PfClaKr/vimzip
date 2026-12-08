@@ -3843,7 +3843,7 @@ function! s:Docs() abort
   elseif exists(':Man') == 2
     " (on a blank, :Man stopped at "E471: Argument required", on a { at "E219: Missing {")
     if expand('<cword>') =~# '^[[:alnum:]_][[:alnum:]_.:-]*$'
-      execute 'Man' expand('<cword>')
+      call s:Split('Man ' . expand('<cword>'))
     endif
   else
     call s:Say('No documentation: a language server (:Lsp) or man is needed')
@@ -6143,7 +6143,9 @@ function! s:MdPreview() abort
     return
   endif
   let from = win_getid()
-  execute 'rightbelow vertical' max([40, winwidth(0) / 2]) 'new'
+  if !s:Split('rightbelow vertical ' . max([40, winwidth(0) / 2]) . 'new')
+    return
+  endif
   setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted wrap linebreak breakindent nonumber
   setlocal norelativenumber nocursorline signcolumn=no nolist nomodeline foldcolumn=0 filetype=vimzipmdpreview
   nnoremap <buffer> <silent> q :close<CR>
@@ -6457,7 +6459,7 @@ function! s:GitRun(cmd, ...) abort
       return
     endif
   endif
-  execute a:cmd
+  call s:Split(a:cmd)
 endfunction
 nnoremap <silent> <leader>gs :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git')<CR>
 nnoremap <silent> <leader>gc :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>CommitPopup()', 1)<CR>
