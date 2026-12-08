@@ -2735,7 +2735,11 @@ function! s:SessionSave() abort
     endfor
   endfor
   execute 'noautocmd tabnext' here
-  execute 'mksession!' fnameescape(s:session)
+  " (written aside, then put in place: one cut short, a full disk or vim killed while quitting, came
+  " back as half a session that left windows able to shrink to nothing)
+  let tmp = s:session . '.tmp'
+  execute 'mksession!' fnameescape(tmp)
+  call rename(tmp, s:session)
 endfunction
 
 " switch project in place (Space fp / :Project): save this one's tabs, close its tabs, terminals
@@ -3039,7 +3043,7 @@ function! s:Prune(...) abort
         \      ['words/*.txt', 90, {f -> Hashed(f) || isdirectory(Path(f))}],
         \      ['systags/*.tags', 90, {f -> Hashed(f) || filereadable(Path(f))}],
         \      ['tags/*-tags', 90, {f -> 1}],
-        \      ['words/*.tmp', 1, {f -> 0}], ['tags/*.temp', 1, {f -> 0}],
+        \      ['words/*.tmp', 1, {f -> 0}], ['tags/*.temp', 1, {f -> 0}], ['sessions/*.tmp', 1, {f -> 0}],
         \      ['backup/*', 7, {f -> 0}],
         \      ['cmake/*', 90, {f -> Hashed(f) || isdirectory(substitute(fnamemodify(f, ':t'), '%', '/', 'g'))}]]
   for [pat, days, Exists] in rules
