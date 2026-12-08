@@ -1791,6 +1791,7 @@ function! s:WheelFrame(timer) abort
       " screen once more (a frame 66 ms instead of 16 at full speed)
       call s:Brackets(w)
       call s:Sticky(w)
+      call s:AleNear(w, 0)
     endif
     " (at the end of the file, or the window gone: no more of it)
     let s:wheel[id] = win_id2win(w) && line('w0', w) != top ? n - step : 0
@@ -4192,6 +4193,44 @@ augroup vimzip_problems
   autocmd!
   autocmd User ALELintPost call s:ProblemsUpdate()
 augroup END
+" ALE marks each problem with a match, and vim goes through all the matches to draw a line: with
+" thousands (a generated file, a wrong include path: 20000 warnings) every key took a second. Over
+" 300 in a file, the problems from 100 lines above the view to 100 below it are marked, again as
+" it scrolls; the problems list, the signs and the status bar have them all.
+function! s:AleMany() abort
+  for w in gettabinfo(tabpagenr())[0].windows
+    let b = winbufnr(w)
+    let items = getbufvar(b, 'ale_highlight_items', [])
+    " (a new list from ALE, not the part of one cut here)
+    if items isnot getbufvar(b, 'vimzip_ale_cut', 0)
+      call setbufvar(b, 'vimzip_ale_all', len(items) > 300 ? items : [])
+      call s:AleNear(w, 1)
+    endif
+  endfor
+endfunction
+function! s:AleNear(w, force) abort
+  let b = winbufnr(a:w)
+  let all = getbufvar(b, 'vimzip_ale_all', [])
+  if empty(all) || !exists('*ale#highlight#UpdateHighlights')
+    return
+  endif
+  let [top, bot] = [line('w0', a:w), line('w$', a:w)]
+  let near = getwinvar(a:w, 'vimzip_ale_near', [0, 0, 0])
+  if !a:force && near[2] is all && (near[0] <= 1 || top - near[0] >= 30) && (near[1] >= line('$', a:w) || near[1] - bot >= 30)
+    return
+  endif
+  let [lo, hi] = [max([1, top - 100]), bot + 100]
+  let cut = filter(copy(all), 'get(v:val, "end_lnum", v:val.lnum) >= lo && v:val.lnum <= hi')
+  call setbufvar(b, 'ale_highlight_items', cut)
+  call setbufvar(b, 'vimzip_ale_cut', cut)
+  call setwinvar(a:w, 'vimzip_ale_near', [lo, hi, all])
+  call win_execute(a:w, 'call ale#highlight#UpdateHighlights()')
+endfunction
+augroup vimzip_ale_many
+  autocmd!
+  autocmd User ALELintPost call s:AleMany()
+  autocmd WinEnter,BufWinEnter * call s:AleNear(win_getid(), 1)
+augroup END
 
 " Ctrl+Shift+b / Space cb: build the project in a panel at the bottom (VSCode's build task): CMake
 " (into the project's build folder: its compile_commands.json is then the project's own), make,
@@ -5090,6 +5129,7 @@ function! s:ViewNow() abort
     if index(here, w) >= 0
       call s:Brackets(w)
       call s:Sticky(w)
+      call s:AleNear(w, 0)
     endif
   endfor
   " (a window that is gone: its lines too; one on another tab page keeps them for coming back, a
