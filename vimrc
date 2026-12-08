@@ -167,17 +167,51 @@ augroup vimzip_mkdir
   autocmd BufWritePre * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://' && !isdirectory(expand('<afile>:p:h'))
         \ | call mkdir(expand('<afile>:p:h'), 'p') | endif
 augroup END
+" a file changed on disk while it has changes here (another vim, git, a formatter): no question
+" (vim's OK / Load, then "really write? (y/n)"), which the autosave asked on leaving vim's window
+" and the next keys typed answered: l loaded the file's version over the changes. A line says so,
+" the autosave leaves the file alone, and Ctrl+s asks which to keep. Changed and not edited here:
+" read again, as 'autoread' does.
+function! s:DiskChanged() abort
+  let b = str2nr(expand('<abuf>'))
+  let name = fnamemodify(bufname(b), ':~:.')
+  if v:fcs_reason ==# 'conflict'
+    let v:fcs_choice = ''
+    call setbufvar(b, 'vimzip_disk_changed', 1)
+    let msg = name . ' changed on disk too: not saved by itself (Ctrl+s: keep yours or load that one)'
+  elseif v:fcs_reason ==# 'deleted'
+    let v:fcs_choice = ''
+    let msg = name . ' was deleted on disk (saving writes it again)'
+  else
+    let v:fcs_choice = v:fcs_reason =~# '^\(changed\|mode\)$' && !getbufvar(b, '&modified') ? 'reload' : ''
+    return
+  endif
+  " (shown once vim may draw: not from inside the check)
+  call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
+endfunction
+augroup vimzip_disk
+  autocmd!
+  autocmd FileChangedShell * call s:DiskChanged()
+  autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed
+augroup END
 function! s:AutoSave() abort
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
         \ && &filetype !~# '^\(gitcommit\|gitrebase\)$'
     " a failed save says so (no permission, disk full, an encoding that cannot be written):
     " silently the file stayed as it was while the tab looked saved
     try
-      " changed on disk meanwhile (another vim, git, a formatter): first vim's usual question, keep
-      " this version (OK, then "really write?" confirms) or load the file's (Load); the bare
-      " "really write? (y/n)" alone offered no way to get the file's version
+      " (changed on disk meanwhile: see s:DiskChanged)
       checktime %
+      if get(b:, 'vimzip_disk_changed', 0)
+        return
+      endif
       let s:autosaving = 1
+      " (a file with thousands of problems: ALE took seconds after each save, vim frozen meanwhile,
+      " 6 s with 20000; such a file is checked again on Ctrl+s, see s:AleMany)
+      let lint = get(g:, 'ale_lint_on_save', 1)
+      if s:AleHeavy(bufnr(''))
+        let g:ale_lint_on_save = 0
+      endif
       silent update
     catch
       echohl ErrorMsg
@@ -185,6 +219,9 @@ function! s:AutoSave() abort
       echohl None
     finally
       let s:autosaving = 0
+      if exists('lint')
+        let g:ale_lint_on_save = lint
+      endif
     endtry
   endif
 endfunction
@@ -344,7 +381,7 @@ function! s:Theme(name) abort
   if empty(a:name)
     echo join(VimzipThemes(1), '  ')
   elseif index(VimzipThemes(1), a:name) < 0
-    echohl ErrorMsg | echo 'No theme: ' . a:name | echohl None
+    call s:Say('No theme: ' . a:name, 'ErrorMsg')
   else
     let g:vimzip_theme = a:name
     call s:Highlights()
@@ -691,7 +728,7 @@ endfunction
 function! s:CMakeHere() abort
   let root = s:CMakeRoot(expand('%:p'))
   if root ==# ''
-    echo 'No CMakeLists.txt above this file'
+    call s:Say('No CMakeLists.txt above this file')
     return
   endif
   call s:CMakeConfigure(root, s:CMakeDir(root))
@@ -799,13 +836,13 @@ function! s:GoDef() abort
   let w = expand('<cword>')
   if w ==# '' | return | endif
   if empty(taglist('^' . w . '$')) && !(c && s:SysTags())
-    echohl WarningMsg | echo 'No definition found: ' . w | echohl None
+    call s:Say('No definition found: ' . w, 'WarningMsg')
     return
   endif
   try
     execute 'tjump' w
   catch /E426\|E433/
-    echohl WarningMsg | echo 'No definition found: ' . w | echohl None
+    call s:Say('No definition found: ' . w, 'WarningMsg')
   endtry
 endfunction
 
@@ -948,7 +985,7 @@ function! s:LspSet(id, ...) abort
     return
   endif
   if a:0 && a:1 !~? '^\(on\|off\|1\|0\)$'
-    echohl WarningMsg | echo 'Lsp ' . a:id . ' on, or off (not ' . a:1 . ')' | echohl None
+    call s:Say('Lsp ' . a:id . ' on, or off (not ' . a:1 . ')', 'WarningMsg')
     return
   endif
   let [state, server, linter] = s:LspState(lang)
@@ -1158,7 +1195,10 @@ function! s:ToggleTimeline() abort
   else
     NERDTree
   endif
-  belowright split
+  if !s:Split('belowright split')
+    call win_gotoid(from)
+    return
+  endif
   execute 'resize' s:PanelSize('timeline')
   setlocal winfixheight
   let s:set[win_getid()] = winheight(0)
@@ -1268,7 +1308,7 @@ function! s:TimelineOpen() abort
       endif
     endif
   catch
-    echohl WarningMsg | echo 'Timeline: ' . v:exception | echohl None
+    call s:Say('Timeline: ' . v:exception, 'WarningMsg')
   endtry
   " old on the left, new on the right, like VSCode; past versions stay out of the tab bar
   for d in filter(range(1, winnr('$')), 'getwinvar(v:val, "&diff") || win_getid(v:val) == s:tl.diffwin')
@@ -1323,7 +1363,17 @@ function! s:QuitIfOnlyPanels() abort
   let unsaved = filter(getbufinfo({'bufmodified': 1}), 'getbufvar(v:val.bufnr, "&buftype") ==# ""')
   let files = sort(getbufinfo({'buflisted': 1}), {a, b -> b.lastused - a.lastused})
   if get(s:, 'quitting', 0) && empty(unsaved)
-    qall  " :q in the last file
+    " :q in the last file. (A program in a terminal that did not end in the second vim gives it after
+    " the hangup: E947, and vim stayed with the panels alone; it is killed.)
+    try
+      qall
+    catch /^Vim\%((\a\+)\)\=:E947:/
+      for t in term_list()
+        call job_stop(term_getjob(t), 'kill')
+      endfor
+      sleep 200m
+      qall!
+    endtry
   endif
   let s:quitting = 0
   " only panels are left (the last editor window was closed): show a file again, the unsaved one
@@ -1342,7 +1392,7 @@ function! s:QuitIfOnlyPanels() abort
   endif
   call s:Layout()
   if !empty(unsaved)
-    echohl ErrorMsg | echo 'No write since last change (:w name to save, :q! to discard)' | echohl None
+    call s:Say('No write since last change (:w name to save, :q! to discard)', 'ErrorMsg')
   endif
 endfunction
 
@@ -1726,8 +1776,17 @@ let g:NERDTreeMouseMode = 3
 " (in Normal mode; popups, terminal windows, the other modes scroll as vim does)
 let s:wheel = {}
 let s:wheel_clock = reltime()
+let s:wheel_last = [0, -1.0]
 function! s:Wheel(lines, key) abort
   let w = getmousepos().winid
+  " (steps coming one after the other are for the window they began in, as in VSCode: a touchpad
+  " goes on after the fingers leave it, and the pointer passing over the tree meanwhile scrolled
+  " the tree too)
+  let now = reltimefloat(reltime(s:wheel_clock))
+  if s:wheel_last[0] && w != s:wheel_last[0] && now - s:wheel_last[1] < 0.3 && win_id2win(s:wheel_last[0])
+    let w = s:wheel_last[0]
+  endif
+  let s:wheel_last = [w, now]
   if !get(g:, 'vimzip_smooth_scroll', 1) || !w || win_gettype(w) !=# ''
         \ || getbufvar(winbufnr(w), '&buftype') ==# 'terminal'
     call feedkeys(a:key, 'n')
@@ -1754,6 +1813,7 @@ function! s:WheelFrame(timer) abort
       " screen once more (a frame 66 ms instead of 16 at full speed)
       call s:Brackets(w)
       call s:Sticky(w)
+      call s:AleNear(w, 0)
     endif
     " (at the end of the file, or the window gone: no more of it)
     let s:wheel[id] = win_id2win(w) && line('w0', w) != top ? n - step : 0
@@ -1787,6 +1847,9 @@ augroup vimzip_status
   autocmd WinResized,VimResized * call s:BarRefresh()
   " ++nested: the tree stepping aside (or back) takes the timeline under it along
   autocmd VimResized * ++nested call s:Layout()
+  " (once the popup is gone and vim is back in the window it was in)
+  autocmd WinEnter * if get(s:, 'layout_later', 0) && win_gettype() !=# 'popup'
+        \ | let s:layout_later = 0 | call timer_start(0, {-> s:Layout()}) | endif
   autocmd WinResized * call s:Resized()
 augroup END
 let s:modes = {'n': ['NORMAL', 'Normal'], 'i': ['INSERT', 'Insert'], 'R': ['REPLACE', 'Replace'],
@@ -2177,10 +2240,14 @@ function! s:ToggleTerm() abort
   call s:EditWin()
   let s:term_from = win_getid()
   if bufexists(t) && term_getstatus(t) =~# 'running'
-    execute 'botright sbuffer' t
+    if !s:Split('botright sbuffer ' . t)
+      return
+    endif
     execute 'resize' s:PanelSize('term')
   else
-    execute 'botright terminal ++rows=' . s:PanelSize('term') . ' ++kill=hup ++close'
+    if !s:Split('botright terminal ++rows=' . s:PanelSize('term') . ' ++kill=hup ++close')
+      return
+    endif
     call s:TermKeys()
     let s:term = bufnr('')
   endif
@@ -2204,7 +2271,7 @@ function! s:ToggleAi() abort
     let cmd = get(filter(['claude', 'codex', 'gemini', 'aider', 'opencode'], 'executable(v:val)'), 0, '')
   endif
   if cmd ==# '' && !bufexists(t)
-    echohl WarningMsg | echo 'No AI agent found. Set one, e.g.: export VIMZIP_AI=claude' | echohl None
+    call s:Say('No AI agent found. Set one, e.g.: export VIMZIP_AI=claude', 'WarningMsg')
     return
   endif
   call s:EditWin()
@@ -2212,10 +2279,16 @@ function! s:ToggleAi() abort
   call s:Layout('ai')
   let width = s:PanelWidths('ai').ai
   if bufexists(t) && term_getstatus(t) =~# 'running'
-    execute 'botright vertical sbuffer' t
+    if !s:Split('botright vertical sbuffer ' . t)
+      call s:Layout()
+      return
+    endif
     execute 'vertical resize' width
   else
-    execute 'botright vertical' width 'new'
+    if !s:Split('botright vertical ' . width . 'new')
+      call s:Layout()
+      return
+    endif
     let blank = bufnr('')
     let s:ai = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup',
           \ 'term_finish': 'close', 'term_name': 'AI: ' . cmd})
@@ -2321,6 +2394,12 @@ function! s:PanelWidths(...) abort
   return want
 endfunction
 function! s:Layout(...) abort
+  " (from a terminal in a popup, the file and text search: the tree could neither close nor open
+  " there, E121 from NERDTree; done once it closes)
+  if win_gettype() ==# 'popup'
+    let s:layout_later = 1
+    return
+  endif
   let here = win_getid()
   let want = s:PanelWidths(get(a:, 1, ''))
   let g:NERDTreeWinSize = s:PanelSize('tree')
@@ -2565,7 +2644,9 @@ function! s:NewTerm(vert) abort
   if index(s:panels, &filetype) >= 0
     call s:EditWin()  " (beside the editor, not splitting the tree or the outline)
   endif
-  execute (a:vert ? 'vertical ' : '') . 'terminal ++kill=hup ++close'
+  if !s:Split((a:vert ? 'vertical ' : '') . 'terminal ++kill=hup ++close')
+    return
+  endif
   call s:TermKeys()
 endfunction
 
@@ -2663,7 +2744,7 @@ function! s:OpenProject(dir) abort
   let dir = fnamemodify(expand(trim(a:dir)), ':p')
   let dir = dir =~# '.\/$' ? dir[:-2] : dir
   if !isdirectory(dir)
-    echohl WarningMsg | echo 'Not a folder: ' . a:dir | echohl None
+    call s:Say('Not a folder: ' . a:dir, 'WarningMsg')
     return
   endif
   silent! wall
@@ -3484,9 +3565,9 @@ function! s:PdfShow(buf, out, err, tool) abort
 endfunction
 function! s:ViewExternal() abort
   if s:OpenExternal(s:ViewFile(bufnr('')))
-    echo 'Opened in the system viewer: ' . expand('%:t')
+    call s:Say('Opened in the system viewer: ' . expand('%:t'))
   else
-    echohl WarningMsg | echo 'No system viewer here (xdg-open), e.g. over ssh' | echohl None
+    call s:Say('No system viewer here (xdg-open), e.g. over ssh', 'WarningMsg')
   endif
 endfunction
 " a file or link in the system's own program (viewer, browser): 0 where there is none (over ssh)
@@ -3565,22 +3646,22 @@ xnoremap <C-c> y
 " panels: Space e explorer, Space o outline, Space a AI agent (and VSCode's keys)
 nnoremap <silent> <F2> :<C-u>call <SID>Explorer()<CR>
 nnoremap <silent> <C-S-e> :<C-u>call <SID>Explorer()<CR>
-tnoremap <silent> <C-S-e> <C-w>:call <SID>Explorer()<CR>
+tnoremap <silent> <C-S-e> <C-w>:if <SID>NotInPopup() <Bar> call <SID>Explorer() <Bar> endif<CR>
 nnoremap <silent> <leader>e :<C-u>call <SID>Explorer()<CR>
 nnoremap <silent> <F3> :<C-u>call <SID>Outline()<CR>
 nnoremap <silent> <leader>o :<C-u>call <SID>Outline()<CR>
 nnoremap <silent> <C-M-i> :<C-u>call <SID>ToggleAi()<CR>
-tnoremap <silent> <C-M-i> <C-w>:call <SID>ToggleAi()<CR>
+tnoremap <silent> <C-M-i> <C-w>:if <SID>NotInPopup() <Bar> call <SID>ToggleAi() <Bar> endif<CR>
 nnoremap <silent> <leader>a :<C-u>call <SID>ToggleAi()<CR>
 
 " terminal: Space t; inside a terminal Ctrl+w s / v open another one below / beside (like windows)
 nnoremap <silent> <F4> :<C-u>call <SID>ToggleTerm()<CR>
-tnoremap <silent> <F4> <C-w>:call <SID>ToggleTerm()<CR>
+tnoremap <silent> <F4> <C-w>:if <SID>NotInPopup() <Bar> call <SID>ToggleTerm() <Bar> endif<CR>
 nnoremap <silent> <leader>tt :<C-u>call <SID>ToggleTerm()<CR>
 nnoremap <silent> <leader>ts :<C-u>call <SID>NewTerm(0)<CR>
 nnoremap <silent> <leader>tv :<C-u>call <SID>NewTerm(1)<CR>
-tnoremap <silent> <C-w>s <C-w>:call <SID>NewTerm(0)<CR>
-tnoremap <silent> <C-w>v <C-w>:call <SID>NewTerm(1)<CR>
+tnoremap <silent> <C-w>s <C-w>:if <SID>NotInPopup() <Bar> call <SID>NewTerm(0) <Bar> endif<CR>
+tnoremap <silent> <C-w>v <C-w>:if <SID>NotInPopup() <Bar> call <SID>NewTerm(1) <Bar> endif<CR>
 
 " windows: vim's Ctrl+w keys (s / v split, q close, = equal ...), plus Ctrl+h/j/k/l to move
 " Ctrl+w s / v / n in a side panel split the editor instead (a split tree or terminal is no use)
@@ -3732,7 +3813,7 @@ function! s:OpenAtCursor() abort
 endfunction
 nnoremap <silent> <C-LeftMouse> :<C-u>call <SID>CtrlClick()<CR>
 inoremap <silent> <C-LeftMouse> <C-o>:call <SID>CtrlClick()<CR>
-tnoremap <silent> <C-LeftMouse> <C-w>:call <SID>CtrlClick()<CR>
+tnoremap <silent> <C-LeftMouse> <C-w>:if <SID>NotInPopup() <Bar> call <SID>CtrlClick() <Bar> endif<CR>
 nnoremap <silent> gx :<C-u>call <SID>OpenAtCursor()<CR>
 
 " code: vim's gd / gr / K / ]e [e, VSCode's F12, Space c for the rest
@@ -3760,11 +3841,12 @@ function! s:Docs() abort
   if s:LspHere()
     ALEHover
   elseif exists(':Man') == 2
-    if expand('<cword>') !=# ''  " (on a blank, :Man stopped at "E471: Argument required")
-      execute 'Man' expand('<cword>')
+    " (on a blank, :Man stopped at "E471: Argument required", on a { at "E219: Missing {")
+    if expand('<cword>') =~# '^[[:alnum:]_][[:alnum:]_.:-]*$'
+      call s:Split('Man ' . expand('<cword>'))
     endif
   else
-    echo 'No documentation: a language server (:Lsp) or man is needed'
+    call s:Say('No documentation: a language server (:Lsp) or man is needed')
   endif
 endfunction
 nnoremap <silent> gr :<C-u>call <SID>Refs()<CR>
@@ -3774,7 +3856,7 @@ nmap [e <Plug>(ale_previous_wrap)
 " (on a line without one: a word saying so, not nothing at all)
 function! s:ErrorDetail() abort
   if exists('g:loaded_ale') && empty(ale#util#FindItemAtCursor(bufnr(''))[1])
-    echo 'No error or warning on this line'
+    call s:Say('No error or warning on this line')
   else
     ALEDetail
   endif
@@ -3800,10 +3882,34 @@ function! s:Say(msg, ...) abort
   echo msg
   echohl None
 endfunction
+" the panel keys in a terminal in a popup (the file and text search): vim keeps the focus there,
+" and they stopped at E863 / E994
+function! s:NotInPopup() abort
+  if win_gettype() !=# 'popup'
+    return 1
+  endif
+  call s:Say('Esc closes this first', 'WarningMsg')
+  return 0
+endfunction
+" a panel's split: on a screen too small for it a line says so (vim's E36 stopped at Press ENTER)
+function! s:Split(cmd) abort
+  try
+    execute a:cmd
+    return 1
+  catch /^Vim\%((\a\+)\)\=:E36:/
+    call s:Say('No room for it: a bigger terminal, or a panel closed', 'WarningMsg')
+    return 0
+  endtry
+endfunction
 " Space cr: rename the symbol at the cursor everywhere (VSCode's F2; vimzip's F2 is the tree): the
 " language server's rename, or without one the word in this file
 function! s:Rename() abort
   let w = expand('<cword>')
+  if !&modifiable
+    " (the tree, a help page: asked for the new name, then E21)
+    call s:Say('Nothing to rename here: this cannot be changed')
+    return
+  endif
   if w !~# '^\h\w*$'
     call s:Say('No name under the cursor')
     return
@@ -3953,9 +4059,17 @@ endfunction
 " a save that is not the user's (the autosave, :wall before a build): no formatting
 function! s:QuietWrite(cmd) abort
   let s:autosaving = 1
+  " (not a file changed on disk as well, see s:DiskChanged: left out as if it had no changes)
+  let keep = map(filter(getbufinfo({'bufmodified': 1}), 'get(v:val.variables, "vimzip_disk_changed", 0)'), 'v:val.bufnr')
   try
+    for b in keep
+      call setbufvar(b, '&modified', 0)
+    endfor
     execute 'silent!' a:cmd
   finally
+    for b in keep
+      call setbufvar(b, '&modified', 1)
+    endfor
     let s:autosaving = 0
   endtry
 endfunction
@@ -3994,6 +4108,33 @@ function! s:Save() abort
     catch
       call s:Say(substitute(v:exception, '^Vim(\a\+):', '', ''), 'ErrorMsg')
     endtry
+    return
+  endif
+  if get(b:, 'vimzip_disk_changed', 0)
+    let c = confirm(expand('%:t') . ' changed on disk since it was opened. Keep:', "&Yours (write it over that one)\n&That one (load it; u brings yours back)\n&Cancel", 3)
+    redraw
+    if c == 1
+      " (:write! still asks "really write?": the file read again, these lines put back over it,
+      " then written; u goes back to the file's version)
+      let view = winsaveview()
+      let [lines, opts] = [getline(1, '$'), [&fileformat, &fileencoding, &bomb, &endofline]]
+      try
+        silent edit!
+        call setline(1, lines)
+        if line('$') > len(lines)
+          silent execute (len(lines) + 1) . ',$delete _'
+        endif
+        let [&l:fileformat, &l:fileencoding, &l:bomb, &l:endofline] = opts
+        silent write
+        call winrestview(view)
+        call s:Say('Saved ' . expand('%:t') . ' (yours)')
+      catch
+        call s:Say(substitute(v:exception, '^Vim(\a\+):', '', ''), 'ErrorMsg')
+      endtry
+    elseif c == 2
+      silent edit!
+      call s:Say('Loaded ' . expand('%:t') . ' from disk (u: yours again)')
+    endif
     return
   endif
   if !&modified
@@ -4099,7 +4240,9 @@ function! s:Problems() abort
   endif
   call s:EditWin()
   let from = win_getid()
-  execute 'botright copen' max([6, min([12, len(items) + 1])])
+  if !s:Split('botright copen ' . max([6, min([12, len(items) + 1])]))
+    return
+  endif
   call win_gotoid(from)
   call s:Say(empty(items) ? 'No problems have been found in the open files' : '')
 endfunction
@@ -4119,6 +4262,57 @@ endfunction
 augroup vimzip_problems
   autocmd!
   autocmd User ALELintPost call s:ProblemsUpdate()
+augroup END
+" ALE marks each problem with a match, and vim goes through all the matches to draw a line: with
+" thousands (a generated file, a wrong include path: 20000 warnings) every key took a second. Over
+" 300 in a file, the problems from 100 lines above the view to 100 below it are marked, again as
+" it scrolls; the problems list, the signs and the status bar have them all.
+function! s:AleHeavy(b) abort
+  return len(get(get(get(g:, 'ale_buffer_info', {}), a:b, {}), 'loclist', [])) > 2000
+endfunction
+function! s:AleMany() abort
+  for w in gettabinfo(tabpagenr())[0].windows
+    let b = winbufnr(w)
+    let items = getbufvar(b, 'ale_highlight_items', [])
+    " (a file with thousands of problems is checked again on Ctrl+s, not on each autosave: see
+    " s:AutoSave. Said once.)
+    if !s:AleHeavy(b)
+      call setbufvar(b, 'vimzip_ale_heavy', 0)
+    elseif !getbufvar(b, 'vimzip_ale_heavy', 0)
+      call setbufvar(b, 'vimzip_ale_heavy', 1)
+      let msg = printf('%s: %d problems, checked again on Ctrl+s (not on each autosave: it takes seconds)',
+            \ fnamemodify(bufname(b), ':t'), len(g:ale_buffer_info[b].loclist))
+      call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
+    endif
+    " (a new list from ALE, not the part of one cut here)
+    if items isnot getbufvar(b, 'vimzip_ale_cut', 0)
+      call setbufvar(b, 'vimzip_ale_all', len(items) > 300 ? items : [])
+      call s:AleNear(w, 1)
+    endif
+  endfor
+endfunction
+function! s:AleNear(w, force) abort
+  let b = winbufnr(a:w)
+  let all = getbufvar(b, 'vimzip_ale_all', [])
+  if empty(all) || !exists('*ale#highlight#UpdateHighlights')
+    return
+  endif
+  let [top, bot] = [line('w0', a:w), line('w$', a:w)]
+  let near = getwinvar(a:w, 'vimzip_ale_near', [0, 0, 0])
+  if !a:force && near[2] is all && (near[0] <= 1 || top - near[0] >= 30) && (near[1] >= line('$', a:w) || near[1] - bot >= 30)
+    return
+  endif
+  let [lo, hi] = [max([1, top - 100]), bot + 100]
+  let cut = filter(copy(all), 'get(v:val, "end_lnum", v:val.lnum) >= lo && v:val.lnum <= hi')
+  call setbufvar(b, 'ale_highlight_items', cut)
+  call setbufvar(b, 'vimzip_ale_cut', cut)
+  call setwinvar(a:w, 'vimzip_ale_near', [lo, hi, all])
+  call win_execute(a:w, 'call ale#highlight#UpdateHighlights()')
+endfunction
+augroup vimzip_ale_many
+  autocmd!
+  autocmd User ALELintPost call s:AleMany()
+  autocmd WinEnter,BufWinEnter * call s:AleNear(win_getid(), 1)
 augroup END
 
 " Ctrl+Shift+b / Space cb: build the project in a panel at the bottom (VSCode's build task): CMake
@@ -4160,8 +4354,8 @@ function! s:Build() abort
   if bufwinnr(old) > 0
     execute bufwinnr(old) . 'wincmd w'
     enew
-  else
-    execute 'botright' s:PanelSize('term') 'new'
+  elseif !s:Split('botright ' . s:PanelSize('term') . 'new')
+    return
   endif
   if bufexists(old)
     execute 'silent! bwipeout!' old
@@ -5018,6 +5212,7 @@ function! s:ViewNow() abort
     if index(here, w) >= 0
       call s:Brackets(w)
       call s:Sticky(w)
+      call s:AleNear(w, 0)
     endif
   endfor
   " (a window that is gone: its lines too; one on another tab page keeps them for coming back, a
@@ -5948,7 +6143,9 @@ function! s:MdPreview() abort
     return
   endif
   let from = win_getid()
-  execute 'rightbelow vertical' max([40, winwidth(0) / 2]) 'new'
+  if !s:Split('rightbelow vertical ' . max([40, winwidth(0) / 2]) . 'new')
+    return
+  endif
   setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted wrap linebreak breakindent nonumber
   setlocal norelativenumber nocursorline signcolumn=no nolist nomodeline foldcolumn=0 filetype=vimzipmdpreview
   nnoremap <buffer> <silent> q :close<CR>
@@ -6243,7 +6440,7 @@ nnoremap <silent> <C-S-v> :<C-u>call <SID>MdPreview()<CR>
 " outside a git repository: one line saying so (Space gd stopped at a press-ENTER error)
 function! s:InGit() abort
   if empty(FugitiveGitDir())
-    echohl WarningMsg | echo 'Not in a git repository' | echohl None
+    call s:Say('Not in a git repository', 'WarningMsg')
     return 0
   endif
   return 1
@@ -6258,11 +6455,11 @@ function! s:GitRun(cmd, ...) abort
   if get(a:, 1, 0) && &buftype ==# '' && filereadable(expand('%:p'))
     call system('git -C ' . shellescape(expand('%:p:h')) . ' ls-files --error-unmatch -- ' . shellescape(expand('%:t')))
     if v:shell_error
-      echohl WarningMsg | echo expand('%:t') . ' is not in git yet' | echohl None
+      call s:Say(expand('%:t') . ' is not in git yet', 'WarningMsg')
       return
     endif
   endif
-  execute a:cmd
+  call s:Split(a:cmd)
 endfunction
 nnoremap <silent> <leader>gs :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git')<CR>
 nnoremap <silent> <leader>gc :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>CommitPopup()', 1)<CR>
@@ -6282,7 +6479,7 @@ function! s:DiffSplit(mods, rev) abort
     endif
     execute a:mods . ' ' . (winwidth(0) >= 54 ? 'Gvdiffsplit' : 'Gdiffsplit') . ' ' . a:rev
   catch /E36:/
-    echohl WarningMsg | echo 'No room to compare: close a panel or split' | echohl None
+    call s:Say('No room to compare: close a panel or split', 'WarningMsg')
   endtry
 endfunction
 nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 1)<CR>
@@ -6359,7 +6556,7 @@ for s:k in ['<F2>', '<F3>', '<F4>', '<F5>', '<F10>', '<F11>', '<F12>', '<C-S-f>'
     execute 'xmap <silent>' s:k '<Esc>' . s:k
   endif
 endfor
-tnoremap <silent> <C-S-f> <C-w>:call <SID>Buf('Find')<CR>
+tnoremap <silent> <C-S-f> <C-w>:if <SID>NotInPopup() <Bar> call <SID>Buf('Find') <Bar> endif<CR>
 " Terminals that send nothing special for Ctrl+Shift+letter send plain Ctrl+letter, and vim then
 " matches the Ctrl+Shift mappings on it: Ctrl+f (page down, or forward a character in a shell) would
 " open the search and Ctrl+e (scroll, end of line) the tree. These come after, so plain Ctrl+f / e

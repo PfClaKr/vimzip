@@ -1,0 +1,14 @@
+diff --git a/src/window.c b/src/window.c
+index 807bc10..b23baac 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -7458,6 +7458,9 @@ scroll_to_fraction(win_T *wp, int prev_height)
+ 	lnum = wp->w_cursor.lnum;
+ 	if (lnum < 1)		// can happen when starting up
+ 	    lnum = 1;
++	// a terminal's cursor can be below its lines in the buffer
++	else if (lnum > wp->w_buffer->b_ml.ml_line_count)
++	    lnum = wp->w_buffer->b_ml.ml_line_count;
+ 	wp->w_wrow = ((long)wp->w_fraction * (long)height - 1L)
+ 							       / FRACTION_MULT;
+ 	line_size = plines_win_col(wp, lnum, (long)(wp->w_cursor.col)) - 1;
