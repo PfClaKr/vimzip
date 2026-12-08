@@ -167,16 +167,44 @@ augroup vimzip_mkdir
   autocmd BufWritePre * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://' && !isdirectory(expand('<afile>:p:h'))
         \ | call mkdir(expand('<afile>:p:h'), 'p') | endif
 augroup END
+" a file changed on disk while it has changes here (another vim, git, a formatter): no question
+" (vim's OK / Load, then "really write? (y/n)"), which the autosave asked on leaving vim's window
+" and the next keys typed answered: l loaded the file's version over the changes. A line says so,
+" the autosave leaves the file alone, and Ctrl+s asks which to keep. Changed and not edited here:
+" read again, as 'autoread' does.
+function! s:DiskChanged() abort
+  let b = str2nr(expand('<abuf>'))
+  let name = fnamemodify(bufname(b), ':~:.')
+  if v:fcs_reason ==# 'conflict'
+    let v:fcs_choice = ''
+    call setbufvar(b, 'vimzip_disk_changed', 1)
+    let msg = name . ' changed on disk too: not saved by itself (Ctrl+s: keep yours or load that one)'
+  elseif v:fcs_reason ==# 'deleted'
+    let v:fcs_choice = ''
+    let msg = name . ' was deleted on disk (saving writes it again)'
+  else
+    let v:fcs_choice = v:fcs_reason =~# '^\(changed\|mode\)$' && !getbufvar(b, '&modified') ? 'reload' : ''
+    return
+  endif
+  " (shown once vim may draw: not from inside the check)
+  call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
+endfunction
+augroup vimzip_disk
+  autocmd!
+  autocmd FileChangedShell * call s:DiskChanged()
+  autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed
+augroup END
 function! s:AutoSave() abort
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
         \ && &filetype !~# '^\(gitcommit\|gitrebase\)$'
     " a failed save says so (no permission, disk full, an encoding that cannot be written):
     " silently the file stayed as it was while the tab looked saved
     try
-      " changed on disk meanwhile (another vim, git, a formatter): first vim's usual question, keep
-      " this version (OK, then "really write?" confirms) or load the file's (Load); the bare
-      " "really write? (y/n)" alone offered no way to get the file's version
+      " (changed on disk meanwhile: see s:DiskChanged)
       checktime %
+      if get(b:, 'vimzip_disk_changed', 0)
+        return
+      endif
       let s:autosaving = 1
       silent update
     catch
@@ -3962,9 +3990,17 @@ endfunction
 " a save that is not the user's (the autosave, :wall before a build): no formatting
 function! s:QuietWrite(cmd) abort
   let s:autosaving = 1
+  " (not a file changed on disk as well, see s:DiskChanged: left out as if it had no changes)
+  let keep = map(filter(getbufinfo({'bufmodified': 1}), 'get(v:val.variables, "vimzip_disk_changed", 0)'), 'v:val.bufnr')
   try
+    for b in keep
+      call setbufvar(b, '&modified', 0)
+    endfor
     execute 'silent!' a:cmd
   finally
+    for b in keep
+      call setbufvar(b, '&modified', 1)
+    endfor
     let s:autosaving = 0
   endtry
 endfunction
@@ -4003,6 +4039,33 @@ function! s:Save() abort
     catch
       call s:Say(substitute(v:exception, '^Vim(\a\+):', '', ''), 'ErrorMsg')
     endtry
+    return
+  endif
+  if get(b:, 'vimzip_disk_changed', 0)
+    let c = confirm(expand('%:t') . ' changed on disk since it was opened. Keep:', "&Yours (write it over that one)\n&That one (load it; u brings yours back)\n&Cancel", 3)
+    redraw
+    if c == 1
+      " (:write! still asks "really write?": the file read again, these lines put back over it,
+      " then written; u goes back to the file's version)
+      let view = winsaveview()
+      let [lines, opts] = [getline(1, '$'), [&fileformat, &fileencoding, &bomb, &endofline]]
+      try
+        silent edit!
+        call setline(1, lines)
+        if line('$') > len(lines)
+          silent execute (len(lines) + 1) . ',$delete _'
+        endif
+        let [&l:fileformat, &l:fileencoding, &l:bomb, &l:endofline] = opts
+        silent write
+        call winrestview(view)
+        call s:Say('Saved ' . expand('%:t') . ' (yours)')
+      catch
+        call s:Say(substitute(v:exception, '^Vim(\a\+):', '', ''), 'ErrorMsg')
+      endtry
+    elseif c == 2
+      silent edit!
+      call s:Say('Loaded ' . expand('%:t') . ' from disk (u: yours again)')
+    endif
     return
   endif
   if !&modified
