@@ -146,6 +146,9 @@ function! s:LongUndo(event) abort
 endfunction
 augroup vimzip_undo
   autocmd!
+  " (and none for a file of more than 64 MB, a log: vim summed all of it to match an undo file, 3 s
+  " to open 260 MB, and again with each save)
+  autocmd BufReadPre * if getfsize(expand('<afile>')) > 67108864 | setlocal noundofile | endif
   autocmd BufReadPost * call s:LongUndo('read')
   autocmd BufWritePre * call s:LongUndo('before')
   autocmd BufWritePost * call s:LongUndo('write')
@@ -196,7 +199,7 @@ augroup vimzip_disk
 augroup END
 function! s:AutoSave() abort
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
-        \ && &filetype !~# '^\(gitcommit\|gitrebase\)$'
+        \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !s:TooBigToAutoSave()
     " a failed save says so (no permission, disk full, an encoding that cannot be written):
     " silently the file stayed as it was while the tab looked saved
     try
@@ -224,6 +227,19 @@ function! s:AutoSave() abort
       endif
     endtry
   endif
+endfunction
+" a file of more than 64 MB (a log, a dump): saved with Ctrl+s, not after each change, which froze
+" vim for seconds each time (3 s for 260 MB); said once
+function! s:TooBigToAutoSave() abort
+  if line2byte(line('$') + 1) <= 67108864
+    return 0
+  endif
+  if !get(b:, 'vimzip_big_said', 0)
+    let b:vimzip_big_said = 1
+    let msg = expand('%:t') . ' is too big to save after each change: Ctrl+s saves it'
+    call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
+  endif
+  return 1
 endfunction
 " the batched save waits while a prompt or the command line is up (:cdo ends at "Press ENTER", and
 " the last file it changed stayed unsaved); typing saves on leaving insert mode instead
@@ -4448,7 +4464,8 @@ function! s:Conflicts() abort
   return found
 endfunction
 function! s:ConflictMarks() abort
-  if &buftype !=# '' || (!get(b:, 'vimzip_conflicts') && search('^<<<<<<<\( \|$\)', 'nw') == 0)
+  " (not looked for in a file of more than 100000 lines, a log: half a second after each change)
+  if &buftype !=# '' || (!get(b:, 'vimzip_conflicts') && (line('$') > 100000 || search('^<<<<<<<\( \|$\)', 'nw') == 0))
     return
   endif
   call sign_unplace('vimzip_conflict', {'buffer': bufnr('')})
@@ -4911,6 +4928,11 @@ function! s:WordMark() abort
         \ =~# '^\(Statement\|Keyword\|Type\|Conditional\|Repeat\|StorageClass\|Structure\|Typedef\|PreProc\|Include\|Define\|Macro\|PreCondit\|Boolean\|Operator\|Label\|Exception\|Comment\|String\)$'
     let word = ''
   endif
+  " (nor with a very long line in view, minified code: the marks were looked for along all of it at
+  " each redraw, seconds after each change)
+  if word !=# '' && s:LongLineInView()
+    let word = ''
+  endif
   if word ==# get(w:, 'vimzip_word', '')
     return
   endif
@@ -4919,6 +4941,14 @@ function! s:WordMark() abort
     let w:vimzip_word = word
     let w:vimzip_word_match = matchadd('VimzipWord', '\V\C\<' . escape(word, '\') . '\>', -1)
   endif
+endfunction
+function! s:LongLineInView() abort
+  for l in range(line('w0'), line('w$'))
+    if col([l, '$']) > 10000
+      return 1
+    endif
+  endfor
+  return 0
 endfunction
 function! s:WordUnmark() abort
   if exists('w:vimzip_word_match')
@@ -4932,6 +4962,10 @@ augroup vimzip_word
   autocmd CursorHold * call s:WordMark()
   autocmd CursorMoved * if get(w:, 'vimzip_word', '') !=# '' && expand('<cword>') !=# w:vimzip_word | call s:WordUnmark() | endif
   autocmd InsertEnter,WinLeave * if get(w:, 'vimzip_word', '') !=# '' | call s:WordUnmark() | endif
+  " (scrolled to a very long line: in the window scrolled, the mouse's wheel's too)
+  autocmd WinScrolled * for s:id in filter(keys(v:event), 'v:val =~# "^\\d\\+$"')
+        \ | call win_execute(str2nr(s:id), 'if get(w:, "vimzip_word", "") !=# "" && s:LongLineInView() | call s:WordUnmark() | endif')
+        \ | endfor
 augroup END
 
 " indent guides: a thin line at each indent level, of the file's own width (VSCode's), drawn by vim
