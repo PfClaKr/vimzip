@@ -3315,8 +3315,23 @@ function! s:ImgRender(buf) abort
     let cmd = [s:view, s:Octants() ? 'cells' : 'image', s:ViewFile(a:buf), size[0], size[1]] + (&termguicolors ? [] : ['256'])
     let Done = {-> s:ImgShow(a:buf, out, size)}
   endif
-  call job_start(cmd, {'out_cb': {_, l -> add(out, l)}, 'err_cb': {_, l -> add(out, 'error: ' . l)},
-        \ 'close_cb': {_ -> Done()}})
+  " (the drawing for the size before is no longer wanted: dragging a border started one for each
+  " step, a big picture's dozen at once took gigabytes)
+  call s:ImgStop(a:buf)
+  let s:img_gen = get(s:, 'img_gen', 0) + 1
+  let gen = s:img_gen
+  call setbufvar(a:buf, 'vimzip_gen', gen)
+  call setbufvar(a:buf, 'vimzip_job', job_start(cmd, {'out_cb': {_, l -> add(out, l)},
+        \ 'err_cb': {_, l -> add(out, 'error: ' . l)},
+        \ 'close_cb': {_ -> bufexists(a:buf) && getbufvar(a:buf, 'vimzip_gen') == gen ? Done() : 0}}))
+endfunction
+function! s:ImgStop(buf) abort
+  let job = getbufvar(a:buf, 'vimzip_job', '')
+  if type(job) == v:t_job && job_status(job) ==# 'run'
+    call job_stop(job, 'kill')
+  endif
+  " (and what it leaves is not shown)
+  call setbufvar(a:buf, 'vimzip_gen', 0)
 endfunction
 function! s:ImgShow(buf, out, size) abort
   " (gone, or resized again while drawing: that drawing is not shown)
@@ -3608,7 +3623,7 @@ augroup vimzip_view
   autocmd SafeState,SafeStateAgain * call s:PixDraw(0)
   " (a long message or a prompt scrolled the screen, vim came back from the background: again)
   autocmd CmdlineLeave,VimResume,FocusGained * let s:pix_sig = ''
-  autocmd BufWipeout,BufUnload * call s:PixForget(str2nr(expand('<abuf>')))
+  autocmd BufWipeout,BufUnload * call s:PixForget(str2nr(expand('<abuf>'))) | call s:ImgStop(str2nr(expand('<abuf>')))
   " (the terminal's answer came after a picture was opened: in pixels now)
   autocmd TermResponseAll da1 for s:b in getbufinfo({'bufloaded': 1}) | if getbufvar(s:b.bufnr, 'vimzip_view') ==# 'image'
         \ | call setbufvar(s:b.bufnr, 'vimzip_size', []) | call s:ImgRender(s:b.bufnr) | endif | endfor
