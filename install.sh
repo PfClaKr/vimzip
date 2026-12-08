@@ -27,9 +27,12 @@ case ${1:-} in
 esac
 [ -t 0 ] || [ "$ask" = uninstall ] || ask=0
 
+# an rc file that cannot be written (kept by home-manager or another dotfiles tool, read-only):
+# the install stopped halfway, the links made and no settings written; the lines are shown instead
+rc_ok() { [ ! -e "$rc" ] || [ -w "$rc" ]; }
 # the rc file's lines between the markers taken away (and the 3 lines an older install wrote)
 unrc() {
-  [ -f "$rc" ] || return 0
+  [ -f "$rc" ] && rc_ok || return 0
   awk '
     /^# vimzip start$/ { skip = 1; next }
     /^# vimzip end$/ { skip = 0; next }
@@ -52,6 +55,7 @@ if [ "$ask" = uninstall ]; then
     if [ -e "$BIN/$n.before-vimzip" ] && [ ! -e "$BIN/$n" ]; then mv "$BIN/$n.before-vimzip" "$BIN/$n"; fi
   done
   unrc
+  rc_ok || echo "vimzip: $rc cannot be written: take the lines between '# vimzip start' and '# vimzip end' away there"
   echo "vimzip: uninstalled (links and $rc lines). Left: $D, $CONF, ~/.cache/vimzip"
   exit 0
 fi
@@ -132,9 +136,7 @@ else
 fi
 
 # the shell: PATH where it is not yet, and EDITOR
-unrc
-mkdir -p "$(dirname "$rc")"
-{
+rc_lines() {
   echo "# vimzip start"
   case $rc in
     *.fish)
@@ -145,7 +147,15 @@ mkdir -p "$(dirname "$rc")"
       [ "$editor" = 1 ] && echo "export EDITOR=$name VISUAL=$name" ;;
   esac
   echo "# vimzip end"
-} >> "$rc"
+}
+if rc_ok; then
+  unrc
+  mkdir -p "$(dirname "$rc")"
+  rc_lines >> "$rc"
+else
+  echo "vimzip: $rc cannot be written; put these lines in your shell's settings:"
+  rc_lines | sed 's/^/  /'
+fi
 
 # the settings, kept between markers in the user's own vimrc (the rest of it untouched)
 mkdir -p "$CONF"
