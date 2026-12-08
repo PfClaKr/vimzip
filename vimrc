@@ -199,7 +199,7 @@ augroup vimzip_disk
 augroup END
 function! s:AutoSave() abort
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
-        \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !s:TooBigToAutoSave()
+        \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !isdirectory(expand('%')) && !s:TooBigToAutoSave()
     " a failed save says so (no permission, disk full, an encoding that cannot be written):
     " silently the file stayed as it was while the tab looked saved
     try
@@ -3117,6 +3117,12 @@ endfunction
 " then failed: "is a directory")
 function! s:OpenDir(buf) abort
   if !bufexists(a:buf) || !isdirectory(bufname(a:buf))
+    return
+  endif
+  " (a popup has the keys, fzf's: once it is closed; the tree cannot open from there, E994, and the
+  " folder stayed an empty buffer that typing then marked as changed)
+  if win_gettype() ==# 'popup'
+    call timer_start(300, {-> s:OpenDir(a:buf)})
     return
   endif
   let dir = substitute(fnamemodify(bufname(a:buf), ':p'), '.\zs/$', '', '')
