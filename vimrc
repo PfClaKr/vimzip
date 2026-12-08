@@ -372,7 +372,7 @@ function! s:Theme(name) abort
   if empty(a:name)
     echo join(VimzipThemes(1), '  ')
   elseif index(VimzipThemes(1), a:name) < 0
-    echohl ErrorMsg | echo 'No theme: ' . a:name | echohl None
+    call s:Say('No theme: ' . a:name, 'ErrorMsg')
   else
     let g:vimzip_theme = a:name
     call s:Highlights()
@@ -719,7 +719,7 @@ endfunction
 function! s:CMakeHere() abort
   let root = s:CMakeRoot(expand('%:p'))
   if root ==# ''
-    echo 'No CMakeLists.txt above this file'
+    call s:Say('No CMakeLists.txt above this file')
     return
   endif
   call s:CMakeConfigure(root, s:CMakeDir(root))
@@ -827,13 +827,13 @@ function! s:GoDef() abort
   let w = expand('<cword>')
   if w ==# '' | return | endif
   if empty(taglist('^' . w . '$')) && !(c && s:SysTags())
-    echohl WarningMsg | echo 'No definition found: ' . w | echohl None
+    call s:Say('No definition found: ' . w, 'WarningMsg')
     return
   endif
   try
     execute 'tjump' w
   catch /E426\|E433/
-    echohl WarningMsg | echo 'No definition found: ' . w | echohl None
+    call s:Say('No definition found: ' . w, 'WarningMsg')
   endtry
 endfunction
 
@@ -976,7 +976,7 @@ function! s:LspSet(id, ...) abort
     return
   endif
   if a:0 && a:1 !~? '^\(on\|off\|1\|0\)$'
-    echohl WarningMsg | echo 'Lsp ' . a:id . ' on, or off (not ' . a:1 . ')' | echohl None
+    call s:Say('Lsp ' . a:id . ' on, or off (not ' . a:1 . ')', 'WarningMsg')
     return
   endif
   let [state, server, linter] = s:LspState(lang)
@@ -1186,7 +1186,10 @@ function! s:ToggleTimeline() abort
   else
     NERDTree
   endif
-  belowright split
+  if !s:Split('belowright split')
+    call win_gotoid(from)
+    return
+  endif
   execute 'resize' s:PanelSize('timeline')
   setlocal winfixheight
   let s:set[win_getid()] = winheight(0)
@@ -1296,7 +1299,7 @@ function! s:TimelineOpen() abort
       endif
     endif
   catch
-    echohl WarningMsg | echo 'Timeline: ' . v:exception | echohl None
+    call s:Say('Timeline: ' . v:exception, 'WarningMsg')
   endtry
   " old on the left, new on the right, like VSCode; past versions stay out of the tab bar
   for d in filter(range(1, winnr('$')), 'getwinvar(v:val, "&diff") || win_getid(v:val) == s:tl.diffwin')
@@ -1370,7 +1373,7 @@ function! s:QuitIfOnlyPanels() abort
   endif
   call s:Layout()
   if !empty(unsaved)
-    echohl ErrorMsg | echo 'No write since last change (:w name to save, :q! to discard)' | echohl None
+    call s:Say('No write since last change (:w name to save, :q! to discard)', 'ErrorMsg')
   endif
 endfunction
 
@@ -2215,10 +2218,14 @@ function! s:ToggleTerm() abort
   call s:EditWin()
   let s:term_from = win_getid()
   if bufexists(t) && term_getstatus(t) =~# 'running'
-    execute 'botright sbuffer' t
+    if !s:Split('botright sbuffer ' . t)
+      return
+    endif
     execute 'resize' s:PanelSize('term')
   else
-    execute 'botright terminal ++rows=' . s:PanelSize('term') . ' ++kill=hup ++close'
+    if !s:Split('botright terminal ++rows=' . s:PanelSize('term') . ' ++kill=hup ++close')
+      return
+    endif
     call s:TermKeys()
     let s:term = bufnr('')
   endif
@@ -2242,7 +2249,7 @@ function! s:ToggleAi() abort
     let cmd = get(filter(['claude', 'codex', 'gemini', 'aider', 'opencode'], 'executable(v:val)'), 0, '')
   endif
   if cmd ==# '' && !bufexists(t)
-    echohl WarningMsg | echo 'No AI agent found. Set one, e.g.: export VIMZIP_AI=claude' | echohl None
+    call s:Say('No AI agent found. Set one, e.g.: export VIMZIP_AI=claude', 'WarningMsg')
     return
   endif
   call s:EditWin()
@@ -2250,10 +2257,16 @@ function! s:ToggleAi() abort
   call s:Layout('ai')
   let width = s:PanelWidths('ai').ai
   if bufexists(t) && term_getstatus(t) =~# 'running'
-    execute 'botright vertical sbuffer' t
+    if !s:Split('botright vertical sbuffer ' . t)
+      call s:Layout()
+      return
+    endif
     execute 'vertical resize' width
   else
-    execute 'botright vertical' width 'new'
+    if !s:Split('botright vertical ' . width . 'new')
+      call s:Layout()
+      return
+    endif
     let blank = bufnr('')
     let s:ai = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup',
           \ 'term_finish': 'close', 'term_name': 'AI: ' . cmd})
@@ -2701,7 +2714,7 @@ function! s:OpenProject(dir) abort
   let dir = fnamemodify(expand(trim(a:dir)), ':p')
   let dir = dir =~# '.\/$' ? dir[:-2] : dir
   if !isdirectory(dir)
-    echohl WarningMsg | echo 'Not a folder: ' . a:dir | echohl None
+    call s:Say('Not a folder: ' . a:dir, 'WarningMsg')
     return
   endif
   silent! wall
@@ -3522,9 +3535,9 @@ function! s:PdfShow(buf, out, err, tool) abort
 endfunction
 function! s:ViewExternal() abort
   if s:OpenExternal(s:ViewFile(bufnr('')))
-    echo 'Opened in the system viewer: ' . expand('%:t')
+    call s:Say('Opened in the system viewer: ' . expand('%:t'))
   else
-    echohl WarningMsg | echo 'No system viewer here (xdg-open), e.g. over ssh' | echohl None
+    call s:Say('No system viewer here (xdg-open), e.g. over ssh', 'WarningMsg')
   endif
 endfunction
 " a file or link in the system's own program (viewer, browser): 0 where there is none (over ssh)
@@ -3802,7 +3815,7 @@ function! s:Docs() abort
       execute 'Man' expand('<cword>')
     endif
   else
-    echo 'No documentation: a language server (:Lsp) or man is needed'
+    call s:Say('No documentation: a language server (:Lsp) or man is needed')
   endif
 endfunction
 nnoremap <silent> gr :<C-u>call <SID>Refs()<CR>
@@ -3812,7 +3825,7 @@ nmap [e <Plug>(ale_previous_wrap)
 " (on a line without one: a word saying so, not nothing at all)
 function! s:ErrorDetail() abort
   if exists('g:loaded_ale') && empty(ale#util#FindItemAtCursor(bufnr(''))[1])
-    echo 'No error or warning on this line'
+    call s:Say('No error or warning on this line')
   else
     ALEDetail
   endif
@@ -3837,6 +3850,16 @@ function! s:Say(msg, ...) abort
   execute 'echohl' (a:0 ? a:1 : 'None')
   echo msg
   echohl None
+endfunction
+" a panel's split: on a screen too small for it a line says so (vim's E36 stopped at Press ENTER)
+function! s:Split(cmd) abort
+  try
+    execute a:cmd
+    return 1
+  catch /^Vim\%((\a\+)\)\=:E36:/
+    call s:Say('No room for it: a bigger terminal, or a panel closed', 'WarningMsg')
+    return 0
+  endtry
 endfunction
 " Space cr: rename the symbol at the cursor everywhere (VSCode's F2; vimzip's F2 is the tree): the
 " language server's rename, or without one the word in this file
@@ -4172,7 +4195,9 @@ function! s:Problems() abort
   endif
   call s:EditWin()
   let from = win_getid()
-  execute 'botright copen' max([6, min([12, len(items) + 1])])
+  if !s:Split('botright copen ' . max([6, min([12, len(items) + 1])]))
+    return
+  endif
   call win_gotoid(from)
   call s:Say(empty(items) ? 'No problems have been found in the open files' : '')
 endfunction
@@ -4271,8 +4296,8 @@ function! s:Build() abort
   if bufwinnr(old) > 0
     execute bufwinnr(old) . 'wincmd w'
     enew
-  else
-    execute 'botright' s:PanelSize('term') 'new'
+  elseif !s:Split('botright ' . s:PanelSize('term') . 'new')
+    return
   endif
   if bufexists(old)
     execute 'silent! bwipeout!' old
@@ -6355,7 +6380,7 @@ nnoremap <silent> <C-S-v> :<C-u>call <SID>MdPreview()<CR>
 " outside a git repository: one line saying so (Space gd stopped at a press-ENTER error)
 function! s:InGit() abort
   if empty(FugitiveGitDir())
-    echohl WarningMsg | echo 'Not in a git repository' | echohl None
+    call s:Say('Not in a git repository', 'WarningMsg')
     return 0
   endif
   return 1
@@ -6370,7 +6395,7 @@ function! s:GitRun(cmd, ...) abort
   if get(a:, 1, 0) && &buftype ==# '' && filereadable(expand('%:p'))
     call system('git -C ' . shellescape(expand('%:p:h')) . ' ls-files --error-unmatch -- ' . shellescape(expand('%:t')))
     if v:shell_error
-      echohl WarningMsg | echo expand('%:t') . ' is not in git yet' | echohl None
+      call s:Say(expand('%:t') . ' is not in git yet', 'WarningMsg')
       return
     endif
   endif
@@ -6394,7 +6419,7 @@ function! s:DiffSplit(mods, rev) abort
     endif
     execute a:mods . ' ' . (winwidth(0) >= 54 ? 'Gvdiffsplit' : 'Gdiffsplit') . ' ' . a:rev
   catch /E36:/
-    echohl WarningMsg | echo 'No room to compare: close a panel or split' | echohl None
+    call s:Say('No room to compare: close a panel or split', 'WarningMsg')
   endtry
 endfunction
 nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 1)<CR>
