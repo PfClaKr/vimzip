@@ -1363,7 +1363,17 @@ function! s:QuitIfOnlyPanels() abort
   let unsaved = filter(getbufinfo({'bufmodified': 1}), 'getbufvar(v:val.bufnr, "&buftype") ==# ""')
   let files = sort(getbufinfo({'buflisted': 1}), {a, b -> b.lastused - a.lastused})
   if get(s:, 'quitting', 0) && empty(unsaved)
-    qall  " :q in the last file
+    " :q in the last file. (A program in a terminal that did not end in the second vim gives it after
+    " the hangup: E947, and vim stayed with the panels alone; it is killed.)
+    try
+      qall
+    catch /^Vim\%((\a\+)\)\=:E947:/
+      for t in term_list()
+        call job_stop(term_getjob(t), 'kill')
+      endfor
+      sleep 200m
+      qall!
+    endtry
   endif
   let s:quitting = 0
   " only panels are left (the last editor window was closed): show a file again, the unsaved one
