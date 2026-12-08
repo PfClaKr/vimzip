@@ -1,0 +1,91 @@
+diff --git a/src/drawline.c b/src/drawline.c
+index 8a74af2..4710b8a 100644
+--- a/src/drawline.c
++++ b/src/drawline.c
+@@ -1145,6 +1145,21 @@ apply_cursorline_highlight(
+ }
+ #endif
+ 
++#ifdef FEAT_PROP_POPUP
++/*
++ * Free the copies of virtual text that win_line() made.
++ */
++    static void
++free_vtext_copies(textprop_T *props, int count)
++{
++    if (props == NULL)
++	return;
++    for (int i = 0; i < count; ++i)
++	if (props[i].tp_id < 0)
++	    VIM_CLEAR(props[i].u.tp_text);
++}
++#endif
++
+ /*
+  * Display line "lnum" of window "wp" on the screen.
+  * Start at row "startrow", stop when "endrow" is reached.
+@@ -1713,9 +1728,10 @@ win_line(
+ 	    mch_memmove(text_props, prop_start,
+ 				     text_prop_count * sizeof(textprop_T));
+ 
+-	    // Convert tp_text_offset to tp_text pointer for virtual
+-	    // text properties.  prop_start points into the memline
+-	    // after the prop_count field.
++	    // Copy the virtual text of text properties.  prop_start points
++	    // into the memline after the prop_count field, and the memline
++	    // can be freed while the line is drawn: syntax highlighting
++	    // getting another line writes a changed line back and frees it.
+ 	    char_u *count_ptr = prop_start - PROP_COUNT_SIZE;
+ 
+ 	    for (int i = 0; i < text_prop_count; ++i)
+@@ -1723,8 +1739,8 @@ win_line(
+ 		if (text_props[i].tp_id < 0
+ 				&& text_props[i].u.tp_text_offset > 0)
+ 		{
+-		    text_props[i].u.tp_text =
+-			    count_ptr + text_props[i].u.tp_text_offset;
++		    text_props[i].u.tp_text = vim_strsave(
++			    count_ptr + text_props[i].u.tp_text_offset);
+ 		    text_props[i].tp_flags |= TP_FLAG_VTEXT_PTR;
+ 		}
+ 		else
+@@ -1739,6 +1755,7 @@ win_line(
+ 	    text_prop_idxs = ALLOC_MULT(int, text_prop_count);
+ 	if (text_prop_idxs == NULL)
+ 	{
++	    free_vtext_copies(text_props, text_prop_count);
+ 	    if (text_props != text_props_buf)
+ 		VIM_CLEAR(text_props);
+ 	    else
+@@ -1753,6 +1770,7 @@ win_line(
+ 	    if (text_prop_idxs != text_prop_idxs_buf)
+ 		vim_free(text_prop_idxs);
+ 	    text_prop_idxs = NULL;
++	    free_vtext_copies(text_props, text_prop_count);
+ 	    if (text_props != text_props_buf)
+ 		VIM_CLEAR(text_props);
+ 	    else
+@@ -1783,6 +1801,7 @@ win_line(
+ 			// This virtual text above is skipped, remove it from
+ 			// the array.
+ 			skipcol_in_text_prop_above += text_width;
++			vim_free(text_props[i].u.tp_text);
+ 			for (int j = i + 1; j < text_prop_count; ++j)
+ 			    text_props[j - 1] = text_props[j];
+ 			--text_prop_count;
+@@ -1813,6 +1832,7 @@ win_line(
+ 	wlv.row += wlv.text_prop_above_count;
+ 	if (wlv.row >= endrow)
+ 	{
++	    free_vtext_copies(text_props, text_prop_count);
+ 	    if (text_props != text_props_buf)
+ 		vim_free(text_props);
+ 	    if (text_prop_idxs != text_prop_idxs_buf)
+@@ -4604,6 +4624,7 @@ win_line(
+ 
+     }	// for every character in the line
+ #ifdef FEAT_PROP_POPUP
++    free_vtext_copies(text_props, text_prop_count);
+     if (text_props != text_props_buf)
+ 	vim_free(text_props);
+     if (text_prop_idxs != text_prop_idxs_buf)
