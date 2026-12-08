@@ -2625,7 +2625,9 @@ function! s:NewTerm(vert) abort
   if index(s:panels, &filetype) >= 0
     call s:EditWin()  " (beside the editor, not splitting the tree or the outline)
   endif
-  execute (a:vert ? 'vertical ' : '') . 'terminal ++kill=hup ++close'
+  if !s:Split((a:vert ? 'vertical ' : '') . 'terminal ++kill=hup ++close')
+    return
+  endif
   call s:TermKeys()
 endfunction
 
@@ -3820,7 +3822,8 @@ function! s:Docs() abort
   if s:LspHere()
     ALEHover
   elseif exists(':Man') == 2
-    if expand('<cword>') !=# ''  " (on a blank, :Man stopped at "E471: Argument required")
+    " (on a blank, :Man stopped at "E471: Argument required", on a { at "E219: Missing {")
+    if expand('<cword>') =~# '^[[:alnum:]_][[:alnum:]_.:-]*$'
       execute 'Man' expand('<cword>')
     endif
   else
@@ -3883,6 +3886,11 @@ endfunction
 " language server's rename, or without one the word in this file
 function! s:Rename() abort
   let w = expand('<cword>')
+  if !&modifiable
+    " (the tree, a help page: asked for the new name, then E21)
+    call s:Say('Nothing to rename here: this cannot be changed')
+    return
+  endif
   if w !~# '^\h\w*$'
     call s:Say('No name under the cursor')
     return
