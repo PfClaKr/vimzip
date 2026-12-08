@@ -21,6 +21,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"math"
 	"os"
 	"sort"
@@ -96,7 +97,7 @@ func picture(path string, cols, rows int, palette bool) error {
 		return err
 	}
 	defer f.Close()
-	img, format, err := image.Decode(f)
+	img, format, err := load(f)
 	if err != nil {
 		return err
 	}
@@ -143,6 +144,24 @@ func picture(path string, cols, rows int, palette bool) error {
 		fmt.Fprintln(out, strings.Join(line, " "))
 	}
 	return nil
+}
+
+// the picture, unless it has so many pixels that holding them takes gigabytes: a few megabytes of
+// PNG can say 30000 x 30000 (by mistake, or a "decompression bomb"), and each window size drew it again
+const maxPixels = 250_000_000
+
+func load(f *os.File) (image.Image, string, error) {
+	// (a pipe cannot go back to the start: what comes from pdftoppm is the size it is shown at)
+	if _, err := f.Seek(0, io.SeekStart); err == nil {
+		c, _, err := image.DecodeConfig(bufio.NewReader(f))
+		if err == nil && c.Width*c.Height > maxPixels {
+			return nil, "", fmt.Errorf("%d x %d is too many pixels to draw here: o opens it elsewhere", c.Width, c.Height)
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return nil, "", err
+		}
+	}
+	return image.Decode(bufio.NewReader(f))
 }
 
 // the average of up to 4x4 points in the source area of one output pixel, over a checkerboard

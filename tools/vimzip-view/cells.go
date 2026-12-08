@@ -26,7 +26,7 @@ func cells(path string, cols, rows int, palette bool) error {
 		return err
 	}
 	defer f.Close()
-	src, format, err := image.Decode(bufio.NewReader(f))
+	src, format, err := load(f)
 	if err != nil {
 		return err
 	}
