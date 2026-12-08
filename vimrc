@@ -206,6 +206,12 @@ function! s:AutoSave() abort
         return
       endif
       let s:autosaving = 1
+      " (a file with thousands of problems: ALE took seconds after each save, vim frozen meanwhile,
+      " 6 s with 20000; such a file is checked again on Ctrl+s, see s:AleMany)
+      let lint = get(g:, 'ale_lint_on_save', 1)
+      if s:AleHeavy(bufnr(''))
+        let g:ale_lint_on_save = 0
+      endif
       silent update
     catch
       echohl ErrorMsg
@@ -213,6 +219,9 @@ function! s:AutoSave() abort
       echohl None
     finally
       let s:autosaving = 0
+      if exists('lint')
+        let g:ale_lint_on_save = lint
+      endif
     endtry
   endif
 endfunction
@@ -4231,10 +4240,23 @@ augroup END
 " thousands (a generated file, a wrong include path: 20000 warnings) every key took a second. Over
 " 300 in a file, the problems from 100 lines above the view to 100 below it are marked, again as
 " it scrolls; the problems list, the signs and the status bar have them all.
+function! s:AleHeavy(b) abort
+  return len(get(get(get(g:, 'ale_buffer_info', {}), a:b, {}), 'loclist', [])) > 2000
+endfunction
 function! s:AleMany() abort
   for w in gettabinfo(tabpagenr())[0].windows
     let b = winbufnr(w)
     let items = getbufvar(b, 'ale_highlight_items', [])
+    " (a file with thousands of problems is checked again on Ctrl+s, not on each autosave: see
+    " s:AutoSave. Said once.)
+    if !s:AleHeavy(b)
+      call setbufvar(b, 'vimzip_ale_heavy', 0)
+    elseif !getbufvar(b, 'vimzip_ale_heavy', 0)
+      call setbufvar(b, 'vimzip_ale_heavy', 1)
+      let msg = printf('%s: %d problems, checked again on Ctrl+s (not on each autosave: it takes seconds)',
+            \ fnamemodify(bufname(b), ':t'), len(g:ale_buffer_info[b].loclist))
+      call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
+    endif
     " (a new list from ALE, not the part of one cut here)
     if items isnot getbufvar(b, 'vimzip_ale_cut', 0)
       call setbufvar(b, 'vimzip_ale_all', len(items) > 300 ? items : [])
