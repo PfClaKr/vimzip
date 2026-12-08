@@ -3616,22 +3616,22 @@ xnoremap <C-c> y
 " panels: Space e explorer, Space o outline, Space a AI agent (and VSCode's keys)
 nnoremap <silent> <F2> :<C-u>call <SID>Explorer()<CR>
 nnoremap <silent> <C-S-e> :<C-u>call <SID>Explorer()<CR>
-tnoremap <silent> <C-S-e> <C-w>:call <SID>Explorer()<CR>
+tnoremap <silent> <C-S-e> <C-w>:if <SID>NotInPopup() <Bar> call <SID>Explorer() <Bar> endif<CR>
 nnoremap <silent> <leader>e :<C-u>call <SID>Explorer()<CR>
 nnoremap <silent> <F3> :<C-u>call <SID>Outline()<CR>
 nnoremap <silent> <leader>o :<C-u>call <SID>Outline()<CR>
 nnoremap <silent> <C-M-i> :<C-u>call <SID>ToggleAi()<CR>
-tnoremap <silent> <C-M-i> <C-w>:call <SID>ToggleAi()<CR>
+tnoremap <silent> <C-M-i> <C-w>:if <SID>NotInPopup() <Bar> call <SID>ToggleAi() <Bar> endif<CR>
 nnoremap <silent> <leader>a :<C-u>call <SID>ToggleAi()<CR>
 
 " terminal: Space t; inside a terminal Ctrl+w s / v open another one below / beside (like windows)
 nnoremap <silent> <F4> :<C-u>call <SID>ToggleTerm()<CR>
-tnoremap <silent> <F4> <C-w>:call <SID>ToggleTerm()<CR>
+tnoremap <silent> <F4> <C-w>:if <SID>NotInPopup() <Bar> call <SID>ToggleTerm() <Bar> endif<CR>
 nnoremap <silent> <leader>tt :<C-u>call <SID>ToggleTerm()<CR>
 nnoremap <silent> <leader>ts :<C-u>call <SID>NewTerm(0)<CR>
 nnoremap <silent> <leader>tv :<C-u>call <SID>NewTerm(1)<CR>
-tnoremap <silent> <C-w>s <C-w>:call <SID>NewTerm(0)<CR>
-tnoremap <silent> <C-w>v <C-w>:call <SID>NewTerm(1)<CR>
+tnoremap <silent> <C-w>s <C-w>:if <SID>NotInPopup() <Bar> call <SID>NewTerm(0) <Bar> endif<CR>
+tnoremap <silent> <C-w>v <C-w>:if <SID>NotInPopup() <Bar> call <SID>NewTerm(1) <Bar> endif<CR>
 
 " windows: vim's Ctrl+w keys (s / v split, q close, = equal ...), plus Ctrl+h/j/k/l to move
 " Ctrl+w s / v / n in a side panel split the editor instead (a split tree or terminal is no use)
@@ -3783,7 +3783,7 @@ function! s:OpenAtCursor() abort
 endfunction
 nnoremap <silent> <C-LeftMouse> :<C-u>call <SID>CtrlClick()<CR>
 inoremap <silent> <C-LeftMouse> <C-o>:call <SID>CtrlClick()<CR>
-tnoremap <silent> <C-LeftMouse> <C-w>:call <SID>CtrlClick()<CR>
+tnoremap <silent> <C-LeftMouse> <C-w>:if <SID>NotInPopup() <Bar> call <SID>CtrlClick() <Bar> endif<CR>
 nnoremap <silent> gx :<C-u>call <SID>OpenAtCursor()<CR>
 
 " code: vim's gd / gr / K / ]e [e, VSCode's F12, Space c for the rest
@@ -3850,6 +3850,15 @@ function! s:Say(msg, ...) abort
   execute 'echohl' (a:0 ? a:1 : 'None')
   echo msg
   echohl None
+endfunction
+" the panel keys in a terminal in a popup (the file and text search): vim keeps the focus there,
+" and they stopped at E863 / E994
+function! s:NotInPopup() abort
+  if win_gettype() !=# 'popup'
+    return 1
+  endif
+  call s:Say('Esc closes this first', 'WarningMsg')
+  return 0
 endfunction
 " a panel's split: on a screen too small for it a line says so (vim's E36 stopped at Press ENTER)
 function! s:Split(cmd) abort
@@ -6496,7 +6505,7 @@ for s:k in ['<F2>', '<F3>', '<F4>', '<F5>', '<F10>', '<F11>', '<F12>', '<C-S-f>'
     execute 'xmap <silent>' s:k '<Esc>' . s:k
   endif
 endfor
-tnoremap <silent> <C-S-f> <C-w>:call <SID>Buf('Find')<CR>
+tnoremap <silent> <C-S-f> <C-w>:if <SID>NotInPopup() <Bar> call <SID>Buf('Find') <Bar> endif<CR>
 " Terminals that send nothing special for Ctrl+Shift+letter send plain Ctrl+letter, and vim then
 " matches the Ctrl+Shift mappings on it: Ctrl+f (page down, or forward a character in a shell) would
 " open the search and Ctrl+e (scroll, end of line) the tree. These come after, so plain Ctrl+f / e
