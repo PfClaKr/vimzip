@@ -1726,8 +1726,17 @@ let g:NERDTreeMouseMode = 3
 " (in Normal mode; popups, terminal windows, the other modes scroll as vim does)
 let s:wheel = {}
 let s:wheel_clock = reltime()
+let s:wheel_last = [0, -1.0]
 function! s:Wheel(lines, key) abort
   let w = getmousepos().winid
+  " (steps coming one after the other are for the window they began in, as in VSCode: a touchpad
+  " goes on after the fingers leave it, and the pointer passing over the tree meanwhile scrolled
+  " the tree too)
+  let now = reltimefloat(reltime(s:wheel_clock))
+  if s:wheel_last[0] && w != s:wheel_last[0] && now - s:wheel_last[1] < 0.3 && win_id2win(s:wheel_last[0])
+    let w = s:wheel_last[0]
+  endif
+  let s:wheel_last = [w, now]
   if !get(g:, 'vimzip_smooth_scroll', 1) || !w || win_gettype(w) !=# ''
         \ || getbufvar(winbufnr(w), '&buftype') ==# 'terminal'
     call feedkeys(a:key, 'n')
