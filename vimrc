@@ -1837,6 +1837,9 @@ augroup vimzip_status
   autocmd WinResized,VimResized * call s:BarRefresh()
   " ++nested: the tree stepping aside (or back) takes the timeline under it along
   autocmd VimResized * ++nested call s:Layout()
+  " (once the popup is gone and vim is back in the window it was in)
+  autocmd WinEnter * if get(s:, 'layout_later', 0) && win_gettype() !=# 'popup'
+        \ | let s:layout_later = 0 | call timer_start(0, {-> s:Layout()}) | endif
   autocmd WinResized * call s:Resized()
 augroup END
 let s:modes = {'n': ['NORMAL', 'Normal'], 'i': ['INSERT', 'Insert'], 'R': ['REPLACE', 'Replace'],
@@ -2381,6 +2384,12 @@ function! s:PanelWidths(...) abort
   return want
 endfunction
 function! s:Layout(...) abort
+  " (from a terminal in a popup, the file and text search: the tree could neither close nor open
+  " there, E121 from NERDTree; done once it closes)
+  if win_gettype() ==# 'popup'
+    let s:layout_later = 1
+    return
+  endif
   let here = win_getid()
   let want = s:PanelWidths(get(a:, 1, ''))
   let g:NERDTreeWinSize = s:PanelSize('tree')
