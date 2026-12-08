@@ -2245,11 +2245,25 @@ cnoreabbrev <expr> x getcmdtype() ==# ':' && getcmdline() ==# 'x' ? 'VimzipWrite
 
 " ─── panels: terminal, AI agent, sizes ───────────────────────────────────────────────────────────
 " bottom terminal panel
+" a panel's window hidden, its terminal still running; the only window left (the others closed):
+" the file before in it, as :hide could not (E444)
+function! s:HidePanel(w) abort
+  if winnr('$') > 1 || tabpagenr('$') > 1
+    execute a:w . 'hide'
+    return
+  endif
+  let files = filter(getbufinfo({'buflisted': 1}), 'v:val.name !=# "" && getbufvar(v:val.bufnr, "&buftype") ==# ""')
+  if empty(files)
+    enew
+  else
+    execute 'buffer' sort(files, {a, b -> b.lastused - a.lastused})[0].bufnr
+  endif
+endfunction
 function! s:ToggleTerm() abort
   let t = get(s:, 'term', -1)
   let w = bufwinnr(t)
   if w > 0
-    execute w . 'hide'
+    call s:HidePanel(w)
     call win_gotoid(get(s:, 'term_from', 0))
     return
   endif
@@ -2277,7 +2291,7 @@ function! s:ToggleAi() abort
   let t = get(s:, 'ai', -1)
   let w = bufwinnr(t)
   if w > 0
-    execute w . 'hide'
+    call s:HidePanel(w)
     call win_gotoid(get(s:, 'ai_from', 0))
     call s:Layout()
     return
