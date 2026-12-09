@@ -1688,7 +1688,10 @@ function! s:TreeMenu(node, prompt, default, Then) abort
   let base = a:node.path.isDirectory && a:Then is# function('NERDTreeAddNode') ? a:node.path.str()
         \ : fnamemodify(a:node.path.str(), ':h')
   let dir = new =~# '/$'
-  let new = simplify(fnamemodify(expand(new =~# '^[/~]' ? new : base . '/' . new), ':p'))
+  " (only a leading ~ is the home folder: expand() also took Outer$Inner.java's $Inner for a variable,
+  " a{1,2}.c for two names and ran what is in `backquotes`)
+  let new = substitute(new, '^\~\ze\%(/\|$\)', '\=$HOME', '')
+  let new = simplify(fnamemodify(new =~# '^/' ? new : base . '/' . new, ':p'))
   let new = substitute(new, '/$', '', '') . (dir ? '/' : '')
   " NERDTree's own action, its path question answered with the full path
   call feedkeys("\<C-u>" . new . "\<CR>", 'ni')
