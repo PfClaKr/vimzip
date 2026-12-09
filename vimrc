@@ -1870,7 +1870,7 @@ augroup vimzip_status
 augroup END
 let s:modes = {'n': ['NORMAL', 'Normal'], 'i': ['INSERT', 'Insert'], 'R': ['REPLACE', 'Replace'],
   \ 'v': ['VISUAL', 'Visual'], 'V': ['V-LINE', 'Visual'], "\<C-v>": ['V-BLOCK', 'Visual'],
-  \ 's': ['SELECT', 'Visual'], 'S': ['S-LINE', 'Visual'], 'c': ['COMMAND', 'Normal'], 't': ['TERMINAL', 'Insert']}
+  \ 's': ['SELECT', 'Visual'], 'S': ['S-LINE', 'Visual'], "\<C-s>": ['S-BLOCK', 'Visual'], 'c': ['COMMAND', 'Normal'], 't': ['TERMINAL', 'Insert']}
 let s:languages = {'c': 'C', 'cpp': 'C++', 'python': 'Python', 'sh': 'Shell Script', 'bash': 'Shell Script',
   \ 'zsh': 'Shell Script', 'make': 'Makefile', 'cmake': 'CMake', 'markdown': 'Markdown', 'vim': 'Vim Script',
   \ 'json': 'JSON', 'yaml': 'YAML', 'javascript': 'JavaScript', 'typescript': 'TypeScript', 'go': 'Go',
@@ -2086,7 +2086,7 @@ function! s:BarJoins() abort
         let ch = cells[j - x]
       endif
     endfor
-    let ch = ch =~# '^[,\\ ]\=$' || strwidth(ch) != 1 ? ' ' : ch
+    let ch = ch =~# '^[,\\ ]\=$\|[[:cntrl:]]' || strwidth(ch) != 1 ? ' ' : ch
     let fcs = substitute(&g:fillchars, ',\=stl\(nc\)\=:[^,]*', '', 'g') . ',stl:' . ch . ',stlnc:' . ch
     if getwinvar(n, 'vimzip_fcs', '') !=# fcs
       call setwinvar(n, '&fillchars', fcs)
