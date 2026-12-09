@@ -3969,6 +3969,10 @@ function! s:Say(msg, ...) abort
 endfunction
 " the panel keys in a terminal in a popup (the file and text search): vim keeps the focus there,
 " and they stopped at E863 / E994
+" a terminal in a popup is open (a file or branch list)
+function! s:TermPopup() abort
+  return !empty(filter(popup_list(), 'getbufvar(winbufnr(v:val), "&buftype") ==# "terminal"'))
+endfunction
 function! s:NotInPopup() abort
   if win_gettype() !=# 'popup'
     return 1
@@ -4344,7 +4348,8 @@ function! s:ProblemsUpdate() abort
   endif
 endfunction
 function! VimzipProblemsClick(info) abort
-  if a:info.button ==# 'l'
+  " (not from under a file or branch list: its popup cannot hold the panel, E994)
+  if a:info.button ==# 'l' && !s:TermPopup()
     call s:Problems()
   endif
   return 0
@@ -5679,7 +5684,8 @@ function! s:GitPanelDone(buf, cmd, status, before) abort
   endif
 endfunction
 function! VimzipBranchClick(info) abort
-  if a:info.button ==# 'l'
+  " (a second click while the list opens: no second list, which vim refused, E861)
+  if a:info.button ==# 'l' && !s:TermPopup()
     call s:Branches()
   endif
   return 0
