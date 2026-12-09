@@ -1715,7 +1715,9 @@ function! VimzipTreeCopy() abort
 endfunction
 
 " termdebug, loaded when first used (at start it took 2.7 ms)
-let g:termdebug_config = {'wide': 1}
+" (gdb given 10 s to start, not 3: on a busy machine, or reading a big program, it took longer and
+" the debugger did not start)
+let g:termdebug_config = {'wide': 1, 'timeout': 1000}
 function! s:TermdebugLoad(cmd) abort
   silent! delcommand Termdebug
   silent! delcommand TermdebugCommand
@@ -6740,6 +6742,10 @@ function! s:ToggleBreak() abort
   endif
 endfunction
 function! s:DebugStarted() abort
+  " (gdb did not start: termdebug says so and still sends this; the breakpoints stay for the next try)
+  if exists(':Run') != 2
+    return
+  endif
   for b in getbufinfo({'buflisted': 1})
     for sign in sign_getplaced(b.bufnr, {'group': 'vimzip_break'})[0].signs
       execute 'Break' fnameescape(fnamemodify(b.name, ':p')) . ':' . sign.lnum
