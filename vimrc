@@ -3220,8 +3220,14 @@ let s:view = $VIMZIP . '/bin/vimzip-view'
 let s:img_hl = {}  " highlight group: its definition, again after a :colorscheme
 function! s:ViewOpen(buf, kind) abort
   if bufname(a:buf) =~# '^fugitive://'
-    " a version from git (timeline, Space gd): after fugitive has read it, from a copy of it
-    call timer_start(0, {-> bufexists(a:buf) ? s:ViewGit(a:buf, a:kind) : 0})
+    " a version from git (timeline, Space gd): after fugitive has read it, from a copy of it (not
+    " from a timer: one ran while fugitive waited for git and locked the buffer it was reading
+    " into, E21)
+    let s:view_git = add(get(s:, 'view_git', []), [a:buf, a:kind])
+    augroup vimzip_view_git
+      autocmd!
+      autocmd SafeState * ++once call s:ViewGitLater()
+    augroup END
     return
   endif
   let b:vimzip_view = a:kind
@@ -3243,6 +3249,14 @@ function! s:ViewOpen(buf, kind) abort
     unlet! b:vimzip_size
     call s:ImgRender(a:buf)
   endif
+endfunction
+function! s:ViewGitLater() abort
+  let [todo, s:view_git] = [get(s:, 'view_git', []), []]
+  for [buf, kind] in todo
+    if bufexists(buf)
+      call s:ViewGit(buf, kind)
+    endif
+  endfor
 endfunction
 function! s:ViewGit(buf, kind) abort
   let [rev, dir] = FugitiveParse(bufname(a:buf))
