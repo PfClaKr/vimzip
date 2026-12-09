@@ -3967,12 +3967,12 @@ function! s:Say(msg, ...) abort
   echo msg
   echohl None
 endfunction
-" the panel keys in a terminal in a popup (the file and text search): vim keeps the focus there,
-" and they stopped at E863 / E994
 " a terminal in a popup is open (a file or branch list)
 function! s:TermPopup() abort
   return !empty(filter(popup_list(), 'getbufvar(winbufnr(v:val), "&buftype") ==# "terminal"'))
 endfunction
+" the panel keys in a terminal in a popup (the file and text search): vim keeps the focus there,
+" and they stopped at E863 / E994
 function! s:NotInPopup() abort
   if win_gettype() !=# 'popup'
     return 1
