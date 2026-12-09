@@ -4093,6 +4093,11 @@ function! s:Format(saving) abort
     return
   endif
   call delete(err)
+  " (lines ending in CR LF, a project's prettier or clang-format set to them: the line ends are the
+  " buffer's to write, 'fileformat'; kept, each line ended in a CR, and was saved as CR CR LF)
+  if len(filter(copy(out), 'v:val =~# "\r$"')) >= len(out) - 1 && !empty(out)
+    call map(out, 'substitute(v:val, "\r$", "", "")')
+  endif
   " (nothing back for a file with text in it: the formatter failed without saying so; the file
   " would have been emptied)
   if empty(out) && join(lines, '') =~# '\S'
