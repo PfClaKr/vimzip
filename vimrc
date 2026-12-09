@@ -1688,9 +1688,7 @@ function! s:TreeMenu(node, prompt, default, Then) abort
   let base = a:node.path.isDirectory && a:Then is# function('NERDTreeAddNode') ? a:node.path.str()
         \ : fnamemodify(a:node.path.str(), ':h')
   let dir = new =~# '/$'
-  " (only a leading ~ is the home folder: expand() also took Outer$Inner.java's $Inner for a variable,
-  " a{1,2}.c for two names and ran what is in `backquotes`)
-  let new = substitute(new, '^\~\ze\%(/\|$\)', '\=$HOME', '')
+  let new = s:Home(new)
   let new = simplify(fnamemodify(new =~# '^/' ? new : base . '/' . new, ':p'))
   let new = substitute(new, '/$', '', '') . (dir ? '/' : '')
   " NERDTree's own action, its path question answered with the full path
@@ -2786,10 +2784,16 @@ function! s:SessionSave() abort
   call rename(tmp, s:session)
 endfunction
 
+" a path typed or listed with ~ or $HOME (a variable) at its start: only that replaced (expand()
+" also took a$b's $b for a variable, a{1,2} for two names, dropped a \ and ran `backquotes`)
+function! s:Home(path) abort
+  let p = substitute(a:path, '^\~\ze\%(/\|$\)', '\=$HOME', '')
+  return substitute(p, '^\$\(\h\w*\)\ze\%(/\|$\)', '\=exists("$" . submatch(1)) ? eval("$" . submatch(1)) : submatch(0)', '')
+endfunction
 " switch project in place (Space fp / :Project): save this one's tabs, close its tabs, terminals
 " and AI panel, then open the other folder and restore its tabs
 function! s:OpenProject(dir) abort
-  let dir = fnamemodify(expand(trim(a:dir)), ':p')
+  let dir = fnamemodify(s:Home(trim(a:dir)), ':p')
   let dir = dir =~# '.\/$' ? dir[:-2] : dir
   if !isdirectory(dir)
     call s:Say('Not a folder: ' . a:dir, 'WarningMsg')
@@ -2824,7 +2828,7 @@ endfunction
 let s:projects_file = expand('~/.config/vimzip/projects')
 let s:projects_hidden = s:cache . '/projects-hidden'
 function! s:ReadList(file) abort
-  return filereadable(a:file) ? map(filter(readfile(a:file), 'v:val !~# "^\\s*\\(#\\|$\\)"'), 'fnamemodify(expand(trim(v:val)), ":p:s?/$??")') : []
+  return filereadable(a:file) ? map(filter(readfile(a:file), 'v:val !~# "^\\s*\\(#\\|$\\)"'), 'fnamemodify(s:Home(trim(v:val)), ":p:s?/$??")') : []
 endfunction
 function! s:WriteList(file, dirs) abort
   call mkdir(fnamemodify(a:file, ':h'), 'p')
@@ -2849,7 +2853,7 @@ function! s:PickedProject(lines) abort
   let [query, key] = [get(a:lines, 0, ''), get(a:lines, 1, '')]
   let picked = filter(a:lines[2:], 'v:val !=# ""')
   " a typed folder wins over the entry it happens to match ("~/work/ap" picked ~/work/api)
-  let typed = fnamemodify(expand(trim(query)), ':p:s?/$??')
+  let typed = fnamemodify(s:Home(trim(query)), ':p:s?/$??')
   if key ==# 'ctrl-a'
     if query =~# '\S' && isdirectory(typed)
       call s:AddProject(typed)
@@ -2867,7 +2871,7 @@ function! s:PickedProject(lines) abort
   if key ==# '' && query =~# '^\s*[~./]' && isdirectory(typed)
     let picked = [query]
   endif
-  let dirs = map(empty(picked) ? (query ==# '' ? [] : [query]) : picked, 'fnamemodify(expand(trim(v:val)), ":p:s?/$??")')
+  let dirs = map(empty(picked) ? (query ==# '' ? [] : [query]) : picked, 'fnamemodify(s:Home(trim(v:val)), ":p:s?/$??")')
   if key ==# 'ctrl-e'
     if !filereadable(s:projects_file)
       call s:WriteList(s:projects_file, [])
@@ -3823,7 +3827,7 @@ function! s:LinkFile(name, lnum, col, dir) abort
   if n !~# '[/.]' || n =~# '^\.\+$'
     return []
   endif
-  let n = n =~# '^\~' ? expand(n) : n
+  let n = s:Home(n)
   let tries = n =~# '^/' ? [n] : [a:dir . '/' . n, getcwd() . '/' . n]
   " (git's a/ and b/ in a diff)
   if n =~# '^[ab]/'
@@ -4184,7 +4188,7 @@ function! s:Save() abort
     if name ==# ''
       return
     endif
-    let name = fnamemodify(expand(name), ':p')
+    let name = fnamemodify(s:Home(name), ':p')
     let bang = ''
     if filereadable(name)
       if confirm(fnamemodify(name, ':~:.') . ' exists. Replace it?', "&Yes\n&No", 2) != 1
@@ -5521,7 +5525,7 @@ function! s:SymbolPicked(lines) abort
   let m = matchlist(row, '\t\([^\t]*\):\(\d\+\)$')
   if !empty(m)
     normal! m'
-    execute get({'ctrl-v': 'vsplit', 'ctrl-x': 'split'}, key, 'edit') fnameescape(expand(m[1]))
+    execute get({'ctrl-v': 'vsplit', 'ctrl-x': 'split'}, key, 'edit') fnameescape(s:Home(m[1]))
     call cursor(str2nr(m[2]), 1)
     normal! zz
   endif
