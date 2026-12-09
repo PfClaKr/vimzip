@@ -3776,13 +3776,17 @@ function! s:LinkAt(text, col, dir) abort
   " (anywhere on a Markdown link, its text too: where it goes)
   let md = Covering('\[[^\]]*\]([^) ]\+\%(\s\+"[^"]*"\)\=)')
   let md = empty(md) ? [] : [matchstr(md[0], '\](\zs[^) ]\+'), md[1]]
+  " (a file in a Markdown link as the web writes it: docs/guide.md#install, my%20notes.md)
+  if !empty(md) && md[0] !~# '^\a\+://'
+    let md[0] = s:Unescape(substitute(md[0], '#.*', '', ''))
+  endif
   let m = !empty(md) ? md : Covering('\%(https\=\|ftp\|file\)://[^[:space:]<>"''`]\+')
   if !empty(m) && m[0] =~# '^\a\+://'
     let url = s:LinkTrim(m[0])
     if url !~# '^file://'
       return ['url', url]
     endif
-    let m = [substitute(url, '^file://', '', ''), 0]
+    let m = [s:Unescape(substitute(url, '^file://\%(localhost\)\=\|[?#].*', '', 'g')), 0]
   endif
   " Python: File "x.py", line 12
   let py = matchlist(t, 'File "\([^"]\+\)", line \(\d\+\)')
@@ -3797,6 +3801,10 @@ function! s:LinkAt(text, col, dir) abort
   endif
   let p = matchlist(m[0], '^\(.\{-}\)\%(:\(\d\+\)\%(:\(\d\+\)\)\=\|(\(\d\+\)\%(,\s*\(\d\+\)\)\=)\)\=$')
   return s:LinkFile(p[1], str2nr(p[2] . p[4]), str2nr(p[3] . p[5]), a:dir)
+endfunction
+" %20 and the like back to what they stand for (bytes: %ED%95%9C is one Hangul letter)
+function! s:Unescape(s) abort
+  return substitute(a:s, '%\(\x\x\)', '\=printf("%c", str2nr(submatch(1), 16))', 'g')
 endfunction
 function! s:Covering(text, col, pat) abort
   let start = 0
