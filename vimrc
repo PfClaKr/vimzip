@@ -97,7 +97,14 @@ augroup vimzip_indent
 augroup END
 set number cursorline signcolumn=yes scrolloff=5 showmatch
 set hidden autoread mouse=a belloff=all splitright splitbelow
-set laststatus=2 showtabline=2 noshowmode showcmd noruler
+set laststatus=2 noshowmode showcmd noruler
+" (a terminal under 4 lines refuses the tab line: the settings above are kept all the same, and
+" the tab line comes once it is taller)
+silent! set showtabline=2
+augroup vimzip_tabline
+  autocmd!
+  autocmd VimResized * if &showtabline != 2 | silent! set showtabline=2 | endif
+augroup END
 " long lines wrap at word boundaries, continued under their own indent
 set linebreak breakindent breakindentopt=shift:4
 " except in minified or generated files (a 6 MB line of JSON): word wrap and the bracket match
