@@ -2125,6 +2125,10 @@ endfunction
 " ─── windows, tabs and quitting ──────────────────────────────────────────────────────────────────
 " switch/close buffers without touching the tree or terminal windows
 " the place on this line of a list (problems, search results) beside or below the editor
+function! s:QfEmpty() abort
+  return get(getwininfo(win_getid())[0], 'loclist') ? getloclist(0, {'size': 0}).size == 0
+        \ : getqflist({'size': 0}).size == 0
+endfunction
 function! s:QfOpen(how) abort
   let loc = getwininfo(win_getid())[0].loclist
   let items = loc ? getloclist(0) : getqflist()
@@ -3177,6 +3181,9 @@ augroup vimzip
   autocmd FileType qf nnoremap <buffer> <silent> <C-v> :call <SID>QfOpen('vsplit')<CR>
         \| nnoremap <buffer> <silent> <C-x> :call <SID>QfOpen('split')<CR>
         \| nnoremap <buffer> <silent> q :close<CR>
+  " (Enter or a double click in an empty list, the problems with none: nothing, not "E42: No Errors")
+  autocmd FileType qf nnoremap <buffer> <silent> <expr> <CR> <SID>QfEmpty() ? '' : "\<CR>"
+        \| nnoremap <buffer> <silent> <expr> <2-LeftMouse> <SID>QfEmpty() ? '' : "\<2-LeftMouse>"
   " the timeline lives under the tree: it goes away and comes back with it
   autocmd BufWinLeave NERD_tree_* call timer_start(0, {-> s:TreeGone()})
   autocmd BufWinEnter NERD_tree_* call timer_start(0, {-> s:TreeBack()})
