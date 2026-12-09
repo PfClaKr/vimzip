@@ -21,6 +21,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"math"
 	"os"
 	"sort"
@@ -96,7 +97,7 @@ func picture(path string, cols, rows int, palette bool) error {
 		return err
 	}
 	defer f.Close()
-	img, format, err := image.Decode(f)
+	img, format, err := load(f)
 	if err != nil {
 		return err
 	}
@@ -143,6 +144,24 @@ func picture(path string, cols, rows int, palette bool) error {
 		fmt.Fprintln(out, strings.Join(line, " "))
 	}
 	return nil
+}
+
+// the picture, unless it has so many pixels that holding them takes gigabytes: a few megabytes of
+// PNG can say 30000 x 30000 (by mistake, or a "decompression bomb"), and each window size drew it again
+const maxPixels = 250_000_000
+
+func load(f *os.File) (image.Image, string, error) {
+	// (a pipe cannot go back to the start: what comes from pdftoppm is the size it is shown at)
+	if _, err := f.Seek(0, io.SeekStart); err == nil {
+		c, _, err := image.DecodeConfig(bufio.NewReader(f))
+		if err == nil && c.Width*c.Height > maxPixels {
+			return nil, "", fmt.Errorf("%d x %d is too many pixels to draw here: o opens it elsewhere", c.Width, c.Height)
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return nil, "", err
+		}
+	}
+	return image.Decode(bufio.NewReader(f))
 }
 
 // the average of up to 4x4 points in the source area of one output pixel, over a checkerboard
@@ -215,28 +234,99 @@ func text(path string) error {
 		if i > 1 {
 			fmt.Fprint(out, "\f")
 		}
-		p := r.Page(i)
-		if p.V.IsNull() {
-			continue
-		}
-		rows, err := p.GetTextByRow()
-		if err != nil {
-			continue
-		}
-		// top of the page first (Position grows downward); words joined with a space at a gap
-		sort.SliceStable(rows, func(a, b int) bool { return rows[a].Position < rows[b].Position })
-		for _, row := range rows {
-			var line strings.Builder
-			end := -1.0
-			for _, t := range row.Content {
-				if end >= 0 && t.X-end > t.FontSize*0.15 && !strings.HasSuffix(line.String(), " ") {
-					line.WriteString(" ")
-				}
-				line.WriteString(t.S)
-				end = t.X + t.W
-			}
-			fmt.Fprintln(out, strings.Join(strings.Fields(line.String()), " "))
+		for _, line := range pageLines(r, i) {
+			fmt.Fprintln(out, line)
 		}
 	}
 	return nil
+}
+
+// a page's text as lines, top of the page first: its letters where the page draws them (the
+// library's own rows ignored a move to the next line, so a page from Word or LibreOffice came out
+// as one line, and put the bottom of the page first); a page it cannot read (a broken one) is
+// left empty, the others still shown
+func pageLines(r *pdf.Reader, n int) (lines []string) {
+	defer func() {
+		if recover() != nil {
+			lines = rowLines(r, n)
+		}
+	}()
+	p := r.Page(n)
+	if p.V.IsNull() {
+		return nil
+	}
+	type row struct {
+		y, size float64
+		texts   []pdf.Text
+	}
+	var rows []*row
+	for _, t := range p.Content().Text {
+		// (the library ends each run of text with a "\n" of its own, which some fonts' encodings
+		// turn into U+FFFD)
+		if t.S == "\n" || t.S == "\ufffd" || strings.TrimSpace(t.S) == "" && t.S != " " {
+			continue
+		}
+		size := math.Max(math.Abs(t.FontSize), 1)
+		// (the row of the letter before, most often)
+		var at *row
+		for i := len(rows) - 1; i >= 0; i-- {
+			if r := rows[i]; math.Abs(r.y-t.Y) < math.Max(r.size, size)/2 {
+				at = r
+				break
+			}
+		}
+		if at == nil {
+			at = &row{y: t.Y, size: size}
+			rows = append(rows, at)
+		}
+		at.texts = append(at.texts, t)
+	}
+	// (y grows upward on a page)
+	sort.SliceStable(rows, func(a, b int) bool { return rows[a].y > rows[b].y })
+	for _, r := range rows {
+		// left to right where the font says how wide its letters are; where it does not (the 14
+		// standard fonts), as drawn: a kerned letter moved back would come before the one it follows
+		known := true
+		for _, t := range r.texts {
+			known = known && t.W > 0
+		}
+		if known {
+			sort.SliceStable(r.texts, func(a, b int) bool { return r.texts[a].X < r.texts[b].X })
+		}
+		var line strings.Builder
+		end := math.Inf(-1)
+		for _, t := range r.texts {
+			// a word's gap: where the next letter starts well after the last one ended
+			if t.X-end > math.Abs(t.FontSize)*0.15 && line.Len() > 0 {
+				line.WriteString(" ")
+			}
+			line.WriteString(t.S)
+			end = t.X + t.W
+		}
+		lines = append(lines, strings.Join(strings.Fields(line.String()), " "))
+	}
+	return lines
+}
+
+// a page the letters cannot be placed on (one that restores more states than it saved): the
+// library's rows, rougher but there
+func rowLines(r *pdf.Reader, n int) (lines []string) {
+	defer func() {
+		if recover() != nil {
+			lines = nil
+		}
+	}()
+	rows, err := r.Page(n).GetTextByRow()
+	if err != nil {
+		return nil
+	}
+	// (top first: it sorts them that way)
+	for _, row := range rows {
+		var line strings.Builder
+		for _, t := range row.Content {
+			line.WriteString(t.S)
+		}
+		lines = append(lines, strings.Join(strings.Fields(line.String()), " "))
+	}
+	return lines
 }

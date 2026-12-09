@@ -27,9 +27,12 @@ case ${1:-} in
 esac
 [ -t 0 ] || [ "$ask" = uninstall ] || ask=0
 
+# an rc file that cannot be written (kept by home-manager or another dotfiles tool, read-only):
+# the install stopped halfway, the links made and no settings written; the lines are shown instead
+rc_ok() { [ ! -e "$rc" ] || [ -w "$rc" ]; }
 # the rc file's lines between the markers taken away (and the 3 lines an older install wrote)
 unrc() {
-  [ -f "$rc" ] || return 0
+  [ -f "$rc" ] && rc_ok || return 0
   awk '
     /^# vimzip start$/ { skip = 1; next }
     /^# vimzip end$/ { skip = 0; next }
@@ -44,14 +47,28 @@ unlink_all() {
     if [ -L "$BIN/$n" ] && [ "$(readlink -f "$BIN/$n")" = "$D/vim" ]; then rm -f "$BIN/$n"; fi
   done
 }
+# the programs of yours install.sh set aside, back where vimzip is not now (uninstalled, or
+# installed as vimzip after as vim: your vim stayed vim.before-vimzip)
+restore() {
+  for n in vim vi view vimdiff vimzip; do
+    if { [ -e "$BIN/$n.before-vimzip" ] || [ -L "$BIN/$n.before-vimzip" ]; } && [ ! -e "$BIN/$n" ] && [ ! -L "$BIN/$n" ]; then
+      mv "$BIN/$n.before-vimzip" "$BIN/$n"
+    fi
+  done
+}
+# a link to another vimzip's vim (moved, or a second copy): replaced like this one's
+other_vimzip() {
+  _t=$(readlink "$1")
+  case $_t in */vim) ;; *) return 1 ;; esac
+  [ -f "${_t%/vim}/install.sh" ] && [ -f "${_t%/vim}/vimrc" ] && return 0
+  case $_t in *vimzip*) [ ! -e "$1" ] ;; *) return 1 ;; esac
+}
 
 if [ "$ask" = uninstall ]; then
   unlink_all
-  # (and the programs of yours install.sh set aside, back)
-  for n in vim vi view vimdiff vimzip; do
-    if [ -e "$BIN/$n.before-vimzip" ] && [ ! -e "$BIN/$n" ]; then mv "$BIN/$n.before-vimzip" "$BIN/$n"; fi
-  done
+  restore
   unrc
+  rc_ok || echo "vimzip: $rc cannot be written: take the lines between '# vimzip start' and '# vimzip end' away there"
   echo "vimzip: uninstalled (links and $rc lines). Left: $D, $CONF, ~/.cache/vimzip"
   exit 0
 fi
@@ -117,9 +134,10 @@ choose ai "The AI agent for Space a" auto \
 # the links
 mkdir -p "$BIN"
 unlink_all
-# (a program of yours by that name, not a link: kept beside it, not overwritten)
+# (a program of yours by that name, or a link of yours (to nvim, an AppImage): kept beside it, not
+# overwritten; vimzip's own links are gone by now)
 link() {
-  if [ -e "$BIN/$1" ] && [ ! -L "$BIN/$1" ]; then
+  if { [ -e "$BIN/$1" ] || [ -L "$BIN/$1" ]; } && ! { [ -L "$BIN/$1" ] && other_vimzip "$BIN/$1"; }; then
     mv "$BIN/$1" "$BIN/$1.before-vimzip"
     echo "vimzip: your $BIN/$1 is now $BIN/$1.before-vimzip"
   fi
@@ -130,11 +148,10 @@ if [ "$name" = vim ]; then
 else
   link vimzip
 fi
+restore
 
 # the shell: PATH where it is not yet, and EDITOR
-unrc
-mkdir -p "$(dirname "$rc")"
-{
+rc_lines() {
   echo "# vimzip start"
   case $rc in
     *.fish)
@@ -145,7 +162,15 @@ mkdir -p "$(dirname "$rc")"
       [ "$editor" = 1 ] && echo "export EDITOR=$name VISUAL=$name" ;;
   esac
   echo "# vimzip end"
-} >> "$rc"
+}
+if rc_ok; then
+  unrc
+  mkdir -p "$(dirname "$rc")"
+  rc_lines >> "$rc"
+else
+  echo "vimzip: $rc cannot be written; put these lines in your shell's settings:"
+  rc_lines | sed 's/^/  /'
+fi
 
 # the settings, kept between markers in the user's own vimrc (the rest of it untouched)
 mkdir -p "$CONF"

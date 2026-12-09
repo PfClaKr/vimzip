@@ -146,6 +146,9 @@ function! s:LongUndo(event) abort
 endfunction
 augroup vimzip_undo
   autocmd!
+  " (and none for a file of more than 64 MB, a log: vim summed all of it to match an undo file, 3 s
+  " to open 260 MB, and again with each save)
+  autocmd BufReadPre * if getfsize(expand('<afile>')) > 67108864 | setlocal noundofile | endif
   autocmd BufReadPost * call s:LongUndo('read')
   autocmd BufWritePre * call s:LongUndo('before')
   autocmd BufWritePost * call s:LongUndo('write')
@@ -196,7 +199,7 @@ augroup vimzip_disk
 augroup END
 function! s:AutoSave() abort
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
-        \ && &filetype !~# '^\(gitcommit\|gitrebase\)$'
+        \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !isdirectory(expand('%')) && !s:TooBigToAutoSave()
     " a failed save says so (no permission, disk full, an encoding that cannot be written):
     " silently the file stayed as it was while the tab looked saved
     try
@@ -224,6 +227,19 @@ function! s:AutoSave() abort
       endif
     endtry
   endif
+endfunction
+" a file of more than 64 MB (a log, a dump): saved with Ctrl+s, not after each change, which froze
+" vim for seconds each time (3 s for 260 MB); said once
+function! s:TooBigToAutoSave() abort
+  if line2byte(line('$') + 1) <= 67108864
+    return 0
+  endif
+  if !get(b:, 'vimzip_big_said', 0)
+    let b:vimzip_big_said = 1
+    let msg = expand('%:t') . ' is too big to save after each change: Ctrl+s saves it'
+    call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
+  endif
+  return 1
 endfunction
 " the batched save waits while a prompt or the command line is up (:cdo ends at "Press ENTER", and
 " the last file it changed stayed unsaved); typing saves on leaving insert mode instead
@@ -2229,11 +2245,25 @@ cnoreabbrev <expr> x getcmdtype() ==# ':' && getcmdline() ==# 'x' ? 'VimzipWrite
 
 " ─── panels: terminal, AI agent, sizes ───────────────────────────────────────────────────────────
 " bottom terminal panel
+" a panel's window hidden, its terminal still running; the only window left (the others closed):
+" the file before in it, as :hide could not (E444)
+function! s:HidePanel(w) abort
+  if winnr('$') > 1 || tabpagenr('$') > 1
+    execute a:w . 'hide'
+    return
+  endif
+  let files = filter(getbufinfo({'buflisted': 1}), 'v:val.name !=# "" && getbufvar(v:val.bufnr, "&buftype") ==# ""')
+  if empty(files)
+    enew
+  else
+    execute 'buffer' sort(files, {a, b -> b.lastused - a.lastused})[0].bufnr
+  endif
+endfunction
 function! s:ToggleTerm() abort
   let t = get(s:, 'term', -1)
   let w = bufwinnr(t)
   if w > 0
-    execute w . 'hide'
+    call s:HidePanel(w)
     call win_gotoid(get(s:, 'term_from', 0))
     return
   endif
@@ -2261,7 +2291,7 @@ function! s:ToggleAi() abort
   let t = get(s:, 'ai', -1)
   let w = bufwinnr(t)
   if w > 0
-    execute w . 'hide'
+    call s:HidePanel(w)
     call win_gotoid(get(s:, 'ai_from', 0))
     call s:Layout()
     return
@@ -2735,7 +2765,11 @@ function! s:SessionSave() abort
     endfor
   endfor
   execute 'noautocmd tabnext' here
-  execute 'mksession!' fnameescape(s:session)
+  " (written aside, then put in place: one cut short, a full disk or vim killed while quitting, came
+  " back as half a session that left windows able to shrink to nothing)
+  let tmp = s:session . '.tmp'
+  execute 'mksession!' fnameescape(tmp)
+  call rename(tmp, s:session)
 endfunction
 
 " switch project in place (Space fp / :Project): save this one's tabs, close its tabs, terminals
@@ -3039,7 +3073,7 @@ function! s:Prune(...) abort
         \      ['words/*.txt', 90, {f -> Hashed(f) || isdirectory(Path(f))}],
         \      ['systags/*.tags', 90, {f -> Hashed(f) || filereadable(Path(f))}],
         \      ['tags/*-tags', 90, {f -> 1}],
-        \      ['words/*.tmp', 1, {f -> 0}], ['tags/*.temp', 1, {f -> 0}],
+        \      ['words/*.tmp', 1, {f -> 0}], ['tags/*.temp', 1, {f -> 0}], ['sessions/*.tmp', 1, {f -> 0}],
         \      ['backup/*', 7, {f -> 0}],
         \      ['cmake/*', 90, {f -> Hashed(f) || isdirectory(substitute(fnamemodify(f, ':t'), '%', '/', 'g'))}]]
   for [pat, days, Exists] in rules
@@ -3083,6 +3117,12 @@ endfunction
 " then failed: "is a directory")
 function! s:OpenDir(buf) abort
   if !bufexists(a:buf) || !isdirectory(bufname(a:buf))
+    return
+  endif
+  " (a popup has the keys, fzf's: once it is closed; the tree cannot open from there, E994, and the
+  " folder stayed an empty buffer that typing then marked as changed)
+  if win_gettype() ==# 'popup'
+    call timer_start(300, {-> s:OpenDir(a:buf)})
     return
   endif
   let dir = substitute(fnamemodify(bufname(a:buf), ':p'), '.\zs/$', '', '')
@@ -3315,8 +3355,23 @@ function! s:ImgRender(buf) abort
     let cmd = [s:view, s:Octants() ? 'cells' : 'image', s:ViewFile(a:buf), size[0], size[1]] + (&termguicolors ? [] : ['256'])
     let Done = {-> s:ImgShow(a:buf, out, size)}
   endif
-  call job_start(cmd, {'out_cb': {_, l -> add(out, l)}, 'err_cb': {_, l -> add(out, 'error: ' . l)},
-        \ 'close_cb': {_ -> Done()}})
+  " (the drawing for the size before is no longer wanted: dragging a border started one for each
+  " step, a big picture's dozen at once took gigabytes)
+  call s:ImgStop(a:buf)
+  let s:img_gen = get(s:, 'img_gen', 0) + 1
+  let gen = s:img_gen
+  call setbufvar(a:buf, 'vimzip_gen', gen)
+  call setbufvar(a:buf, 'vimzip_job', job_start(cmd, {'out_cb': {_, l -> add(out, l)},
+        \ 'err_cb': {_, l -> add(out, 'error: ' . l)},
+        \ 'close_cb': {_ -> bufexists(a:buf) && getbufvar(a:buf, 'vimzip_gen') == gen ? Done() : 0}}))
+endfunction
+function! s:ImgStop(buf) abort
+  let job = getbufvar(a:buf, 'vimzip_job', '')
+  if type(job) == v:t_job && job_status(job) ==# 'run'
+    call job_stop(job, 'kill')
+  endif
+  " (and what it leaves is not shown)
+  call setbufvar(a:buf, 'vimzip_gen', 0)
 endfunction
 function! s:ImgShow(buf, out, size) abort
   " (gone, or resized again while drawing: that drawing is not shown)
@@ -3608,7 +3663,7 @@ augroup vimzip_view
   autocmd SafeState,SafeStateAgain * call s:PixDraw(0)
   " (a long message or a prompt scrolled the screen, vim came back from the background: again)
   autocmd CmdlineLeave,VimResume,FocusGained * let s:pix_sig = ''
-  autocmd BufWipeout,BufUnload * call s:PixForget(str2nr(expand('<abuf>')))
+  autocmd BufWipeout,BufUnload * call s:PixForget(str2nr(expand('<abuf>'))) | call s:ImgStop(str2nr(expand('<abuf>')))
   " (the terminal's answer came after a picture was opened: in pixels now)
   autocmd TermResponseAll da1 for s:b in getbufinfo({'bufloaded': 1}) | if getbufvar(s:b.bufnr, 'vimzip_view') ==# 'image'
         \ | call setbufvar(s:b.bufnr, 'vimzip_size', []) | call s:ImgRender(s:b.bufnr) | endif | endfor
@@ -4429,7 +4484,8 @@ function! s:Conflicts() abort
   return found
 endfunction
 function! s:ConflictMarks() abort
-  if &buftype !=# '' || (!get(b:, 'vimzip_conflicts') && search('^<<<<<<<\( \|$\)', 'nw') == 0)
+  " (not looked for in a file of more than 100000 lines, a log: half a second after each change)
+  if &buftype !=# '' || (!get(b:, 'vimzip_conflicts') && (line('$') > 100000 || search('^<<<<<<<\( \|$\)', 'nw') == 0))
     return
   endif
   call sign_unplace('vimzip_conflict', {'buffer': bufnr('')})
@@ -4892,6 +4948,11 @@ function! s:WordMark() abort
         \ =~# '^\(Statement\|Keyword\|Type\|Conditional\|Repeat\|StorageClass\|Structure\|Typedef\|PreProc\|Include\|Define\|Macro\|PreCondit\|Boolean\|Operator\|Label\|Exception\|Comment\|String\)$'
     let word = ''
   endif
+  " (nor with a very long line in view, minified code: the marks were looked for along all of it at
+  " each redraw, seconds after each change)
+  if word !=# '' && s:LongLineInView()
+    let word = ''
+  endif
   if word ==# get(w:, 'vimzip_word', '')
     return
   endif
@@ -4900,6 +4961,14 @@ function! s:WordMark() abort
     let w:vimzip_word = word
     let w:vimzip_word_match = matchadd('VimzipWord', '\V\C\<' . escape(word, '\') . '\>', -1)
   endif
+endfunction
+function! s:LongLineInView() abort
+  for l in range(line('w0'), line('w$'))
+    if col([l, '$']) > 10000
+      return 1
+    endif
+  endfor
+  return 0
 endfunction
 function! s:WordUnmark() abort
   if exists('w:vimzip_word_match')
@@ -4913,6 +4982,10 @@ augroup vimzip_word
   autocmd CursorHold * call s:WordMark()
   autocmd CursorMoved * if get(w:, 'vimzip_word', '') !=# '' && expand('<cword>') !=# w:vimzip_word | call s:WordUnmark() | endif
   autocmd InsertEnter,WinLeave * if get(w:, 'vimzip_word', '') !=# '' | call s:WordUnmark() | endif
+  " (scrolled to a very long line: in the window scrolled, the mouse's wheel's too)
+  autocmd WinScrolled * for s:id in filter(keys(v:event), 'v:val =~# "^\\d\\+$"')
+        \ | call win_execute(str2nr(s:id), 'if get(w:, "vimzip_word", "") !=# "" && s:LongLineInView() | call s:WordUnmark() | endif')
+        \ | endfor
 augroup END
 
 " indent guides: a thin line at each indent level, of the file's own width (VSCode's), drawn by vim

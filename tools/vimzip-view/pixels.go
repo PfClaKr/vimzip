@@ -39,7 +39,7 @@ func pixels(kind, path string, cols, rows, cw, ch int) error {
 		}
 		defer f.Close()
 	}
-	src, format, err := image.Decode(bufio.NewReader(f))
+	src, format, err := load(f)
 	if err != nil {
 		return err
 	}
