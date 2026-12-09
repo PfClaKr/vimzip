@@ -3774,8 +3774,8 @@ function! s:LinkAt(text, col, dir) abort
   " (the match of pattern that covers the column: [text, start] or [])
   let Covering = {pat -> s:Covering(t, c, pat)}
   " (anywhere on a Markdown link, its text too: where it goes)
-  let md = Covering('\[[^\]]*\]([^) ]\+\%(\s\+"[^"]*"\)\=)')
-  let md = empty(md) ? [] : [matchstr(md[0], '\](\zs[^) ]\+'), md[1]]
+  let md = Covering('\[[^\]]*\](\%(<[^>]\+>\|[^) ]\+\)\%(\s\+"[^"]*"\)\=)')
+  let md = empty(md) ? [] : [matchstr(md[0], '\](\%(<\zs[^>]\+\ze>\|\zs[^) ]\+\)'), md[1]]
   " (a file in a Markdown link as the web writes it: docs/guide.md#install, my%20notes.md)
   if !empty(md) && md[0] !~# '^\a\+://'
     let md[0] = s:Unescape(substitute(md[0], '#.*', '', ''))
