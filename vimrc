@@ -6021,9 +6021,10 @@ function! s:MdImgLine(t) abort
   let t = substitute(t, '\c</\=\%(p\|a\|div\|center\|picture\|source\|span\)\%(\s[^>]*\)\=>\|<br\s*/\=>', ' ', 'g')
   let out = []
   while t =~# '\S'
-    let m = matchlist(t, '^\s*!\[[^\]]*\](\s*<\=\([^)> ]\+\)>\=\%(\s\+\%("[^"]*"\|''[^'']*''\)\)\=\s*)')
+    " (a name with blanks between < >: ![a](<my picture.png>))
+    let m = matchlist(t, '^\s*!\[[^\]]*\](\s*\%(<\([^>]\+\)>\|\([^)> ]\+\)\)\%(\s\+\%("[^"]*"\|''[^'']*''\)\)\=\s*)')
     if !empty(m)
-      call add(out, [m[1], 0])
+      call add(out, [m[1] . m[2], 0])
     else
       let m = matchlist(t, '\c^\s*\(<img\s[^>]*>\)')
       let src = empty(m) ? '' : matchstr(m[1], '\c\<src\s*=\s*\%("\zs[^"]*\ze"\|''\zs[^'']*\ze''\|\zs[^ >]\+\)')
