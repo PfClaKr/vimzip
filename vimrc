@@ -5607,7 +5607,9 @@ function! s:GitPanel(what) abort
   let before = s:GitBefore()
   call s:EditWin()
   let from = win_getid()
-  execute 'botright' max([6, min([10, s:PanelSize('term')])]) 'new'
+  if !s:Split('botright ' . max([6, min([10, s:PanelSize('term')])]) . 'new')
+    return
+  endif
   let blank = bufnr('')
   let buf = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_name': 'Git: ' . cmd, 'term_kill': 'hup',
         \ 'exit_cb': {_, status -> timer_start(200, {-> s:GitPanelDone(buf, cmd, status, before)})}})
