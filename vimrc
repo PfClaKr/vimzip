@@ -6582,9 +6582,21 @@ nnoremap <silent> <leader>gs :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git
 nnoremap <silent> <leader>gc :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>CommitPopup()', 1)<CR>
 nnoremap <silent> <leader>gb :<C-u>call <SID>EditWin()<Bar>let g:vimzip_blame = !g:vimzip_blame <Bar> call <SID>Blame()<CR>
 nnoremap <silent> <leader>gB :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git blame', 1)<CR>
-nnoremap <silent> <leader>gh :<C-u>call <SID>EditWin()<Bar>GV!<CR>
-xnoremap <silent> <leader>gh :GV<CR>
-nnoremap <silent> <leader>gl :<C-u>call <SID>EditWin()<Bar>GV<CR>
+" the history (GV): in a repository without a commit yet a line says so (a tab held git's "fatal:")
+function! s:GitLog(cmd) abort
+  if !s:InGit()
+    return
+  endif
+  call system('git --git-dir=' . shellescape(FugitiveGitDir()) . ' rev-parse --verify -q HEAD')
+  if v:shell_error
+    call s:Say('No commits yet: the history starts with the first one (Space gs, then cc)')
+    return
+  endif
+  execute a:cmd
+endfunction
+nnoremap <silent> <leader>gh :<C-u>call <SID>EditWin()<Bar>call <SID>GitLog('GV!')<CR>
+xnoremap <silent> <leader>gh :<C-u>call <SID>GitLog("'<,'>GV")<CR>
+nnoremap <silent> <leader>gl :<C-u>call <SID>EditWin()<Bar>call <SID>GitLog('GV')<CR>
 nnoremap <silent> <leader>gt :<C-u>call <SID>ToggleTimeline()<CR>
 " side by side, or one above the other when the window is too narrow for two
 function! s:DiffSplit(mods, rev) abort
