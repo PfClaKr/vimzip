@@ -6722,8 +6722,18 @@ function! s:Debug() abort
     RunOrContinue
   else
     call s:EditWin()  " (termdebug splits the current window: not the tree's)
+    if winwidth(0) < 48 && (winwidth(0) < 30 || winheight(0) < 13)
+      call s:Say('No room for the debugger: a bigger terminal, or a panel closed', 'WarningMsg')
+      return
+    endif
     call feedkeys(':TermdebugCommand ', 'n')
   endif
+endfunction
+" gdb and the program beside the source when it is wide enough, else under it: in a window split
+" into narrow halves gdb's first answers wrapped, termdebug stopped at "Cannot check if your gdb
+" works" and did not start
+function! s:DebugLayout() abort
+  let g:termdebug_config.wide = winwidth(0) >= 48
 endfunction
 " breakpoints set before the debugger runs are kept as signs and handed to gdb when it starts;
 " then the program runs right away (stopping at them) and the cursor goes back to the source
@@ -6767,6 +6777,7 @@ function! s:DebugStarted() abort
 endfunction
 augroup vimzip_debug
   autocmd!
+  autocmd User TermdebugStartPre call s:DebugLayout()
   autocmd User TermdebugStartPost call s:DebugStarted()
 augroup END
 nnoremap <silent> <F5> :<C-u>call <SID>Debug()<CR>
