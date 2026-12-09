@@ -4503,20 +4503,21 @@ call sign_define('VimzipConflictMark', {'linehl': 'VimzipConflictMark'})
 call sign_define('VimzipConflictCurrent', {'linehl': 'VimzipConflictCurrent'})
 call sign_define('VimzipConflictIncoming', {'linehl': 'VimzipConflictIncoming'})
 silent! call prop_type_add('vimzip_conflict', {'highlight': 'VimzipConflictHint'})
-" [start, base (or 0), middle, end] of each conflict
+" [start, base (or 0), middle, end] of each conflict (marks that end in CR: git writes CR LF ones
+" in a conflict between CR LF lines, also in a file vim reads with LF ends)
 function! s:Conflicts() abort
   let found = []
   let [start, base, mid] = [0, 0, 0]
   let lnum = 0
   for l in getline(1, '$')
     let lnum += 1
-    if l =~# '^<<<<<<<\( \|$\)'
+    if l =~# '^<<<<<<<\( \|\r\=$\)'
       let [start, base, mid] = [lnum, 0, 0]
-    elseif start && l =~# '^|||||||\( \|$\)'
+    elseif start && l =~# '^|||||||\( \|\r\=$\)'
       let base = lnum
-    elseif start && l =~# '^=======$'
+    elseif start && l =~# '^=======\r\=$'
       let mid = lnum
-    elseif start && mid && l =~# '^>>>>>>>\( \|$\)'
+    elseif start && mid && l =~# '^>>>>>>>\( \|\r\=$\)'
       call add(found, [start, base, mid, lnum])
       let start = 0
     endif
@@ -4525,7 +4526,7 @@ function! s:Conflicts() abort
 endfunction
 function! s:ConflictMarks() abort
   " (not looked for in a file of more than 100000 lines, a log: half a second after each change)
-  if &buftype !=# '' || (!get(b:, 'vimzip_conflicts') && (line('$') > 100000 || search('^<<<<<<<\( \|$\)', 'nw') == 0))
+  if &buftype !=# '' || (!get(b:, 'vimzip_conflicts') && (line('$') > 100000 || search('^<<<<<<<\( \|\r\=$\)', 'nw') == 0))
     return
   endif
   call sign_unplace('vimzip_conflict', {'buffer': bufnr('')})
@@ -4560,7 +4561,7 @@ function! s:Resolve(which) abort
   call s:ConflictMarks()
 endfunction
 function! s:NextConflict(back) abort
-  if !search('^<<<<<<<\( \|$\)', a:back ? 'bsw' : 'sw')
+  if !search('^<<<<<<<\( \|\r\=$\)', a:back ? 'bsw' : 'sw')
     call s:Say('No merge conflicts in this file')
   endif
 endfunction
