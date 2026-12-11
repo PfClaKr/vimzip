@@ -2626,7 +2626,13 @@ function! s:RevealInTree() abort
   endif
   let s:revealed = f
   let w = win_getid()
+  let view = getwininfo(win_getid(g:NERDTree.GetWinNum()))
   silent! NERDTreeFind
+  " (a file the tree did not show: in the middle of it, as VSCode; vim scrolled only until it
+  " showed, at the tree's top or bottom edge)
+  if exists('b:NERDTree') && !empty(view) && (line('.') < view[0].topline || line('.') > view[0].botline)
+    normal! zz
+  endif
   call win_gotoid(w)
 endfunction
 
