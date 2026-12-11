@@ -1873,6 +1873,19 @@ function! s:WheelFrame(timer) abort
 endfunction
 nnoremap <silent> <ScrollWheelDown> <Cmd>call <SID>Wheel(3, "\<lt>ScrollWheelDown>")<CR>
 nnoremap <silent> <ScrollWheelUp> <Cmd>call <SID>Wheel(-3, "\<lt>ScrollWheelUp>")<CR>
+" a touchpad's sideways steps (a swipe a little slanted sends them too): not the side panels, as in
+" VSCode, whose lines are not wrapped: the tree went blank, its names scrolled out of sight
+function! s:WheelSide(key) abort
+  let w = getmousepos().winid
+  if !w || index(['nerdtree', 'tagbar', 'vimziptimeline'], getbufvar(winbufnr(w), '&filetype')) < 0
+    call feedkeys(a:key, 'n')
+  endif
+endfunction
+for s:k in ['ScrollWheelLeft', 'ScrollWheelRight']
+  for s:m in ['n', 'i', 'v']
+    execute s:m . 'noremap <silent> <' . s:k . '> <Cmd>call <SID>WheelSide("\<lt>' . s:k . '>")<CR>'
+  endfor
+endfor
 
 " One status bar for the whole screen (vim has no laststatus=3 as Neovim does).
 " The status lines along the bottom edge together draw the bar for the current window: its
