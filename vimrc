@@ -1805,6 +1805,16 @@ let s:wheel_clock = reltime()
 let s:wheel_last = [0, -1.0]
 function! s:Wheel(lines, key) abort
   let w = getmousepos().winid
+  let under = w
+  " (over the sticky lines, the git marks' ruler or the tree's line shown whole: the window under
+  " them; vim scrolled nothing there, a popup that cannot scroll)
+  if has_key(get(s:, 'sticky_at', {}), w)
+    let w = s:sticky_at[w][0]
+  elseif has_key(get(s:, 'ruler_info', {}), w)
+    let w = s:ruler_info[w].win
+  elseif w && w == get(s:, 'hover', 0) && exists('g:NERDTree') && g:NERDTree.IsOpen()
+    let w = win_getid(g:NERDTree.GetWinNum())
+  endif
   " (steps coming one after the other are for the window they began in, as in VSCode: a touchpad
   " goes on after the fingers leave it, and the pointer passing over the tree meanwhile scrolled
   " the tree too)
@@ -1815,7 +1825,12 @@ function! s:Wheel(lines, key) abort
   let s:wheel_last = [w, now]
   if !get(g:, 'vimzip_smooth_scroll', 1) || !w || win_gettype(w) !=# ''
         \ || getbufvar(winbufnr(w), '&buftype') ==# 'terminal'
-    call feedkeys(a:key, 'n')
+    if w != under && w && win_gettype(w) ==# '' && getbufvar(winbufnr(w), '&buftype') !=# 'terminal'
+      " (vim would scroll what is under the pointer)
+      call win_execute(w, 'normal! ' . abs(a:lines) . (a:lines > 0 ? "\<C-e>" : "\<C-y>"))
+    else
+      call feedkeys(a:key, 'n')
+    endif
     return
   endif
   " (the other way: what was left of this one goes)
