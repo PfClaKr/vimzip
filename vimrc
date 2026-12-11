@@ -5316,9 +5316,10 @@ function! s:Sticky(...) abort
   endif
   let s:sticky_at = filter(get(s:, 'sticky_at', {}), 'index(values(s:sticky), str2nr(v:key)) >= 0')
   let s:sticky_at[id] = [w, heads]
-  " (colored as the file is)
+  " (colored as the file is; set from inside the popup: setbufvar() on its buffer put vim's hidden
+  " window for it above all the others a moment, which scrolled the tree beside to its cursor line)
   if getbufvar(winbufnr(id), '&syntax') !=# getbufvar(b, '&syntax')
-    call setbufvar(winbufnr(id), '&syntax', getbufvar(b, '&syntax'))
+    call win_execute(id, 'setlocal syntax=' . getbufvar(b, '&syntax'))
   endif
   call setwinvar(id, '&tabstop', getbufvar(b, '&tabstop'))
   call setwinvar(id, 'vimzip_sticky', 1)
@@ -5461,7 +5462,7 @@ function! s:PeekShow(file, lnum, lines) abort
         \ 'scrollbar': 1, 'moved': 'any', 'filter': function('s:PeekKey'), 'firstline': 1})
   let ft = getbufvar(bufnr(a:file), '&filetype')
   let ft = ft !=# '' ? ft : &filetype
-  call setbufvar(winbufnr(id), '&syntax', ft)
+  call win_execute(id, 'setlocal syntax=' . ft)  " (not setbufvar(): see s:Sticky)
   call setwinvar(id, '&tabstop', &tabstop)
   " (the definition's line marked)
   call matchaddpos('VimzipPeekLine', [a:lnum - first + 1], 10, -1, {'window': id})
