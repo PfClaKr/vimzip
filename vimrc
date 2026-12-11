@@ -3169,8 +3169,9 @@ function! s:OpenDir(buf) abort
     return
   endif
   let dir = substitute(fnamemodify(bufname(a:buf), ':p'), '.\zs/$', '', '')
-  call s:BufClose(a:buf, '')
-  execute 'silent! bwipeout' a:buf
+  " (typed into before this, it counted as changed: it stayed, a folder that cannot be saved)
+  call s:BufClose(a:buf, '!')
+  execute 'silent! bwipeout!' a:buf
   " under the project's root: shown open there; outside it: as the tree's root
   if dir ==# getcwd()
     NERDTreeFocus
@@ -6609,6 +6610,13 @@ function! s:GitRun(cmd, ...) abort
   if !s:InGit()
     return
   endif
+  " a:1 = 2: about the file itself (compare, blame); not a panel's or a folder's buffer, which
+  " fugitive took for a file of that name
+  if get(a:, 1, 0) == 2 && (&buftype =~# '^\%(nofile\|terminal\|quickfix\|help\|prompt\)$'
+        \ || expand('%') ==# '' || isdirectory(expand('%')))
+    call s:Say('Open a file first', 'WarningMsg')
+    return
+  endif
   if get(a:, 1, 0) && &buftype ==# '' && filereadable(expand('%:p'))
     call system('git -C ' . shellescape(expand('%:p:h')) . ' ls-files --error-unmatch -- ' . shellescape(expand('%:t')))
     if v:shell_error
@@ -6621,7 +6629,7 @@ endfunction
 nnoremap <silent> <leader>gs :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git')<CR>
 nnoremap <silent> <leader>gc :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>CommitPopup()', 1)<CR>
 nnoremap <silent> <leader>gb :<C-u>call <SID>EditWin()<Bar>let g:vimzip_blame = !g:vimzip_blame <Bar> call <SID>Blame()<CR>
-nnoremap <silent> <leader>gB :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git blame', 1)<CR>
+nnoremap <silent> <leader>gB :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git blame', 2)<CR>
 " the history (GV): in a repository without a commit yet a line says so (a tab held git's "fatal:")
 function! s:GitLog(cmd) abort
   if !s:InGit()
@@ -6651,7 +6659,7 @@ function! s:DiffSplit(mods, rev) abort
     call s:Say('No room to compare: close a panel or split', 'WarningMsg')
   endtry
 endfunction
-nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 1)<CR>
+nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 2)<CR>
 nmap <silent> <leader>gp :call <SID>EditWin()<CR><Plug>(GitGutterPreviewHunk)
 nmap <silent> <leader>ga :call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
 nmap <silent> <leader>gu :call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
