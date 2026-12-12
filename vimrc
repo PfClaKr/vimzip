@@ -6484,10 +6484,16 @@ function! s:MdUpdate(src) abort
   if !bufexists(pv)
     return
   endif
-  let width = max([20, winwidth(bufwinid(pv)) - 1])
+  " (its window, in another tab page too: the file changed there was made the preview of a window
+  " -1, 20 columns wide)
+  let pw = get(win_findbuf(pv), 0, -1)
+  if pw < 0
+    return
+  endif
+  let width = max([20, winwidth(pw) - 1])
   " (pictures drawn in it, as the image viewer draws them; each once, kept)
   let s:md_ctx = {'src': a:src, 'dir': fnamemodify(bufname(a:src), ':p:h'), 'width': width,
-        \ 'height': winheight(bufwinid(pv)), 'kind': s:Pixels(pv),
+        \ 'height': winheight(pw), 'kind': s:Pixels(pv),
         \ 'cache': getbufvar(a:src, 'vimzip_md_imgs', {}), 'pix': [], 'ids': []}
   call setbufvar(a:src, 'vimzip_md_imgs', s:md_ctx.cache)
   try
@@ -6507,7 +6513,7 @@ function! s:MdUpdate(src) abort
     endif
   endfor
   call setbufvar(pv, '&modifiable', 0)
-  call win_execute(bufwinid(pv), 'call s:MdColors(s:md_code)')
+  call win_execute(pw, 'call s:MdColors(s:md_code)')
   call setbufvar(a:src, 'vimzip_md_map', map)
   call s:MdFollow(a:src)
   if !empty(ctx.pix) || s:pix_shown
@@ -6715,12 +6721,16 @@ endfunction
 " the preview scrolled to where the cursor is in the source
 function! s:MdFollow(src) abort
   let pv = getbufvar(a:src, 'vimzip_md_preview', -1)
-  let w = bufwinid(pv)
+  let w = get(win_findbuf(pv), 0, -1)
   let map = getbufvar(a:src, 'vimzip_md_map', [])
-  if w < 0 || empty(map)
+  " (where the cursor is in the file's window beside it: not in whatever window is current when
+  " the preview is made again, another file's or another tab page's)
+  let tab = win_id2tabwin(w)[0]
+  let at = filter([win_getid()] + win_findbuf(a:src), 'winbufnr(v:val) == a:src && win_id2tabwin(v:val)[0] == tab')
+  if w < 0 || empty(map) || empty(at)
     return
   endif
-  let l = get(map, line('.') - 1, map[-1])
+  let l = get(map, line('.', at[0]) - 1, map[-1])
   call win_execute(w, 'call cursor(' . l . ', 1) | normal! zz')
 endfunction
 
