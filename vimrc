@@ -4367,7 +4367,8 @@ function! s:CodeActions(data, items) abort
   let s:actions.timer = timer_start(150, {-> s:CodeActionMenu()})
 endfunction
 function! s:CodeActionMenu() abort
-  if bufnr('') != s:actions.buf
+  " (not once typing or a : command has begun: the menu took the keys typed, and Enter applied a fix)
+  if bufnr('') != s:actions.buf || mode() !=# 'n'
     return
   endif
   let items = filter(s:actions.items, '!empty(v:val[0])')
