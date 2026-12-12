@@ -5790,26 +5790,37 @@ unlet s:t
 let s:md_entities = {'nbsp': ' ', 'amp': '&', 'lt': '<', 'gt': '>', 'quot': '"', 'apos': "'", 'copy': '©',
       \ 'reg': '®', 'trade': '™', 'mdash': '—', 'ndash': '–', 'hellip': '…', 'middot': '·', 'times': '×',
       \ 'rarr': '→', 'larr': '←', 'check': '✓'}
+" the start of a very long text, and … (in the preview)
+function! s:MdCap(s, chars) abort
+  return strlen(a:s) <= a:chars ? a:s : strcharpart(a:s, 0, a:chars) . ' …'
+endfunction
 " a line's inline marks: [text without them, [[col, len, type], ...]]
+" (each mark looked for in the next 1 KB, not the rest of the line: a minified file pasted in, 240 KB
+" with a * every few words, took minutes, vim frozen, as the line was copied and searched again for
+" each mark; a paragraph is cut at 20000 letters)
 function! s:MdInline(text) abort
+  " (a picture given as data, data:image/png;base64,...: its name is what is shown)
+  let text = a:text =~# '(data:' ? substitute(a:text, '](\zsdata:[^)]\{64,}\ze)', 'data:…', 'g') : a:text
+  let text = s:MdCap(text, 20000)
   let out = ''
   let props = []
-  let t = a:text
-  while t !=# ''
+  let p = 0
+  while p < len(text)
+    let t = strpart(text, p, 1024)
     let m = matchlist(t, '^\(`\+\)\(.\{-}\)\1')
     if !empty(m)
       " (`` a`b `` : the blank either side is not part of it)
       let code = m[2] =~# '^ .* $' ? m[2][1 : -2] : m[2]
       call add(props, [len(out) + 1, len(code), 'vimzip_md_code'])
       let out .= code
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (\* is a *: a mark taken as text)
     let m = matchlist(t, '^\\\([[:punct:]]\)')
     if !empty(m)
       let out .= m[1]
-      let t = t[2 :]
+      let p += 2
       continue
     endif
     " HTML: a picture's name, a link, bold, italic, struck out and keys as Markdown has them; other
@@ -5821,7 +5832,7 @@ function! s:MdInline(text) abort
         let label = '▣ ' . (alt !=# '' ? alt : fnamemodify(matchstr(m[1], '\c\<src\s*=\s*["'']\=\zs[^"'' >]*'), ':t'))
         call add(props, [len(out) + 1, len(label), 'vimzip_md_link'])
         let out .= label
-        let t = t[len(m[0]) :]
+        let p += len(m[0])
         continue
       endif
       let m = matchlist(t, '\c^<\(a\|b\|strong\|i\|em\|s\|del\|strike\|kbd\|code\|samp\)\%(\s[^>]*\)\=>\(.\{-}\)</\1>')
@@ -5833,19 +5844,19 @@ function! s:MdInline(text) abort
         call add(props, [len(out) + 1, len(inner), 'vimzip_md_' . type])
         call extend(props, map(ip, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
         let out .= inner
-        let t = t[len(m[0]) :]
+        let p += len(m[0])
         continue
       endif
       let m = matchlist(t, '^<\(https\=://[^>]*\)>')
       if !empty(m)
         call add(props, [len(out) + 1, len(m[1]), 'vimzip_md_link'])
         let out .= m[1]
-        let t = t[len(m[0]) :]
+        let p += len(m[0])
         continue
       endif
       let m = matchstr(t, '^\%(<!--.\{-}-->\|</\=\a[[:alnum:]-]*\%(\s[^>]*\)\=/\=>\)')
       if m !=# ''
-        let t = t[len(m) :]
+        let p += len(m)
         continue
       endif
     endif
@@ -5853,11 +5864,12 @@ function! s:MdInline(text) abort
     if !empty(m) && (m[1][0] ==# '#' || has_key(s:md_entities, m[1]))
       let out .= m[1][0] !=# '#' ? s:md_entities[m[1]]
             \ : nr2char(m[1][1] ==? 'x' ? str2nr(m[1][2 :], 16) : str2nr(m[1][1 :]))
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (a link's text may be a picture: a README's badges, [![CI](badge.svg)](actions))
-    let m = matchlist(t, '^!\=\[\(\%(!\[[^\]]*\]([^)]*)\|[^\]]\)*\)\](\([^)]*\))')
+    " (on the whole text: a link's address may be longer than that)
+    let m = t[0] =~# '[![]' ? matchlist(text, '^!\=\[\(\%(!\[[^\]]*\]([^)]*)\|[^\]]\)*\)\](\([^)]*\))', p) : []
     if !empty(m)
       if t[0] ==# '!'
         let [label, lp] = ['▣ ' . (m[1] !=# '' ? m[1] : fnamemodify(m[2], ':t')), []]
@@ -5867,7 +5879,7 @@ function! s:MdInline(text) abort
       call add(props, [len(out) + 1, len(label), 'vimzip_md_link'])
       call extend(props, map(lp, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
       let out .= label
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (a web address in the text is a link too, as GitHub has it)
@@ -5875,7 +5887,7 @@ function! s:MdInline(text) abort
     if m !=# ''
       call add(props, [len(out) + 1, len(m), 'vimzip_md_link'])
       let out .= m
-      let t = t[len(m) :]
+      let p += len(m)
       continue
     endif
     let m = matchlist(t, '^\(\*\*\|__\)\(\S.\{-}\)\1')
@@ -5887,7 +5899,7 @@ function! s:MdInline(text) abort
       call add(props, [len(out) + 1, len(inner), m[1] ==# '~~' ? 'vimzip_md_strike' : 'vimzip_md_bold'])
       call extend(props, map(ip, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
       let out .= inner
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (* also inside a word, as Markdown has it; _ not: snake_case_names)
@@ -5901,7 +5913,7 @@ function! s:MdInline(text) abort
       call add(props, [len(out) + 1, len(inner), 'vimzip_md_italic'])
       call extend(props, map(ip, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
       let out .= inner
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (plain text up to the next possible mark)
@@ -5910,7 +5922,7 @@ function! s:MdInline(text) abort
     let n = n < 0 ? u : u < 0 ? n : min([n, u])
     let n = n < 0 ? len(t) : n
     let out .= t[: n - 1]
-    let t = t[n :]
+    let p += n
   endwhile
   return [out, props]
 endfunction
@@ -5943,9 +5955,14 @@ endfunction
 function! s:MdWrap(text, props, width) abort
   let out = []
   let [start, n] = [0, len(a:text)]
+  " (in the order they start: each line looks at those from the first not ended yet, not all of
+  " them, thousands in a long paragraph)
+  let props = sort(copy(a:props), {a, b -> a[0] - b[0]})
+  let first = 0
   while start < n
-    let rest = strpart(a:text, start)
-    if strwidth(rest) <= a:width
+    " (what may fit a line, not all the rest: a long paragraph was copied again for each line)
+    let rest = strpart(a:text, start, 4 * a:width + 16)
+    if start + len(rest) >= n && strwidth(rest) <= a:width
       let end = n
     else
       " (a blank just after the width is a place to break too)
@@ -5953,12 +5970,18 @@ function! s:MdWrap(text, props, width) abort
       let end = start + (b > 0 ? b : max([s:MdFits(rest, a:width), len(strcharpart(rest, 0, 1))]))
     endif
     let lp = []
-    for [col, length, type] in a:props
+    while first < len(props) && props[first][0] - 1 + props[first][1] <= start
+      let first += 1
+    endwhile
+    let k = first
+    while k < len(props) && props[k][0] - 1 < end
+      let [col, length, type] = props[k]
       let [s0, e0] = [max([col - 1, start]), min([col - 1 + length, end])]
       if e0 > s0
         call add(lp, [s0 - start + 1, e0 - s0, type])
       endif
-    endfor
+      let k += 1
+    endwhile
     call add(out, [strpart(a:text, start, end - start), lp])
     let start = end
     while start < n && a:text[start] ==# ' '
@@ -6148,7 +6171,8 @@ function! s:MdRender(src, ...) abort
       while i < n && a:src[i] !~# '^\s*' . fence[0] . '\{' . len(fence) . ',}\s*$'
         call add(map, len(lines) + 1)
         " (a line longer than the block goes on in the next, the block's shade kept)
-        let code = s:MdUntab(substitute(a:src[i], '^' . ind, '', ''))
+        " (a code line of a minified file: its start)
+        let code = s:MdUntab(s:MdCap(substitute(a:src[i], '^' . ind, '', ''), 2000))
         let room = max([10, width - len(ind) - 2])
         while 1
           let k = strwidth(code) > room ? max([1, s:MdFits(code, room)]) : len(code)
@@ -6213,7 +6237,7 @@ function! s:MdRender(src, ...) abort
     endif
     " (a code block indented by four)
     if t =~# '^\(    \|\t\)' && (empty(lines) || lines[-1] ==# '' || in_code == i - 1)
-      let t = s:MdUntab(t)
+      let t = s:MdUntab(s:MdCap(t, 2000))
       call add(lines, t . repeat(' ', width - strwidth(t)))
       call add(props, [len(lines), 1, len(lines[-1]), 'vimzip_md_block'])
       let in_code = i
