@@ -2429,13 +2429,16 @@ function! s:UserResize(keys) abort
   let s:user_resize = reltime()
   return a:keys
 endfunction
+" (also while typing and in a terminal: there the panel went back to its old size once let go)
 for s:k in ['<LeftDrag>', '<LeftRelease>']
-  execute 'nnoremap <expr>' s:k '<SID>UserResize("\' . s:k . '")'
-  execute 'tnoremap <expr>' s:k '<SID>UserResize("\' . s:k . '")'
+  for s:m in ['n', 'i', 't']
+    execute s:m . 'noremap <expr>' s:k '<SID>UserResize("\' . s:k . '")'
+  endfor
 endfor
 for s:k in ['+', '-', '<', '>', '_', '<Bar>']
   " (a count typed before stays in front of the keys: 5 Ctrl+w >)
   execute 'nnoremap <expr> <C-w>' . s:k '<SID>UserResize("\<C-w>' . s:k . '")'
+  execute 'tnoremap <expr> <C-w>' . s:k '<SID>UserResize("\<C-w>' . s:k . '")'
 endfor
 function! s:PanelWidths(...) abort
   " a:1: a panel about to open ('ai' or 'tagbar'), counted as open
