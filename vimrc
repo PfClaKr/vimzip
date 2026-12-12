@@ -5787,6 +5787,11 @@ function! s:GitPanelAsks(buf, timer) abort
   endif
   let last = get(filter(getbufline(a:buf, 1, '$'), 'v:val =~# "\\S"'), -1, '')
   if last =~? '\(username\|password\|passphrase\|token\|yes/no\|(y/n)\|PIN\).*[:?]\s*$' && bufwinid(a:buf) > 0
+    " (not in the middle of typing, a : command or another terminal: what was typed next went to
+    " git, and its Enter sent it as the user name or password; asked again once that is over)
+    if mode() !=# 'n'
+      return
+    endif
     call timer_stop(a:timer)
     call win_gotoid(bufwinid(a:buf))
     call s:Say('git asks: type the answer in the panel')
