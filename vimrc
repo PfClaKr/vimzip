@@ -2435,6 +2435,11 @@ for s:k in ['<LeftDrag>', '<LeftRelease>']
     execute s:m . 'noremap <expr>' s:k '<SID>UserResize("\' . s:k . '")'
   endfor
 endfor
+" (:resize 14, :vertical resize 45 typed: kept as well)
+augroup vimzip_user_resize
+  autocmd!
+  autocmd CmdlineLeave : if getcmdline() =~# '\%(^\|[|: ]\)\%(vert\%[ical]\s\+\)\=res\%[ize]\>' | let s:user_resize = reltime() | endif
+augroup END
 for s:k in ['+', '-', '<', '>', '_', '<Bar>']
   " (a count typed before stays in front of the keys: 5 Ctrl+w >)
   execute 'nnoremap <expr> <C-w>' . s:k '<SID>UserResize("\<C-w>' . s:k . '")'
@@ -3157,8 +3162,11 @@ endfunction
 let s:panels = ['nerdtree', 'tagbar', 'vimziptimeline']
 function! s:KeepPanel(win, buf) abort
   let prev = getbufvar(a:buf, '&buftype') ==# '' ? win_execute(a:win, 'echon bufnr("#")') : ''
+  " (the bottom terminal, the build's and the agent's panels too: a file there took the panel)
   if win_getid() != a:win || winbufnr(0) != a:buf || prev ==# '' || prev < 1
         \ || index(s:panels, getbufvar(str2nr(prev), '&filetype')) < 0
+        \ && (index(map(['term', 'build', 'git_panel', 'ai'], 'get(s:, v:val, -1)'), str2nr(prev)) < 0
+        \   || !has_key(s:set, a:win))
     return
   endif
   let editors = filter(range(1, winnr('$')), 'v:val != winnr() && getbufvar(winbufnr(v:val), "&buftype") ==# ""
