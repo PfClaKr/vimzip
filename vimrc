@@ -6779,15 +6779,20 @@ nnoremap <silent> <leader>gl :<C-u>call <SID>EditWin()<Bar>call <SID>GitLog('GV'
 nnoremap <silent> <leader>gt :<C-u>call <SID>ToggleTimeline()<CR>
 " side by side, or one above the other when the window is too narrow for two
 function! s:DiffSplit(mods, rev) abort
+  " (the cursor stays in the file, as VSCode's: fugitive put it in the other version, for Space gd
+  " git's staged copy, where what was typed next went, staged by the autosave and not in the file)
+  let here = win_getid()
   try
     if exists('b:vimzip_view')
       " a picture or PDF: the other version beside it (a line diff of the drawing means nothing)
       execute (a:mods ==# '' ? 'leftabove' : a:mods) 'Gvsplit' (a:rev ==# '' ? ':%' : a:rev . ':%')
-      return
+    else
+      execute a:mods . ' ' . (winwidth(0) >= 54 ? 'Gvdiffsplit' : 'Gdiffsplit') . ' ' . a:rev
     endif
-    execute a:mods . ' ' . (winwidth(0) >= 54 ? 'Gvdiffsplit' : 'Gdiffsplit') . ' ' . a:rev
   catch /E36:/
     call s:Say('No room to compare: close a panel or split', 'WarningMsg')
+  finally
+    call win_gotoid(here)
   endtry
 endfunction
 nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 2)<CR>
