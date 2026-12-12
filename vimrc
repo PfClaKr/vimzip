@@ -504,6 +504,10 @@ let g:ale_completion_enabled = 0
 let g:ale_detail_to_floating_preview = 1
 let g:ale_hover_to_floating_preview = 1
 let g:ale_floating_window_border = ['│', '─', '╭', '╮', '╯', '╰', '│', '─']
+" the server numbers its own requests to vim from 0 too (pyright: "client/registerCapability" right
+" after starting), and ALE took one with the same number as the answer to its request: the first gd
+" / K / gr after opening a file said "No definitions found"; vim's requests start far from theirs
+autocmd SourcePost */autoload/ale/lsp.vim let g:ale_lsp_next_message_id = 1000000
 
 " system headers: read-only, no linting
 " and none for git's views of a file (fugitive://..., the history window "repo --follow -- x.c"):
@@ -5460,7 +5464,7 @@ function! s:LspReady(capability, Message, Callback, linter, details) abort
   let s:lsp_waiting[ale#lsp#Send(id, a:Message(a:details.buffer))] = a:Callback
 endfunction
 function! s:LspAnswer(conn_id, response) abort
-  if has_key(a:response, 'id') && has_key(s:lsp_waiting, a:response.id)
+  if has_key(a:response, 'id') && !has_key(a:response, 'method') && has_key(s:lsp_waiting, a:response.id)
     call call(remove(s:lsp_waiting, a:response.id), [get(a:response, 'result', v:null)])
   endif
 endfunction
