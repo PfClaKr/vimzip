@@ -2397,14 +2397,32 @@ function! s:ToggleAi() abort
       return
     endif
     let blank = bufnr('')
-    let s:ai = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup',
-          \ 'term_finish': 'close', 'term_name': 'AI: ' . cmd})
+    " (closed when the agent is done; one that failed, not installed or a mistyped name, stays to
+    " say why: it went as soon as it came, with nothing said)
+    let buf = -1  " (there before the lambda, which then sees it set)
+    let buf = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup', 'term_name': 'AI: ' . cmd,
+          \ 'exit_cb': {_, status -> timer_start(100, {-> s:AiDone(buf, status)})}})
+    if bufexists(t) && t != buf
+      execute 'silent! bwipeout!' t
+    endif
+    let s:ai = buf
     if bufexists(blank) && blank != s:ai
       execute 'silent! bwipeout' blank
     endif
   endif
   setlocal winfixwidth
   call s:Layout()
+endfunction
+function! s:AiDone(buf, status) abort
+  if !bufexists(a:buf)
+    return
+  endif
+  if a:status == 0
+    execute 'silent! bwipeout!' a:buf
+    call s:Layout()
+  else
+    call s:Say('The AI agent stopped (exit ' . a:status . '): see the panel on the right (Space a closes it)', 'WarningMsg')
+  endif
 endfunction
 
 " Panel sizes: the size you gave a panel (dragging its edge, Ctrl+w < >) is kept, otherwise a
