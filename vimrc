@@ -6307,6 +6307,9 @@ function! s:MdRender(src, ...) abort
     let next = quote ? lead : repeat(' ', strwidth(lead))
     let level = 0
     let i += 1
+    " (the lines in a list, joined once: a paragraph of 20000 lines was copied whole for each, and
+    " its end searched each time, a minute)
+    let parts = [body]
     while i < n && !s:MdStops(a:src[i], quote)
       let c = a:src[i]
       " (Title / =====: the paragraph was a heading)
@@ -6317,10 +6320,11 @@ function! s:MdRender(src, ...) abort
         break
       endif
       let c = quote ? substitute(c, '^\s*>\+\s\=', '', '') : c
-      let body .= (body =~# '\%(  \|\\\|<br\s*/\=>\)$' ? "\n" : ' ') . substitute(c, '^\s\+', '', '')
+      call add(parts, (parts[-1] =~# '\%(  \|\\\|<br\s*/\=>\)$' ? "\n" : ' ') . substitute(c, '^\s\+', '', ''))
       call add(map, len(lines) + 1)
       let i += 1
     endwhile
+    let body = join(parts, '')
     if level
       call s:MdHeading(lines, props, body, level, width)
       continue
