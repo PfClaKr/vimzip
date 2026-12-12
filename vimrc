@@ -1794,6 +1794,8 @@ function! s:InsertClick() abort
   return has_key(get(s:, 'ruler_info', {}), w) || has_key(get(s:, 'sticky_at', {}), w) ? "\<Esc>" . s:Click() : "\<LeftMouse>"
 endfunction
 inoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
+" (and while selecting: the click there did nothing)
+xnoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
 let g:NERDTreeMouseMode = 3
 
 " smooth scrolling with the mouse wheel or a touchpad (g:vimzip_smooth_scroll = 0: as vim does): the
@@ -1803,8 +1805,21 @@ let g:NERDTreeMouseMode = 3
 let s:wheel = {}
 let s:wheel_clock = reltime()
 let s:wheel_last = [0, -1.0]
+" (over the sticky lines, the git marks' ruler or the tree's line shown whole: the window under
+" them; vim scrolled nothing there, a popup that cannot scroll)
+function! s:WheelWin(w) abort
+  if has_key(get(s:, 'sticky_at', {}), a:w)
+    return s:sticky_at[a:w][0]
+  elseif has_key(get(s:, 'ruler_info', {}), a:w)
+    return s:ruler_info[a:w].win
+  elseif a:w && a:w == get(s:, 'hover', 0) && exists('g:NERDTree') && g:NERDTree.IsOpen()
+    return win_getid(g:NERDTree.GetWinNum())
+  endif
+  return a:w
+endfunction
 function! s:Wheel(lines, key) abort
-  let w = getmousepos().winid
+  let under = getmousepos().winid
+  let w = s:WheelWin(under)
   " (steps coming one after the other are for the window they began in, as in VSCode: a touchpad
   " goes on after the fingers leave it, and the pointer passing over the tree meanwhile scrolled
   " the tree too)
@@ -1815,7 +1830,12 @@ function! s:Wheel(lines, key) abort
   let s:wheel_last = [w, now]
   if !get(g:, 'vimzip_smooth_scroll', 1) || !w || win_gettype(w) !=# ''
         \ || getbufvar(winbufnr(w), '&buftype') ==# 'terminal'
-    call feedkeys(a:key, 'n')
+    if w != under && w && win_gettype(w) ==# '' && getbufvar(winbufnr(w), '&buftype') !=# 'terminal'
+      " (vim would scroll what is under the pointer)
+      call win_execute(w, 'normal! ' . abs(a:lines) . (a:lines > 0 ? "\<C-e>" : "\<C-y>"))
+    else
+      call feedkeys(a:key, 'n')
+    endif
     return
   endif
   " (the other way: what was left of this one goes)
@@ -1858,6 +1878,34 @@ function! s:WheelFrame(timer) abort
 endfunction
 nnoremap <silent> <ScrollWheelDown> <Cmd>call <SID>Wheel(3, "\<lt>ScrollWheelDown>")<CR>
 nnoremap <silent> <ScrollWheelUp> <Cmd>call <SID>Wheel(-3, "\<lt>ScrollWheelUp>")<CR>
+" while typing or selecting, as vim does, but over the sticky lines, the ruler or the tree's line
+" too (nothing scrolled there)
+function! s:WheelTyping(lines, key) abort
+  let under = getmousepos().winid
+  let w = s:WheelWin(under)
+  if w != under && win_id2win(w)
+    call win_execute(w, 'normal! ' . abs(a:lines) . (a:lines > 0 ? "\<C-e>" : "\<C-y>"))
+  else
+    call feedkeys(a:key, 'n')
+  endif
+endfunction
+for s:m in ['i', 'v']
+  execute s:m . 'noremap <silent> <ScrollWheelDown> <Cmd>call <SID>WheelTyping(3, "\<lt>ScrollWheelDown>")<CR>'
+  execute s:m . 'noremap <silent> <ScrollWheelUp> <Cmd>call <SID>WheelTyping(-3, "\<lt>ScrollWheelUp>")<CR>'
+endfor
+" a touchpad's sideways steps (a swipe a little slanted sends them too): not the side panels, as in
+" VSCode, whose lines are not wrapped: the tree went blank, its names scrolled out of sight
+function! s:WheelSide(key) abort
+  let w = getmousepos().winid
+  if !w || index(['nerdtree', 'tagbar', 'vimziptimeline'], getbufvar(winbufnr(w), '&filetype')) < 0
+    call feedkeys(a:key, 'n')
+  endif
+endfunction
+for s:k in ['ScrollWheelLeft', 'ScrollWheelRight']
+  for s:m in ['n', 'i', 'v']
+    execute s:m . 'noremap <silent> <' . s:k . '> <Cmd>call <SID>WheelSide("\<lt>' . s:k . '>")<CR>'
+  endfor
+endfor
 
 " One status bar for the whole screen (vim has no laststatus=3 as Neovim does).
 " The status lines along the bottom edge together draw the bar for the current window: its
@@ -2401,13 +2449,21 @@ function! s:UserResize(keys) abort
   let s:user_resize = reltime()
   return a:keys
 endfunction
+" (also while typing and in a terminal: there the panel went back to its old size once let go)
 for s:k in ['<LeftDrag>', '<LeftRelease>']
-  execute 'nnoremap <expr>' s:k '<SID>UserResize("\' . s:k . '")'
-  execute 'tnoremap <expr>' s:k '<SID>UserResize("\' . s:k . '")'
+  for s:m in ['n', 'i', 't']
+    execute s:m . 'noremap <expr>' s:k '<SID>UserResize("\' . s:k . '")'
+  endfor
 endfor
+" (:resize 14, :vertical resize 45 typed: kept as well)
+augroup vimzip_user_resize
+  autocmd!
+  autocmd CmdlineLeave : if getcmdline() =~# '\%(^\|[|: ]\)\%(vert\%[ical]\s\+\)\=res\%[ize]\>' | let s:user_resize = reltime() | endif
+augroup END
 for s:k in ['+', '-', '<', '>', '_', '<Bar>']
   " (a count typed before stays in front of the keys: 5 Ctrl+w >)
   execute 'nnoremap <expr> <C-w>' . s:k '<SID>UserResize("\<C-w>' . s:k . '")'
+  execute 'tnoremap <expr> <C-w>' . s:k '<SID>UserResize("\<C-w>' . s:k . '")'
 endfor
 function! s:PanelWidths(...) abort
   " a:1: a panel about to open ('ai' or 'tagbar'), counted as open
@@ -2626,7 +2682,13 @@ function! s:RevealInTree() abort
   endif
   let s:revealed = f
   let w = win_getid()
+  let view = getwininfo(win_getid(g:NERDTree.GetWinNum()))
   silent! NERDTreeFind
+  " (a file the tree did not show: in the middle of it, as VSCode; vim scrolled only until it
+  " showed, at the tree's top or bottom edge)
+  if exists('b:NERDTree') && !empty(view) && (line('.') < view[0].topline || line('.') > view[0].botline)
+    normal! zz
+  endif
   call win_gotoid(w)
 endfunction
 
@@ -3120,8 +3182,11 @@ endfunction
 let s:panels = ['nerdtree', 'tagbar', 'vimziptimeline']
 function! s:KeepPanel(win, buf) abort
   let prev = getbufvar(a:buf, '&buftype') ==# '' ? win_execute(a:win, 'echon bufnr("#")') : ''
+  " (the bottom terminal, the build's and the agent's panels too: a file there took the panel)
   if win_getid() != a:win || winbufnr(0) != a:buf || prev ==# '' || prev < 1
         \ || index(s:panels, getbufvar(str2nr(prev), '&filetype')) < 0
+        \ && (index(map(['term', 'build', 'git_panel', 'ai'], 'get(s:, v:val, -1)'), str2nr(prev)) < 0
+        \   || !has_key(s:set, a:win))
     return
   endif
   let editors = filter(range(1, winnr('$')), 'v:val != winnr() && getbufvar(winbufnr(v:val), "&buftype") ==# ""
@@ -3148,8 +3213,9 @@ function! s:OpenDir(buf) abort
     return
   endif
   let dir = substitute(fnamemodify(bufname(a:buf), ':p'), '.\zs/$', '', '')
-  call s:BufClose(a:buf, '')
-  execute 'silent! bwipeout' a:buf
+  " (typed into before this, it counted as changed: it stayed, a folder that cannot be saved)
+  call s:BufClose(a:buf, '!')
+  execute 'silent! bwipeout!' a:buf
   " under the project's root: shown open there; outside it: as the tree's root
   if dir ==# getcwd()
     NERDTreeFocus
@@ -5316,9 +5382,10 @@ function! s:Sticky(...) abort
   endif
   let s:sticky_at = filter(get(s:, 'sticky_at', {}), 'index(values(s:sticky), str2nr(v:key)) >= 0')
   let s:sticky_at[id] = [w, heads]
-  " (colored as the file is)
+  " (colored as the file is; set from inside the popup: setbufvar() on its buffer put vim's hidden
+  " window for it above all the others a moment, which scrolled the tree beside to its cursor line)
   if getbufvar(winbufnr(id), '&syntax') !=# getbufvar(b, '&syntax')
-    call setbufvar(winbufnr(id), '&syntax', getbufvar(b, '&syntax'))
+    call win_execute(id, 'setlocal syntax=' . getbufvar(b, '&syntax'))
   endif
   call setwinvar(id, '&tabstop', getbufvar(b, '&tabstop'))
   call setwinvar(id, 'vimzip_sticky', 1)
@@ -5461,7 +5528,7 @@ function! s:PeekShow(file, lnum, lines) abort
         \ 'scrollbar': 1, 'moved': 'any', 'filter': function('s:PeekKey'), 'firstline': 1})
   let ft = getbufvar(bufnr(a:file), '&filetype')
   let ft = ft !=# '' ? ft : &filetype
-  call setbufvar(winbufnr(id), '&syntax', ft)
+  call win_execute(id, 'setlocal syntax=' . ft)  " (not setbufvar(): see s:Sticky)
   call setwinvar(id, '&tabstop', &tabstop)
   " (the definition's line marked)
   call matchaddpos('VimzipPeekLine', [a:lnum - first + 1], 10, -1, {'window': id})
@@ -5723,26 +5790,37 @@ unlet s:t
 let s:md_entities = {'nbsp': ' ', 'amp': '&', 'lt': '<', 'gt': '>', 'quot': '"', 'apos': "'", 'copy': '©',
       \ 'reg': '®', 'trade': '™', 'mdash': '—', 'ndash': '–', 'hellip': '…', 'middot': '·', 'times': '×',
       \ 'rarr': '→', 'larr': '←', 'check': '✓'}
+" the start of a very long text, and … (in the preview)
+function! s:MdCap(s, chars) abort
+  return strlen(a:s) <= a:chars ? a:s : strcharpart(a:s, 0, a:chars) . ' …'
+endfunction
 " a line's inline marks: [text without them, [[col, len, type], ...]]
+" (each mark looked for in the next 1 KB, not the rest of the line: a minified file pasted in, 240 KB
+" with a * every few words, took minutes, vim frozen, as the line was copied and searched again for
+" each mark; a paragraph is cut at 20000 letters)
 function! s:MdInline(text) abort
+  " (a picture given as data, data:image/png;base64,...: its name is what is shown)
+  let text = a:text =~# '(data:' ? substitute(a:text, '](\zsdata:[^)]\{64,}\ze)', 'data:…', 'g') : a:text
+  let text = s:MdCap(text, 20000)
   let out = ''
   let props = []
-  let t = a:text
-  while t !=# ''
+  let p = 0
+  while p < len(text)
+    let t = strpart(text, p, 1024)
     let m = matchlist(t, '^\(`\+\)\(.\{-}\)\1')
     if !empty(m)
       " (`` a`b `` : the blank either side is not part of it)
       let code = m[2] =~# '^ .* $' ? m[2][1 : -2] : m[2]
       call add(props, [len(out) + 1, len(code), 'vimzip_md_code'])
       let out .= code
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (\* is a *: a mark taken as text)
     let m = matchlist(t, '^\\\([[:punct:]]\)')
     if !empty(m)
       let out .= m[1]
-      let t = t[2 :]
+      let p += 2
       continue
     endif
     " HTML: a picture's name, a link, bold, italic, struck out and keys as Markdown has them; other
@@ -5754,7 +5832,7 @@ function! s:MdInline(text) abort
         let label = '▣ ' . (alt !=# '' ? alt : fnamemodify(matchstr(m[1], '\c\<src\s*=\s*["'']\=\zs[^"'' >]*'), ':t'))
         call add(props, [len(out) + 1, len(label), 'vimzip_md_link'])
         let out .= label
-        let t = t[len(m[0]) :]
+        let p += len(m[0])
         continue
       endif
       let m = matchlist(t, '\c^<\(a\|b\|strong\|i\|em\|s\|del\|strike\|kbd\|code\|samp\)\%(\s[^>]*\)\=>\(.\{-}\)</\1>')
@@ -5766,19 +5844,19 @@ function! s:MdInline(text) abort
         call add(props, [len(out) + 1, len(inner), 'vimzip_md_' . type])
         call extend(props, map(ip, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
         let out .= inner
-        let t = t[len(m[0]) :]
+        let p += len(m[0])
         continue
       endif
       let m = matchlist(t, '^<\(https\=://[^>]*\)>')
       if !empty(m)
         call add(props, [len(out) + 1, len(m[1]), 'vimzip_md_link'])
         let out .= m[1]
-        let t = t[len(m[0]) :]
+        let p += len(m[0])
         continue
       endif
       let m = matchstr(t, '^\%(<!--.\{-}-->\|</\=\a[[:alnum:]-]*\%(\s[^>]*\)\=/\=>\)')
       if m !=# ''
-        let t = t[len(m) :]
+        let p += len(m)
         continue
       endif
     endif
@@ -5786,11 +5864,12 @@ function! s:MdInline(text) abort
     if !empty(m) && (m[1][0] ==# '#' || has_key(s:md_entities, m[1]))
       let out .= m[1][0] !=# '#' ? s:md_entities[m[1]]
             \ : nr2char(m[1][1] ==? 'x' ? str2nr(m[1][2 :], 16) : str2nr(m[1][1 :]))
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (a link's text may be a picture: a README's badges, [![CI](badge.svg)](actions))
-    let m = matchlist(t, '^!\=\[\(\%(!\[[^\]]*\]([^)]*)\|[^\]]\)*\)\](\([^)]*\))')
+    " (on the whole text: a link's address may be longer than that)
+    let m = t[0] =~# '[![]' ? matchlist(text, '^!\=\[\(\%(!\[[^\]]*\]([^)]*)\|[^\]]\)*\)\](\([^)]*\))', p) : []
     if !empty(m)
       if t[0] ==# '!'
         let [label, lp] = ['▣ ' . (m[1] !=# '' ? m[1] : fnamemodify(m[2], ':t')), []]
@@ -5800,7 +5879,7 @@ function! s:MdInline(text) abort
       call add(props, [len(out) + 1, len(label), 'vimzip_md_link'])
       call extend(props, map(lp, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
       let out .= label
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (a web address in the text is a link too, as GitHub has it)
@@ -5808,7 +5887,7 @@ function! s:MdInline(text) abort
     if m !=# ''
       call add(props, [len(out) + 1, len(m), 'vimzip_md_link'])
       let out .= m
-      let t = t[len(m) :]
+      let p += len(m)
       continue
     endif
     let m = matchlist(t, '^\(\*\*\|__\)\(\S.\{-}\)\1')
@@ -5820,7 +5899,7 @@ function! s:MdInline(text) abort
       call add(props, [len(out) + 1, len(inner), m[1] ==# '~~' ? 'vimzip_md_strike' : 'vimzip_md_bold'])
       call extend(props, map(ip, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
       let out .= inner
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (* also inside a word, as Markdown has it; _ not: snake_case_names)
@@ -5834,7 +5913,7 @@ function! s:MdInline(text) abort
       call add(props, [len(out) + 1, len(inner), 'vimzip_md_italic'])
       call extend(props, map(ip, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
       let out .= inner
-      let t = t[len(m[0]) :]
+      let p += len(m[0])
       continue
     endif
     " (plain text up to the next possible mark)
@@ -5843,7 +5922,7 @@ function! s:MdInline(text) abort
     let n = n < 0 ? u : u < 0 ? n : min([n, u])
     let n = n < 0 ? len(t) : n
     let out .= t[: n - 1]
-    let t = t[n :]
+    let p += n
   endwhile
   return [out, props]
 endfunction
@@ -5876,9 +5955,14 @@ endfunction
 function! s:MdWrap(text, props, width) abort
   let out = []
   let [start, n] = [0, len(a:text)]
+  " (in the order they start: each line looks at those from the first not ended yet, not all of
+  " them, thousands in a long paragraph)
+  let props = sort(copy(a:props), {a, b -> a[0] - b[0]})
+  let first = 0
   while start < n
-    let rest = strpart(a:text, start)
-    if strwidth(rest) <= a:width
+    " (what may fit a line, not all the rest: a long paragraph was copied again for each line)
+    let rest = strpart(a:text, start, 4 * a:width + 16)
+    if start + len(rest) >= n && strwidth(rest) <= a:width
       let end = n
     else
       " (a blank just after the width is a place to break too)
@@ -5886,12 +5970,18 @@ function! s:MdWrap(text, props, width) abort
       let end = start + (b > 0 ? b : max([s:MdFits(rest, a:width), len(strcharpart(rest, 0, 1))]))
     endif
     let lp = []
-    for [col, length, type] in a:props
+    while first < len(props) && props[first][0] - 1 + props[first][1] <= start
+      let first += 1
+    endwhile
+    let k = first
+    while k < len(props) && props[k][0] - 1 < end
+      let [col, length, type] = props[k]
       let [s0, e0] = [max([col - 1, start]), min([col - 1 + length, end])]
       if e0 > s0
         call add(lp, [s0 - start + 1, e0 - s0, type])
       endif
-    endfor
+      let k += 1
+    endwhile
     call add(out, [strpart(a:text, start, end - start), lp])
     let start = end
     while start < n && a:text[start] ==# ' '
@@ -6081,7 +6171,8 @@ function! s:MdRender(src, ...) abort
       while i < n && a:src[i] !~# '^\s*' . fence[0] . '\{' . len(fence) . ',}\s*$'
         call add(map, len(lines) + 1)
         " (a line longer than the block goes on in the next, the block's shade kept)
-        let code = s:MdUntab(substitute(a:src[i], '^' . ind, '', ''))
+        " (a code line of a minified file: its start)
+        let code = s:MdUntab(s:MdCap(substitute(a:src[i], '^' . ind, '', ''), 2000))
         let room = max([10, width - len(ind) - 2])
         while 1
           let k = strwidth(code) > room ? max([1, s:MdFits(code, room)]) : len(code)
@@ -6146,7 +6237,7 @@ function! s:MdRender(src, ...) abort
     endif
     " (a code block indented by four)
     if t =~# '^\(    \|\t\)' && (empty(lines) || lines[-1] ==# '' || in_code == i - 1)
-      let t = s:MdUntab(t)
+      let t = s:MdUntab(s:MdCap(t, 2000))
       call add(lines, t . repeat(' ', width - strwidth(t)))
       call add(props, [len(lines), 1, len(lines[-1]), 'vimzip_md_block'])
       let in_code = i
@@ -6216,6 +6307,9 @@ function! s:MdRender(src, ...) abort
     let next = quote ? lead : repeat(' ', strwidth(lead))
     let level = 0
     let i += 1
+    " (the lines in a list, joined once: a paragraph of 20000 lines was copied whole for each, and
+    " its end searched each time, a minute)
+    let parts = [body]
     while i < n && !s:MdStops(a:src[i], quote)
       let c = a:src[i]
       " (Title / =====: the paragraph was a heading)
@@ -6226,10 +6320,11 @@ function! s:MdRender(src, ...) abort
         break
       endif
       let c = quote ? substitute(c, '^\s*>\+\s\=', '', '') : c
-      let body .= (body =~# '\%(  \|\\\|<br\s*/\=>\)$' ? "\n" : ' ') . substitute(c, '^\s\+', '', '')
+      call add(parts, (parts[-1] =~# '\%(  \|\\\|<br\s*/\=>\)$' ? "\n" : ' ') . substitute(c, '^\s\+', '', ''))
       call add(map, len(lines) + 1)
       let i += 1
     endwhile
+    let body = join(parts, '')
     if level
       call s:MdHeading(lines, props, body, level, width)
       continue
@@ -6587,6 +6682,13 @@ function! s:GitRun(cmd, ...) abort
   if !s:InGit()
     return
   endif
+  " a:1 = 2: about the file itself (compare, blame); not a panel's or a folder's buffer, which
+  " fugitive took for a file of that name
+  if get(a:, 1, 0) == 2 && (&buftype =~# '^\%(nofile\|terminal\|quickfix\|help\|prompt\)$'
+        \ || expand('%') ==# '' || isdirectory(expand('%')))
+    call s:Say('Open a file first', 'WarningMsg')
+    return
+  endif
   if get(a:, 1, 0) && &buftype ==# '' && filereadable(expand('%:p'))
     call system('git -C ' . shellescape(expand('%:p:h')) . ' ls-files --error-unmatch -- ' . shellescape(expand('%:t')))
     if v:shell_error
@@ -6599,7 +6701,7 @@ endfunction
 nnoremap <silent> <leader>gs :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git')<CR>
 nnoremap <silent> <leader>gc :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>CommitPopup()', 1)<CR>
 nnoremap <silent> <leader>gb :<C-u>call <SID>EditWin()<Bar>let g:vimzip_blame = !g:vimzip_blame <Bar> call <SID>Blame()<CR>
-nnoremap <silent> <leader>gB :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git blame', 1)<CR>
+nnoremap <silent> <leader>gB :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git blame', 2)<CR>
 " the history (GV): in a repository without a commit yet a line says so (a tab held git's "fatal:")
 function! s:GitLog(cmd) abort
   if !s:InGit()
@@ -6629,7 +6731,7 @@ function! s:DiffSplit(mods, rev) abort
     call s:Say('No room to compare: close a panel or split', 'WarningMsg')
   endtry
 endfunction
-nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 1)<CR>
+nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 2)<CR>
 nmap <silent> <leader>gp :call <SID>EditWin()<CR><Plug>(GitGutterPreviewHunk)
 nmap <silent> <leader>ga :call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
 nmap <silent> <leader>gu :call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
