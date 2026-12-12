@@ -1320,7 +1320,7 @@ function! s:TimelineOpen() abort
   if get(s:tl, 'viewing', 0)
     call s:TimelineCloseDiff()  " one comparison at a time
   endif
-  let w = bufwinid(s:tl.file)
+  let w = bufwinid(s:BufOf(s:tl.file))
   if w < 0
     wincmd p
     call s:EditWin()
@@ -2230,6 +2230,16 @@ function! s:AfterClose() abort
   if get(s:, 'tree_hidden', 0)
     call s:Layout()
   endif
+endfunction
+" the buffer of this file, or -1: bufnr() and bufwinid() take a name as a pattern, so [id].tsx was
+" found as i.tsx when that was open too (and the project replace changed that one)
+function! s:BufOf(file) abort
+  let path = fnamemodify(a:file, ':p')
+  let b = bufnr(path)
+  if b > 0 && fnamemodify(bufname(b), ':p') ==# path
+    return b
+  endif
+  return get(map(filter(getbufinfo(), 'v:val.name ==# path'), 'v:val.bufnr'), 0, -1)
 endfunction
 function! s:Buf(cmd) abort
   call s:EditWin()
@@ -3315,7 +3325,7 @@ augroup vimzip
   autocmd BufWinEnter NERD_tree_* call timer_start(0, {-> s:TreeBack()})
   " a timeline comparison left by opening another file in one of its windows (Tab, the tree, Ctrl+p)
   autocmd BufWinEnter * if get(s:tl, 'viewing', 0) && get(w:, 'vimzip_tl', 0) && bufname('') !~# '^fugitive://'
-        \ && bufnr('') != bufnr(s:tl.file) | call timer_start(0, {-> s:TimelineCloseDiff(1)}) | endif
+        \ && bufnr('') != s:BufOf(s:tl.file) | call timer_start(0, {-> s:TimelineCloseDiff(1)}) | endif
   autocmd BufEnter * call s:RevealInTree()
   autocmd BufWritePost * call timer_start(0, {-> s:RevealInTree()})
   " (open beside / below as in every list: the tree's own s / i keep working)
@@ -4997,7 +5007,7 @@ function! s:ReplaceApply() abort
   let [done, files] = [0, 0]
   for [f, lnums] in items(todo)
     let path = fnamemodify(f, ':p')
-    let b = bufnr(path)
+    let b = s:BufOf(path)
     let before = done
     if b > 0 && bufloaded(b) && (getbufvar(b, '&modified') || bufwinid(b) > 0)
       " an open file: changed in vim (undo works), and saved
@@ -5551,7 +5561,7 @@ function! s:Peek() abort
   call s:PeekShow(file, max([1, lnum]), lines)
 endfunction
 function! s:PeekLines(file) abort
-  let b = bufnr(a:file)
+  let b = s:BufOf(a:file)
   return b > 0 && bufloaded(b) ? getbufline(b, 1, '$') : filereadable(a:file) ? readfile(a:file) : []
 endfunction
 function! s:PeekLsp(word, at, result) abort
@@ -5584,7 +5594,7 @@ function! s:PeekShow(file, lnum, lines) abort
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1],
         \ 'maxheight': height, 'minheight': height, 'minwidth': min([80, &columns - 10]), 'maxwidth': &columns - 10,
         \ 'scrollbar': 1, 'moved': 'any', 'filter': function('s:PeekKey'), 'filtermode': 'n', 'firstline': 1})
-  let ft = getbufvar(bufnr(a:file), '&filetype')
+  let ft = getbufvar(s:BufOf(a:file), '&filetype')
   let ft = ft !=# '' ? ft : &filetype
   call win_execute(id, 'setlocal syntax=' . ft)  " (not setbufvar(): see s:Sticky)
   call setwinvar(id, '&tabstop', &tabstop)
