@@ -2844,7 +2844,16 @@ function! s:SessionSave() abort
       endif
     endfor
   endfor
-  execute 'noautocmd tabnext' here
+  " and tab pages without a file (:tabnew, or the empty one vim started with): the session keeps
+  " nothing for them, and the first came back showing another tab's file
+  for t in reverse(range(1, tabpagenr('$')))
+    let bufs = filter(tabpagebuflist(t), 'getbufvar(v:val, "&buftype") ==# ""')
+    if tabpagenr('$') > 1 && empty(filter(bufs, 'bufname(v:val) !=# "" || getbufvar(v:val, "&modified")'))
+      execute 'silent! tabclose' t
+      let here -= t < here
+    endif
+  endfor
+  execute 'noautocmd tabnext' min([here, tabpagenr('$')])
   " (written aside, then put in place: one cut short, a full disk or vim killed while quitting, came
   " back as half a session that left windows able to shrink to nothing)
   let tmp = s:session . '.tmp'
