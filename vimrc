@@ -1794,6 +1794,8 @@ function! s:InsertClick() abort
   return has_key(get(s:, 'ruler_info', {}), w) || has_key(get(s:, 'sticky_at', {}), w) ? "\<Esc>" . s:Click() : "\<LeftMouse>"
 endfunction
 inoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
+" (and while selecting: the click there did nothing)
+xnoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
 let g:NERDTreeMouseMode = 3
 
 " smooth scrolling with the mouse wheel or a touchpad (g:vimzip_smooth_scroll = 0: as vim does): the
