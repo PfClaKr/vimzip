@@ -508,6 +508,17 @@ let g:ale_floating_window_border = ['│', '─', '╭', '╮', '╯', '╰', '�
 " after starting), and ALE took one with the same number as the answer to its request: the first gd
 " / K / gr after opening a file said "No definitions found"; vim's requests start far from theirs
 autocmd SourcePost */autoload/ale/lsp.vim let g:ale_lsp_next_message_id = 1000000
+" gd / gr / K waiting for the server (seconds, the first time) when typing or a : command begins:
+" their answer is not wanted any more. It jumped to the definition in the middle of the typing, the
+" rest of which went into the code there
+function! s:LspForget() abort
+  for what in ['definition', 'references', 'hover']
+    if exists('*ale#' . what . '#ClearLSPData')
+      call call('ale#' . what . '#ClearLSPData', [])
+    endif
+  endfor
+endfunction
+autocmd InsertEnter,CmdlineEnter * call s:LspForget()
 
 " system headers: read-only, no linting
 " and none for git's views of a file (fugitive://..., the history window "repo --follow -- x.c"):
