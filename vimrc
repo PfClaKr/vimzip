@@ -2716,7 +2716,16 @@ function! s:RevealInTree() abort
   let s:revealed = f
   let w = win_getid()
   let view = getwininfo(win_getid(g:NERDTree.GetWinNum()))
+  let v:errmsg = ''
   silent! NERDTreeFind
+  if v:errmsg !=# '' && exists('b:NERDTree')
+    " (a file saved into folders made for it, Save As or :e new/dir/x.c: NERDTree looked for them
+    " in what it had read before, failed, and the file was not shown)
+    " (the file named: from the tree's window, NERDTreeFind looked for the tree itself and moved the
+    " tree's top folder up to find it)
+    call b:NERDTree.root.refresh()
+    execute 'silent! NERDTreeFind' fnameescape(f)
+  endif
   " (a file the tree did not show: in the middle of it, as VSCode; vim scrolled only until it
   " showed, at the tree's top or bottom edge)
   if exists('b:NERDTree') && !empty(view) && (line('.') < view[0].topline || line('.') > view[0].botline)
