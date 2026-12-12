@@ -7004,6 +7004,9 @@ function! s:Started() abort
   endfor
   let s:cmake_later = []
   if s:lint_on_enter && exists('g:loaded_ale')
+    " (ALE made its autocmds when it loaded, with this off: without them again the files opened
+    " from then on were checked only once saved)
+    call ale#events#Init()
     for b in uniq(sort(tabpagebuflist()))
       if getbufvar(b, '&buftype') ==# ''
         call ale#Queue(0, 'lint_file', b)
