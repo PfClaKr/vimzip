@@ -1803,18 +1803,21 @@ let g:NERDTreeMouseMode = 3
 let s:wheel = {}
 let s:wheel_clock = reltime()
 let s:wheel_last = [0, -1.0]
-function! s:Wheel(lines, key) abort
-  let w = getmousepos().winid
-  let under = w
-  " (over the sticky lines, the git marks' ruler or the tree's line shown whole: the window under
-  " them; vim scrolled nothing there, a popup that cannot scroll)
-  if has_key(get(s:, 'sticky_at', {}), w)
-    let w = s:sticky_at[w][0]
-  elseif has_key(get(s:, 'ruler_info', {}), w)
-    let w = s:ruler_info[w].win
-  elseif w && w == get(s:, 'hover', 0) && exists('g:NERDTree') && g:NERDTree.IsOpen()
-    let w = win_getid(g:NERDTree.GetWinNum())
+" (over the sticky lines, the git marks' ruler or the tree's line shown whole: the window under
+" them; vim scrolled nothing there, a popup that cannot scroll)
+function! s:WheelWin(w) abort
+  if has_key(get(s:, 'sticky_at', {}), a:w)
+    return s:sticky_at[a:w][0]
+  elseif has_key(get(s:, 'ruler_info', {}), a:w)
+    return s:ruler_info[a:w].win
+  elseif a:w && a:w == get(s:, 'hover', 0) && exists('g:NERDTree') && g:NERDTree.IsOpen()
+    return win_getid(g:NERDTree.GetWinNum())
   endif
+  return a:w
+endfunction
+function! s:Wheel(lines, key) abort
+  let under = getmousepos().winid
+  let w = s:WheelWin(under)
   " (steps coming one after the other are for the window they began in, as in VSCode: a touchpad
   " goes on after the fingers leave it, and the pointer passing over the tree meanwhile scrolled
   " the tree too)
@@ -1873,6 +1876,21 @@ function! s:WheelFrame(timer) abort
 endfunction
 nnoremap <silent> <ScrollWheelDown> <Cmd>call <SID>Wheel(3, "\<lt>ScrollWheelDown>")<CR>
 nnoremap <silent> <ScrollWheelUp> <Cmd>call <SID>Wheel(-3, "\<lt>ScrollWheelUp>")<CR>
+" while typing or selecting, as vim does, but over the sticky lines, the ruler or the tree's line
+" too (nothing scrolled there)
+function! s:WheelTyping(lines, key) abort
+  let under = getmousepos().winid
+  let w = s:WheelWin(under)
+  if w != under && win_id2win(w)
+    call win_execute(w, 'normal! ' . abs(a:lines) . (a:lines > 0 ? "\<C-e>" : "\<C-y>"))
+  else
+    call feedkeys(a:key, 'n')
+  endif
+endfunction
+for s:m in ['i', 'v']
+  execute s:m . 'noremap <silent> <ScrollWheelDown> <Cmd>call <SID>WheelTyping(3, "\<lt>ScrollWheelDown>")<CR>'
+  execute s:m . 'noremap <silent> <ScrollWheelUp> <Cmd>call <SID>WheelTyping(-3, "\<lt>ScrollWheelUp>")<CR>'
+endfor
 " a touchpad's sideways steps (a swipe a little slanted sends them too): not the side panels, as in
 " VSCode, whose lines are not wrapped: the tree went blank, its names scrolled out of sight
 function! s:WheelSide(key) abort
