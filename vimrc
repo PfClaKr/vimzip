@@ -5477,7 +5477,8 @@ function! s:Peek() abort
     return
   endif
   let [l, c] = [line('.'), min([col('.'), len(getline('.'))])]
-  if s:LspHere() && s:LspAsk('definition', {b -> ale#lsp#message#Definition(b, l, c)}, function('s:PeekLsp', [w]))
+  if s:LspHere() && s:LspAsk('definition', {b -> ale#lsp#message#Definition(b, l, c)},
+        \ function('s:PeekLsp', [w, [bufnr(''), l, col('.')]]))
     return
   endif
   " (no server: the tags, the system headers' too)
@@ -5505,7 +5506,12 @@ function! s:PeekLines(file) abort
   let b = bufnr(a:file)
   return b > 0 && bufloaded(b) ? getbufline(b, 1, '$') : filereadable(a:file) ? readfile(a:file) : []
 endfunction
-function! s:PeekLsp(word, result) abort
+function! s:PeekLsp(word, at, result) abort
+  " (an answer that came late, once the cursor had moved on or a : command or typing had started:
+  " its popup took the keys typed, j / k / Enter, from them)
+  if mode() !=# 'n' || [bufnr(''), line('.'), col('.')] != a:at
+    return
+  endif
   let items = type(a:result) == v:t_dict ? [a:result] : type(a:result) == v:t_list ? a:result : []
   if empty(items)
     call s:Say('No definition found: ' . a:word, 'WarningMsg')
@@ -5529,7 +5535,7 @@ function! s:PeekShow(file, lnum, lines) abort
   let id = popup_atcursor(shown, {'title': ' ' . fnamemodify(a:file, ':~:.') . ':' . a:lnum . '  Enter: go there (Ctrl+v beside, Ctrl+x below)  Esc: close ',
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1],
         \ 'maxheight': height, 'minheight': height, 'minwidth': min([80, &columns - 10]), 'maxwidth': &columns - 10,
-        \ 'scrollbar': 1, 'moved': 'any', 'filter': function('s:PeekKey'), 'firstline': 1})
+        \ 'scrollbar': 1, 'moved': 'any', 'filter': function('s:PeekKey'), 'filtermode': 'n', 'firstline': 1})
   let ft = getbufvar(bufnr(a:file), '&filetype')
   let ft = ft !=# '' ? ft : &filetype
   call win_execute(id, 'setlocal syntax=' . ft)  " (not setbufvar(): see s:Sticky)
@@ -5537,6 +5543,7 @@ function! s:PeekShow(file, lnum, lines) abort
   " (the definition's line marked)
   call matchaddpos('VimzipPeekLine', [a:lnum - first + 1], 10, -1, {'window': id})
 endfunction
+" (only in Normal mode: a : command typed with it open lost its j, k and Enter to it)
 function! s:PeekKey(id, key) abort
   let top = popup_getoptions(a:id).firstline
   let n = line('$', a:id)
@@ -5583,6 +5590,10 @@ function! s:Symbols() abort
   endif
 endfunction
 function! s:SymbolsGot(query, result) abort
+  " (not over a : command or typing begun while the server took its time)
+  if mode() !=# 'n'
+    return
+  endif
   let items = type(a:result) == v:t_list ? a:result : []
   if empty(items)
     call s:Say('No symbols found: ' . a:query . ' (the server may still be reading the project)', 'WarningMsg')
