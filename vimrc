@@ -2252,7 +2252,10 @@ endfunction
 " why a tab cannot close: changes that were not saved, and how to save or drop them
 function! s:NotSaved(b) abort
   let name = bufname(a:b)
-  if name ==# ''
+  if getbufvar(a:b, '&filetype') =~# '^git\%(commit\|rebase\)$'
+    call s:Say('The ' . (getbufvar(a:b, '&filetype') ==# 'gitcommit' ? 'commit message' : 'rebase list')
+          \ . ' is not saved: :wq goes on with it, :q! cancels it', 'WarningMsg')
+  elseif name ==# ''
     call s:Say('No write since last change (Ctrl+s to save, :q! to discard)', 'ErrorMsg')
   elseif getbufvar(a:b, '&readonly') || !filewritable(name) && filereadable(name)
     call s:Say(fnamemodify(name, ':t') . ' is read-only: changes not saved (:w! to save anyway, :q! to discard)', 'ErrorMsg')
@@ -2290,7 +2293,10 @@ function! s:Quit(bang) abort
     return
   endif
   let editwins = len(filter(range(1, winnr('$')), 'getwinvar(v:val, "&buftype") ==# ""'))
-  if &buftype ==# '' && &modified && !a:bang && editwins < 2
+  " (or one that cannot stay hidden, a commit message being written: :quit stopped at "E37: No
+  " write since last change" and Press ENTER)
+  if &buftype ==# '' && &modified && !a:bang && (editwins < 2
+        \ || len(win_findbuf(bufnr(''))) < 2 && (!&hidden || &bufhidden =~# '^\%(wipe\|delete\|unload\)$'))
     " an unsaved buffer (named ones are saved automatically, unless read-only): closing its only
     " window would leave vim with just the panels
     call s:NotSaved(bufnr(''))
