@@ -1,0 +1,175 @@
+diff --git a/src/autocmd.c b/src/autocmd.c
+index 617c711..06102c4 100644
+--- a/src/autocmd.c
++++ b/src/autocmd.c
+@@ -13,6 +13,9 @@
+ 
+ #include "vim.h"
+ 
++// autocommand windows in the window layout (aucmd_prepbuf())
++static int aucmd_split_depth = 0;
++
+ /*
+  * The autocommands are stored in a list for each event.
+  * Autocommands for the same pattern, that are consecutive, are joined
+@@ -1721,6 +1724,29 @@ aucmd_prepbuf(
+ 	aco->globaldir = globaldir;
+ 	globaldir = NULL;
+ 
++	// The other windows lose rows to it for a moment, and vim keeps their
++	// cursor rows at the same fraction of the height: once they are back,
++	// their text is scrolled (a file tree beside the current window to its
++	// cursor line, every time an option was set for a hidden buffer).  What
++	// they show is put back then.
++	if (aucmd_split_depth++ == 0)
++	{
++	    tabpage_T	*tp;
++	    win_T	*wp;
++
++	    FOR_ALL_TAB_WINDOWS(tp, wp)
++		wp->w_aucmd_height = 0;
++	    FOR_ALL_WINDOWS(wp)
++	    {
++		wp->w_aucmd_height = wp->w_height;
++		wp->w_aucmd_topline = wp->w_topline;
++		wp->w_aucmd_skipcol = wp->w_skipcol;
++#ifdef FEAT_DIFF
++		wp->w_aucmd_topfill = wp->w_topfill;
++#endif
++	    }
++	}
++
+ 	// Split the current window, put the auc_win in the upper half.
+ 	// We don't want the BufEnter or WinEnter autocommands.
+ 	block_autocmds();
+@@ -1804,6 +1830,40 @@ win_found:
+ 
+ 	restore_snapshot(SNAP_AUCMD_IDX, FALSE);
+ 	win_comp_pos();   // recompute window positions
++	if (--aucmd_split_depth == 0)
++	{
++	    tabpage_T	*tp;
++	    win_T	*wp;
++
++	    // (only the windows with their size from before: not when the
++	    // layout was changed meanwhile; in this tab page, which it may not
++	    // have been in)
++	    FOR_ALL_TAB_WINDOWS(tp, wp)
++	    {
++		if (tp == curtab
++			&& wp->w_aucmd_height == wp->w_height
++			&& wp->w_aucmd_topline >= 1
++			&& wp->w_aucmd_topline
++					<= wp->w_buffer->b_ml.ml_line_count
++			&& (wp->w_topline != wp->w_aucmd_topline
++			    || wp->w_skipcol != wp->w_aucmd_skipcol
++#ifdef FEAT_DIFF
++			    || wp->w_topfill != wp->w_aucmd_topfill
++#endif
++			    ))
++		{
++		    wp->w_topline = wp->w_aucmd_topline;
++		    wp->w_skipcol = wp->w_aucmd_skipcol;
++#ifdef FEAT_DIFF
++		    wp->w_topfill = wp->w_aucmd_topfill;
++#endif
++		    wp->w_valid &= ~(VALID_WROW|VALID_CROW|VALID_BOTLINE
++					     |VALID_BOTLINE_AP|VALID_TOPLINE);
++		    redraw_win_later(wp, UPD_NOT_VALID);
++		}
++		wp->w_aucmd_height = 0;
++	    }
++	}
+ 	unblock_autocmds();
+ 
+ 	save_curwin = win_find_by_id(aco->save_curwin_id);
+diff --git a/src/move.c b/src/move.c
+index b2bb4c9..a27db9c 100644
+--- a/src/move.c
++++ b/src/move.c
+@@ -949,6 +949,28 @@ validate_cursor(void)
+ 	curs_columns(TRUE);
+ }
+ 
++/*
++ * Make w_wrow of window "wp" the row of its cursor line with its w_topline,
++ * when it is not valid: only computed when the window is drawn as the current
++ * one, not after a command moved the cursor or scrolled in another window, or
++ * in this one from win_execute().  Not when the cursor is outside of the
++ * window.
++ */
++    void
++validate_wrow_win(win_T *wp)
++{
++    if (wp->w_cursor.lnum < wp->w_topline
++	    || wp->w_cursor.lnum > wp->w_buffer->b_ml.ml_line_count)
++	return;
++    check_cursor_moved(wp);
++    if (wp->w_valid & VALID_WROW)
++	return;
++    if (!(wp->w_valid & VALID_CROW))
++	curs_rows(wp);
++    if (wp->w_cline_row < wp->w_height)
++	wp->w_wrow = wp->w_cline_row;
++}
++
+ #if defined(FEAT_GUI)
+ /*
+  * validate w_cline_row.
+diff --git a/src/proto/move.pro b/src/proto/move.pro
+index 0dc7e2e..de41006 100644
+--- a/src/proto/move.pro
++++ b/src/proto/move.pro
+@@ -24,6 +24,7 @@ void invalidate_botline_win(win_T *wp);
+ void approximate_botline_win(win_T *wp);
+ int cursor_valid(void);
+ void validate_cursor(void);
++void validate_wrow_win(win_T *wp);
+ void validate_cline_row(void);
+ void validate_virtcol(void);
+ void validate_virtcol_win(win_T *wp);
+diff --git a/src/structs.h b/src/structs.h
+index 650c654..b4f27ee 100644
+--- a/src/structs.h
++++ b/src/structs.h
+@@ -4492,6 +4492,15 @@ struct window_S
+     int		w_fraction;
+     int		w_prev_fraction_row;
+ 
++    // the view from before the autocommand window was put in the window
++    // layout, set again once it is taken out (aucmd_prepbuf())
++    int		w_aucmd_height;		// zero when not saved
++    linenr_T	w_aucmd_topline;
++    colnr_T	w_aucmd_skipcol;
++#ifdef FEAT_DIFF
++    int		w_aucmd_topfill;
++#endif
++
+ #ifdef FEAT_GUI
+     scrollbar_T	w_scrollbars[2];	// vert. Scrollbars for this window
+ #endif
+diff --git a/src/window.c b/src/window.c
+index b23baac..556711e 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -7254,6 +7254,8 @@ win_drag_vsep_line(win_T *dragwin, int offset)
+     void
+ set_fraction(win_T *wp)
+ {
++    // (after "zt" or "zb" in win_execute(), the row from before)
++    validate_wrow_win(wp);
+     if (wp->w_height > 1)
+ 	// When cursor is in the first line the percentage is computed as if
+ 	// it's halfway that line.  Thus with two lines it is 25%, with three
+@@ -7415,6 +7417,11 @@ win_new_height(win_T *wp, int height)
+ 	if (wp->w_height != prev_height)
+ 	    return;  // Recursive call already changed the size, bail out here
+ 		     //	to avoid the following to mess things up.
++	if (wp != curwin)
++	    // (another window's cursor row, from when it was drawn as the
++	    // current one: a file tree beside, its cursor moved since, had its
++	    // cursor line put at the top)
++	    validate_wrow_win(wp);
+ 	if (wp->w_wrow != wp->w_prev_fraction_row)
+ 	    set_fraction(wp);
+     }
