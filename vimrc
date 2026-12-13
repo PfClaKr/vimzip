@@ -6794,7 +6794,8 @@ function! s:GitRun(cmd, ...) abort
     call s:Say('Open a file first', 'WarningMsg')
     return
   endif
-  if get(a:, 1, 0) && &buftype ==# '' && filereadable(expand('%:p'))
+  " (also a new file not saved yet: compared with an empty staged copy git does not have)
+  if get(a:, 1, 0) && &buftype ==# '' && expand('%') !~# '^\a\+://'
     call system('git -C ' . shellescape(expand('%:p:h')) . ' ls-files --error-unmatch -- ' . shellescape(expand('%:t')))
     if v:shell_error
       call s:Say(expand('%:t') . ' is not in git yet', 'WarningMsg')
