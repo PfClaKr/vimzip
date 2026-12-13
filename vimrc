@@ -2750,7 +2750,9 @@ function! s:Explorer() abort
     NERDTreeClose
   elseif g:NERDTree.IsOpen()
     NERDTreeFocus
-  elseif &buftype ==# '' && stridx(expand('%:p'), getcwd() . '/') == 0
+  elseif &buftype ==# '' && stridx(expand('%:p'), getcwd() . '/') == 0 && filereadable(expand('%:p'))
+    " (not a new file not saved yet: NERDTree did not find it and made the project's parent folder
+    " the tree's top, or in a new folder did not open at all)
     NERDTreeFind
   else
     NERDTreeFocus
