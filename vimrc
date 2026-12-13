@@ -2886,22 +2886,31 @@ function! s:SessionSave() abort
     silent! NERDTreeClose
     silent! diffoff!
     for w in reverse(range(1, winnr('$')))
-      " panels and git's views of a file (diffs, old versions) are not part of the session
-      if winnr('$') > 1 && (getwinvar(w, '&buftype') !=# '' || bufname(winbufnr(w)) =~# '^\a\+://')
+      " panels and git's views of a file (diffs, old versions) are not part of the session, nor a
+      " new file not saved yet, whose text the session cannot keep: it came back an empty window
+      if winnr('$') > 1 && (getwinvar(w, '&buftype') !=# '' || bufname(winbufnr(w)) =~# '^\a\+://\|^$')
         execute w . 'close'
       endif
     endfor
   endfor
-  " and tab pages without a file (:tabnew, or the empty one vim started with): the session keeps
-  " nothing for them, and the first came back showing another tab's file
+  " and tab pages without a file (:tabnew, or the empty one vim started with, also typed into): the
+  " session keeps nothing for them, and the first came back showing another tab's file, or empty
+  " and the one vim started on
   for t in reverse(range(1, tabpagenr('$')))
     let bufs = filter(tabpagebuflist(t), 'getbufvar(v:val, "&buftype") ==# ""')
-    if tabpagenr('$') > 1 && empty(filter(bufs, 'bufname(v:val) !=# "" || getbufvar(v:val, "&modified")'))
+    if tabpagenr('$') > 1 && empty(filter(bufs, 'bufname(v:val) !=# ""'))
       execute 'silent! tabclose' t
       let here -= t < here
     endif
   endfor
   execute 'noautocmd tabnext' min([here, tabpagenr('$')])
+  " (the last one left on a new file: the file used last instead)
+  if winnr('$') == 1 && bufname('') ==# '' && &buftype ==# ''
+    let named = filter(getbufinfo({'buflisted': 1}), 'v:val.name !=# "" && getbufvar(v:val.bufnr, "&buftype") ==# ""')
+    if !empty(named)
+      execute 'noautocmd silent! buffer' sort(named, {a, b -> b.lastused - a.lastused})[0].bufnr
+    endif
+  endif
   " (written aside, then put in place: one cut short, a full disk or vim killed while quitting, came
   " back as half a session that left windows able to shrink to nothing)
   let tmp = s:session . '.tmp'
