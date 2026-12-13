@@ -13,14 +13,16 @@ function! s:CacheName(path, ext) abort
   let name = substitute(a:path, '[/\\:]', '%', 'g') . a:ext
   return strlen(name) <= 240 ? name : sha256(a:path) . a:ext
 endfunction
-" the folder a session file is for: from its name, or (a hashed name) its cd line
+" the folder a session file is for: its cd line, else from its name (from the name first, a folder
+" with a % or : in its own name came back as another path, left out of Space fp's recent projects,
+" and its session pruned as if the folder were gone)
 function! s:SessionDir(file) abort
-  let name = fnamemodify(a:file, ':t:r')
-  if name =~# '%'
-    return substitute(name, '%', '/', 'g')
-  endif
   let cd = matchstr(join(filter(readfile(a:file, '', 40), 'v:val =~# "^cd "')[: 0]), '^cd \zs.*')
-  return substitute(cd, '\\\(.\)', '\1', 'g')
+  if cd !=# ''
+    return substitute(cd, '\\\(.\)', '\1', 'g')
+  endif
+  let name = fnamemodify(a:file, ':t:r')
+  return name =~# '%' ? substitute(name, '%', '/', 'g') : ''
 endfunction
 
 " built-in packages
