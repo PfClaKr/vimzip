@@ -6848,6 +6848,15 @@ function! s:GitLog(cmd) abort
     call s:Say('No commits yet: the history starts with the first one (Space gs, then cc)')
     return
   endif
+  " (gv.vim reads git's log with :read !, where a # or ! in the file's name stands for another file
+  " or command: E194, and a tab left empty; the timeline lists the same commits)
+  if a:cmd !=# 'GV' && expand('%') =~# '[#!]'
+    if bufwinnr(s:tl.buf) <= 0 && a:cmd ==# 'GV!'
+      call s:ToggleTimeline()
+    endif
+    call s:Say("The file's history cannot be shown for a name with # or ! in it: the timeline (Space gt) lists its commits", 'WarningMsg')
+    return
+  endif
   execute a:cmd
 endfunction
 nnoremap <silent> <leader>gh :<C-u>call <SID>EditWin()<Bar>call <SID>GitLog('GV!')<CR>
