@@ -36,6 +36,10 @@ packadd! editorconfig
 packadd! matchit
 packadd osc52
 
+" Python inside brackets indented as black and VSCode do: one step in, and the closing one under
+" the line that opened it (vim's own: two steps in, the closing one with the last line, so Enter in
+" a {} that closed itself put the } at the items' depth)
+let g:python_indent = {'open_paren': 'shiftwidth()', 'closed_paren_align_last_line': v:false}
 filetype plugin indent on
 syntax on
 
