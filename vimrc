@@ -1519,16 +1519,20 @@ def VimzipGitStatusLines(root: string, lines: list<string>, opts: dict<any>): di
     if is_rename
       [path, key, is_rename] = [root .. '/' .. line, 'Dirty', false]
     else
-      # the fields before the path are ASCII, so character and byte offsets agree there
+      # the fields before the path are ASCII, so character and byte offsets agree there; the
+      # object names, from column 31 (38 for u), 40 long, or 64 in a SHA-256 repository (its
+      # paths were read from inside the names, the tree's colors all gone)
+      var hash = line[0] == 'u' ? 38 : 31
+      var step = v2 && line[0] =~ '[12u]' ? stridx(line, ' ', hash) - hash + 1 : 0
       if !v2
         [key, path] = [s:GitKey(line[0], line[1]), strpart(line, 3)]
       elseif line[0] == '1'
-        [key, path] = [s:GitKey(line[2], line[3]), strpart(line, 113)]
+        [key, path] = [s:GitKey(line[2], line[3]), strpart(line, hash + 2 * step)]
       elseif line[0] == '2'
-        path = strpart(line, 113)
+        path = strpart(line, hash + 2 * step)
         [key, path] = ['Renamed', strpart(path, stridx(path, ' ') + 1)]
       elseif line[0] == 'u'
-        [key, path] = ['Unmerged', strpart(line, 161)]
+        [key, path] = ['Unmerged', strpart(line, hash + 3 * step)]
       elseif line[0] == '?'
         [key, path] = ['Untracked', strpart(line, 2)]
       elseif line[0] == '!'
