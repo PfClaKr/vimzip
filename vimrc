@@ -506,6 +506,13 @@ let g:ale_linters = {}
 let g:ale_lint_on_text_changed = 'never'
 let g:ale_lint_on_insert_leave = 0
 let g:ale_completion_enabled = 0
+" a file of more than 1 MB (generated code, an amalgamation) is not checked: twenty thousand warnings
+" took ALE 11 s to show, vim frozen, and again with each save
+let g:ale_maximum_file_size = 1048576
+" (said once, for a language with a checker set up: not for a log or a text file)
+autocmd BufWinEnter * if &buftype ==# '' && !exists('b:vimzip_too_large') && line2byte(line('$') + 1) > g:ale_maximum_file_size
+      \ | let b:vimzip_too_large = 1 | if !empty(get(g:ale_linters, &filetype, []))
+      \ | call timer_start(0, {-> s:Say(expand('%:t') . ': over 1 MB, not checked for problems')}) | endif | endif
 " Space ce / K: details in a popup at the cursor instead of a split
 let g:ale_detail_to_floating_preview = 1
 let g:ale_hover_to_floating_preview = 1
