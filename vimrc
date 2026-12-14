@@ -4781,17 +4781,23 @@ function! s:MultiShow() abort
   let msg = printf('%d selected   Ctrl+n next  Ctrl+p back  Ctrl+a all   c change  i/a type before/after  d delete  Esc stop', n)
   call s:Say(msg)
 endfunction
+" not picked yet, nor overlapping one picked (aa twice in aaa: one change would undo the other)
+function! s:MultiFree(p) abort
+  let n = len(s:multi.text)
+  return empty(filter(copy(s:multi.pos), 'v:val[0] == a:p[0] && abs(v:val[1] - a:p[1]) < n'))
+endfunction
 " the next place after the last one picked (from the top again at the end)
 function! s:MultiNext() abort
   let last = s:multi.pos[-1]
   call cursor(last[0], last[1])
   let n = len(s:multi.pos)
-  for _ in range(n + 1)
+  " (round the file once at most: back at the last one picked)
+  for _ in range(n * len(s:multi.text) * 2 + 1)
     let p = searchpos(s:multi.pat, 'w')
-    if p == [0, 0]
+    if p == [0, 0] || p == last
       break
     endif
-    if index(s:multi.pos, p) < 0
+    if s:MultiFree(p)
       call add(s:multi.pos, p)
       return
     endif
@@ -4853,7 +4859,7 @@ function! s:MultiKey(key) abort
     call cursor(1, 1)
     let p = searchpos(s:multi.pat, 'cW')
     while p != [0, 0] && len(s:multi.pos) < 10000
-      if index(s:multi.pos, p) < 0
+      if s:MultiFree(p)
         call add(s:multi.pos, p)
       endif
       let p = searchpos(s:multi.pat, 'W')
