@@ -1255,9 +1255,9 @@ function! s:ToggleTimeline() abort
     silent file [Timeline]
     setfiletype vimziptimeline
     let s:tl.buf = bufnr('')
-    nnoremap <buffer> <silent> <CR> :call <SID>TimelineOpen()<CR>
-    nnoremap <buffer> <silent> o :call <SID>TimelineOpen()<CR>
-    nnoremap <buffer> <silent> <2-LeftMouse> :call <SID>TimelineOpen()<CR>
+    nnoremap <buffer> <silent> <CR> :<C-u>call <SID>TimelineOpen()<CR>
+    nnoremap <buffer> <silent> o :<C-u>call <SID>TimelineOpen()<CR>
+    nnoremap <buffer> <silent> <2-LeftMouse> :<C-u>call <SID>TimelineOpen()<CR>
   endif
   call win_gotoid(from)
   let s:tl.at = 0
@@ -1348,7 +1348,7 @@ function! s:TimelineOpen() abort
         call s:DiffSplit('leftabove', it.sha . '~1')
       else
         setlocal nobuflisted
-        nnoremap <buffer> <silent> q :call <SID>TimelineCloseDiff()<CR>
+        nnoremap <buffer> <silent> q :<C-u>call <SID>TimelineCloseDiff()<CR>
       endif
     endif
   catch
@@ -1357,7 +1357,7 @@ function! s:TimelineOpen() abort
   " old on the left, new on the right, like VSCode; past versions stay out of the tab bar
   for d in filter(range(1, winnr('$')), 'getwinvar(v:val, "&diff") || win_getid(v:val) == s:tl.diffwin')
     call setwinvar(d, 'vimzip_tl', 1)
-    call win_execute(win_getid(d), 'nnoremap <buffer> <silent> q :call <SID>TimelineCloseDiff()<CR>')
+    call win_execute(win_getid(d), 'nnoremap <buffer> <silent> q :<C-u>call <SID>TimelineCloseDiff()<CR>')
     if bufname(winbufnr(d)) =~# '^fugitive://'
       call setbufvar(winbufnr(d), '&buflisted', 0)
     endif
@@ -2360,11 +2360,11 @@ function! s:Quit(bang) abort
 endfunction
 command! -bang VimzipQuit call s:Quit(<bang>0)
 command! -bang VimzipWriteQuit update | call s:Quit(<bang>0)
-nnoremap <silent> <C-w>q :VimzipQuit<CR>
-nnoremap <silent> <C-w><C-q> :VimzipQuit<CR>
-nnoremap <silent> <C-w>c :VimzipQuit<CR>
-nnoremap <silent> ZZ :VimzipWriteQuit<CR>
-nnoremap <silent> ZQ :VimzipQuit!<CR>
+nnoremap <silent> <C-w>q :<C-u>VimzipQuit<CR>
+nnoremap <silent> <C-w><C-q> :<C-u>VimzipQuit<CR>
+nnoremap <silent> <C-w>c :<C-u>VimzipQuit<CR>
+nnoremap <silent> ZZ :<C-u>VimzipWriteQuit<CR>
+nnoremap <silent> ZQ :<C-u>VimzipQuit!<CR>
 cnoreabbrev <expr> q getcmdtype() ==# ':' && getcmdline() ==# 'q' ? 'VimzipQuit' : 'q'
 cnoreabbrev <expr> wq getcmdtype() ==# ':' && getcmdline() ==# 'wq' ? 'VimzipWriteQuit' : 'wq'
 cnoreabbrev <expr> x getcmdtype() ==# ':' && getcmdline() ==# 'x' ? 'VimzipWriteQuit' : 'x'
@@ -3378,9 +3378,9 @@ augroup vimzip
   autocmd BufReadPost fugitive://* setlocal nobuflisted
   " and so do the quickfix and location lists (Tab and Space q would show them in the editor)
   autocmd FileType qf setlocal nobuflisted
-  autocmd FileType qf nnoremap <buffer> <silent> <C-v> :call <SID>QfOpen('vsplit')<CR>
-        \| nnoremap <buffer> <silent> <C-x> :call <SID>QfOpen('split')<CR>
-        \| nnoremap <buffer> <silent> q :close<CR>
+  autocmd FileType qf nnoremap <buffer> <silent> <C-v> :<C-u>call <SID>QfOpen('vsplit')<CR>
+        \| nnoremap <buffer> <silent> <C-x> :<C-u>call <SID>QfOpen('split')<CR>
+        \| nnoremap <buffer> <silent> q :<C-u>close<CR>
   " (Enter or a double click in an empty list, the problems with none: nothing, not "E42: No Errors")
   autocmd FileType qf nnoremap <buffer> <silent> <expr> <CR> <SID>QfEmpty() ? '' : "\<CR>"
         \| nnoremap <buffer> <silent> <expr> <2-LeftMouse> <SID>QfEmpty() ? '' : "\<2-LeftMouse>"
@@ -3448,11 +3448,11 @@ function! s:ViewOpen(buf, kind) abort
   setlocal buftype= noswapfile noundofile undolevels=-1 bufhidden= nomodeline
   let &l:filetype = 'vimzip' . a:kind
   silent! call gitgutter#buffer_disable(a:buf)
-  nnoremap <buffer> <silent> o :call <SID>ViewExternal()<CR>
-  nnoremap <buffer> <silent> <C-l> :call <SID>PixAgain()<CR>
+  nnoremap <buffer> <silent> o :<C-u>call <SID>ViewExternal()<CR>
+  nnoremap <buffer> <silent> <C-l> :<C-u>call <SID>PixAgain()<CR>
   call s:ViewFill(a:buf, ['', '  Loading ' . expand('%:t') . ' ...'])
   if a:kind ==# 'pdf'
-    nnoremap <buffer> <silent> t :call <SID>PdfToggle()<CR>
+    nnoremap <buffer> <silent> t :<C-u>call <SID>PdfToggle()<CR>
     " (in the text: the keys as usual, n the next match)
     for [s:k, s:n] in [['n', 1], ['<PageDown>', 1], ['p', -1], ['<PageUp>', -1]]
       execute 'nnoremap <buffer> <silent> <expr>' s:k 'get(b:, "vimzip_page", 0) ? ":<C-u>call <SID>PdfPage(' . s:n
@@ -4155,7 +4155,7 @@ function! s:ErrorDetail() abort
   endif
 endfunction
 nnoremap <silent> <leader>ce :<C-u>call <SID>ErrorDetail()<CR>
-nnoremap <silent> <leader>cl :Lsp<CR>
+nnoremap <silent> <leader>cl :<C-u>Lsp<CR>
 
 " a message on one line, cut to the screen's width (a longer one stopped everything at "Press
 " ENTER" on a narrow screen)
@@ -4673,7 +4673,7 @@ function! s:Build() abort
   endif
   setlocal winfixheight nonumber nocursorline signcolumn=no nolist
   " (q closes it once the build is over, as it closes the other panels)
-  nnoremap <buffer> <silent> q :close<CR>
+  nnoremap <buffer> <silent> q :<C-u>close<CR>
   call setbufvar(s:build, '&buflisted', 0)
   let s:set[win_getid()] = winheight(0)
   call win_gotoid(from)
@@ -5057,9 +5057,9 @@ function! s:Replace(text) abort
   call matchadd('Directory', '^\%>1l[^:]\+:\d\+:')
   setlocal nomodified
   call cursor(2, 1)
-  nnoremap <buffer> <silent> <CR> :call <SID>ReplaceApply()<CR>
-  nnoremap <buffer> <silent> q :close<CR>
-  nnoremap <buffer> <silent> <Esc> :close<CR>
+  nnoremap <buffer> <silent> <CR> :<C-u>call <SID>ReplaceApply()<CR>
+  nnoremap <buffer> <silent> q :<C-u>close<CR>
+  nnoremap <buffer> <silent> <Esc> :<C-u>close<CR>
 endfunction
 function! s:ReplaceApply() abort
   let [find, with] = [b:vimzip_replace.find, b:vimzip_replace.with]
@@ -5878,7 +5878,7 @@ function! s:GitPanel(what) abort
     execute 'silent! bwipeout' blank
   endif
   setlocal winfixheight nonumber nocursorline signcolumn=no nolist
-  nnoremap <buffer> <silent> q :close<CR>
+  nnoremap <buffer> <silent> q :<C-u>close<CR>
   call setbufvar(buf, '&buflisted', 0)
   let s:git_panel = buf
   " (focus stays with the files, unless git has a question: a user name, password or passphrase,
@@ -6526,7 +6526,7 @@ function! s:MdPreview() abort
   endif
   setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted wrap linebreak breakindent nonumber
   setlocal norelativenumber nocursorline signcolumn=no nolist nomodeline foldcolumn=0 filetype=vimzipmdpreview
-  nnoremap <buffer> <silent> q :close<CR>
+  nnoremap <buffer> <silent> q :<C-u>close<CR>
   execute 'silent file' fnameescape('Preview ' . fnamemodify(bufname(src), ':t'))
   let b:vimzip_md_source = src
   call setbufvar(src, 'vimzip_md_preview', bufnr(''))
@@ -6905,9 +6905,9 @@ function! s:DiffSplit(mods, rev) abort
   endtry
 endfunction
 nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 2)<CR>
-nmap <silent> <leader>gp :call <SID>EditWin()<CR><Plug>(GitGutterPreviewHunk)
-nmap <silent> <leader>ga :call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
-nmap <silent> <leader>gu :call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
+nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterPreviewHunk)
+nmap <silent> <leader>ga :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
+nmap <silent> <leader>gu :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
 nmap <silent> <expr> ]c &diff ? ']c' : '<Plug>(GitGutterNextHunk)'
 nmap <silent> <expr> [c &diff ? '[c' : '<Plug>(GitGutterPrevHunk)'
 
