@@ -1819,6 +1819,21 @@ function! s:InsertClick() abort
   return has_key(get(s:, 'ruler_info', {}), w) || has_key(get(s:, 'sticky_at', {}), w) ? "\<Esc>" . s:Click() : "\<LeftMouse>"
 endfunction
 inoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
+" in a terminal: a click on the tab bar opens that file, as in the editor (vim went to the next tab
+" page); outside a file or branch list's popup, the list closes, as VSCode's (vim went to another
+" tab page, the list left running hidden there: every other list then failed, E861)
+function! s:TermClick() abort
+  let m = getmousepos()
+  if win_gettype() ==# 'popup'
+    return m.winid == win_getid() ? "\<LeftMouse>" : "\<Esc>"
+  endif
+  if m.screenrow == 1 && !m.winid
+    let k = s:Click()
+    return k =~# '^:' ? "\<C-w>" . k : ''
+  endif
+  return "\<LeftMouse>"
+endfunction
+tnoremap <silent> <expr> <LeftMouse> <SID>TermClick()
 " (and while selecting: the click there did nothing)
 xnoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
 let g:NERDTreeMouseMode = 3
