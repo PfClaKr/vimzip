@@ -1747,7 +1747,16 @@ function! s:TermdebugLoad(cmd) abort
   silent! delcommand Termdebug
   silent! delcommand TermdebugCommand
   packadd termdebug
-  execute a:cmd
+  try
+    execute a:cmd
+  catch /^Vim\%((\a\+)\)\=:E36:/
+    " (the screen made smaller since Space dd asked for the program: termdebug's split for gdb
+    " failed half way, the cursor left in the program's terminal; termdebug can start again)
+    for b in filter(map(getbufinfo(), 'v:val.bufnr'), 'bufname(v:val) =~# "^\\%(debugged-program\\|gdb communication\\)$"')
+      execute 'silent! bwipeout!' b
+    endfor
+    call s:Say('No room for the debugger: a bigger terminal, or a panel closed', 'WarningMsg')
+  endtry
 endfunction
 " (its commands, standing in until then, are made after ~/.config/vimzip/vimrc is read: one that
 " loads termdebug itself got E174 "Command already exists")
@@ -6997,7 +7006,7 @@ function! s:Debug() abort
     RunOrContinue
   else
     call s:EditWin()  " (termdebug splits the current window: not the tree's)
-    if winwidth(0) < 48 && (winwidth(0) < 30 || winheight(0) < 13)
+    if winheight(0) < 3 || winwidth(0) < 48 && (winwidth(0) < 30 || winheight(0) < 13)
       call s:Say('No room for the debugger: a bigger terminal, or a panel closed', 'WarningMsg')
       return
     endif
