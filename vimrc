@@ -3230,20 +3230,19 @@ function! s:Prune(...) abort
   if localtime() - getftime(stamp) < 86400 | return | endif
   call writefile([], stamp)
   let day = 86400
-  let Path = {f -> substitute(fnamemodify(f, ':t:r'), '%', '/', 'g')}
   " (a hashed name, see s:CacheName, cannot be traced back to its file: it only ages)
   let Hashed = {f -> fnamemodify(f, ':t') !~# '%'}
   " (backup/: a save's safety copy is removed after it; one left over is from a save cut short)
   " (md/: the Markdown preview's pictures from the web, SVGs made PNGs: fetched again when needed)
-  let rules = [['undo/*', 365, {f -> Hashed(f) || filereadable(substitute(fnamemodify(f, ':t'), '%', '/', 'g'))}],
+  let rules = [['undo/*', 365, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t'), 'filereadable')}],
         \      ['sessions/*.vim', 365, {f -> isdirectory(s:SessionDir(f))}],
-        \      ['words/*.txt', 90, {f -> Hashed(f) || isdirectory(Path(f))}],
-        \      ['systags/*.tags', 90, {f -> Hashed(f) || filereadable(Path(f))}],
+        \      ['words/*.txt', 90, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t:r'), 'isdirectory')}],
+        \      ['systags/*.tags', 90, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t:r'), 'filereadable')}],
         \      ['tags/*-tags', 90, {f -> 1}],
         \      ['words/*.tmp', 1, {f -> 0}], ['tags/*.temp', 1, {f -> 0}], ['sessions/*.tmp', 1, {f -> 0}],
         \      ['backup/*', 7, {f -> 0}],
         \      ['md/*', 30, {f -> 0}],
-        \      ['cmake/*', 90, {f -> Hashed(f) || isdirectory(substitute(fnamemodify(f, ':t'), '%', '/', 'g'))}]]
+        \      ['cmake/*', 90, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t'), 'isdirectory')}]]
   for [pat, days, Exists] in rules
     for f in glob(s:cache . '/' . pat, 1, 1)
       let age = (localtime() - getftime(f)) / day
@@ -3252,6 +3251,21 @@ function! s:Prune(...) abort
       endif
     endfor
   endfor
+endfunction
+" whether a path named with '/' as '%' (vim's undo files, s:CacheName) is there: a % in a folder's
+" or file's own name reads as a '/' too, each way tried (all as '/', a 100%done folder's undo
+" history and caches were removed as if gone)
+function! s:Unmangled(name, test) abort
+  return s:UnmangledIn('', split(a:name, '%', 1)[1 :], a:test)
+endfunction
+function! s:UnmangledIn(dir, parts, test) abort
+  for i in range(1, len(a:parts))
+    let path = a:dir . '/' . join(a:parts[: i - 1], '%')
+    if i == len(a:parts) ? call(a:test, [path]) : isdirectory(path) && s:UnmangledIn(path, a:parts[i :], a:test)
+      return 1
+    endif
+  endfor
+  return 0
 endfunction
 function! s:CacheSize() abort
   let total = 0
