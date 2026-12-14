@@ -2228,6 +2228,14 @@ function! s:EditWin() abort
       call win_gotoid(e)
     else
       wincmd p
+      " (not one whose buffer is fixed, fugitive's blame beside :GV's log: Tab, Space fS... gave
+      " E1513 there)
+      if &winfixbuf
+        let free = filter(range(1, winnr('$')), '!getwinvar(v:val, "&winfixbuf")')
+        if !empty(free)
+          execute free[0] 'wincmd w'
+        endif
+      endif
     endif
   endif
 endfunction
