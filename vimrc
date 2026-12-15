@@ -5879,8 +5879,11 @@ function! s:Branches() abort
   endif
   let git = 'git -C ' . shellescape(getcwd())
   let current = trim(system(git . ' branch --show-current'))
-  let rows = systemlist(git . ' for-each-ref --sort=-committerdate --format=' . shellescape('%(refname:short)%09%(committerdate:relative)%09%(subject)') . ' refs/heads refs/remotes')
-  call filter(rows, 'v:val !~# "^[^\t]*/HEAD\t" && v:val !~# "^origin\t"')
+  " (each remote's HEAD left out, by its full name: short, it was the remote's name alone, and only
+  " origin's was left out, so another remote's showed as a branch called github that was not there)
+  let rows = systemlist(git . ' for-each-ref --sort=-committerdate --format=' . shellescape('%(refname)%09%(committerdate:relative)%09%(subject)') . ' refs/heads refs/remotes')
+  call filter(rows, 'v:val !~# "^refs/remotes/[^\t]*/HEAD\t"')
+  call map(rows, 'substitute(v:val, "^refs/\\%(heads\\|remotes\\)/", "", "")')
   call map(rows, '(split(v:val, "\t")[0] ==# current ? "* " : "  ") . v:val')
   call fzf#run(fzf#wrap({'source': rows, 'sink*': function('s:BranchPicked'),
         \ 'options': ['--prompt', 'Branch> ', '--delimiter', "\t", '--tabstop', '2', '--print-query',
