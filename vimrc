@@ -1220,6 +1220,10 @@ function! s:AgoShort(t) abort
 endfunction
 function! s:TreeGone() abort
   if exists('g:NERDTree') && !g:NERDTree.IsOpen() && bufwinnr(s:tl.buf) > 0
+    " (the timeline the one window left, Ctrl+w o in it: a file shown first; closing it was E444)
+    if winnr('$') == 1
+      call s:QuitIfOnlyPanels()
+    endif
     call s:ToggleTimeline()
     let s:timeline_hidden = 1
   endif
@@ -2312,6 +2316,9 @@ function! s:AfterClose() abort
   if index(['nerdtree', 'tagbar', 'vimziptimeline'], &filetype) >= 0 && mode() ==# 'n'
     call s:EditWin()
   endif
+  " (only side panels left, Ctrl+w o in one: a file shown again beside them, as after the last
+  " file's window closed)
+  call s:QuitIfOnlyPanels()
   if get(s:, 'tree_hidden', 0)
     call s:Layout()
   endif
