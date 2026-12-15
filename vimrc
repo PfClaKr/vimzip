@@ -2814,7 +2814,18 @@ augroup vimzip_treesync
   " (back from a terminal, where files may have been changed: their git colors asked for again,
   " not after up to 30 s)
   autocmd WinEnter * if get(s:, 'from_term', 0) | let s:tree_git_at = 0 | call timer_start(50, function('s:TreeSync')) | endif
+  autocmd WinEnter * if exists('b:NERDTree') && getwinvar(winnr('#'), '&winfixbuf') | call s:TreeFrom() | endif
 augroup END
+" the tree opens files and folders in the window it was entered from: not one whose buffer is fixed,
+" fugitive's blame (e on a folder, a split from it: E1513), but a file's window beside it
+function! s:TreeFrom() abort
+  let free = filter(range(1, winnr('$')), '!getwinvar(v:val, "&winfixbuf") && getwinvar(v:val, "&buftype") ==# ""')
+  if !empty(free)
+    let tree = win_getid()
+    noautocmd execute free[0] 'wincmd w'
+    noautocmd call win_gotoid(tree)
+  endif
+endfunction
 
 " keep the open tree pointed at the current file, like VSCode's explorer (focus stays in the editor)
 function! s:RevealInTree() abort
