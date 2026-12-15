@@ -5956,9 +5956,32 @@ function! s:GitPanel(what) abort
   endif
   let git = 'git -C ' . shellescape(getcwd())
   if a:what ==# 'push'
-    " (a branch the remote does not have yet: pushed and followed, as VSCode's Publish Branch)
+    " (a branch the remote does not have yet: pushed and followed, as VSCode's Publish Branch; to
+    " remote.pushDefault, origin, or the one remote there is by another name, asked when there are
+    " several: always origin failed where the only remote was called github)
     call system(git . ' rev-parse --abbrev-ref --symbolic-full-name @{u}')
-    let cmd = v:shell_error ? 'git push -u origin HEAD' : 'git push'
+    if v:shell_error
+      let remotes = systemlist(git . ' remote')
+      if v:shell_error || empty(remotes)
+        call s:Say('No remote to push to: git remote add origin <url>, then Space gP', 'WarningMsg')
+        return
+      endif
+      let remote = trim(system(git . ' config remote.pushDefault'))
+      if index(remotes, remote) < 0
+        let remote = index(remotes, 'origin') >= 0 ? 'origin' : remotes[0]
+        if len(remotes) > 1 && remote !=# 'origin'
+          let c = confirm('Publish this branch to:', join(remotes, "\n"))
+          redraw
+          if c < 1
+            return
+          endif
+          let remote = remotes[c - 1]
+        endif
+      endif
+      let cmd = 'git push -u ' . shellescape(remote) . ' HEAD'
+    else
+      let cmd = 'git push'
+    endif
   else
     let cmd = 'git pull'
   endif
