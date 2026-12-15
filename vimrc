@@ -5007,7 +5007,9 @@ silent! call prop_type_add('vimzip_replace_old', {'highlight': 'VimzipReplaceOld
 silent! call prop_type_add('vimzip_replace_new', {'highlight': 'VimzipReplaceNew'})
 function! s:Replace(text) abort
   " (inputdialog(): Esc gives its third argument, telling a cancel from an empty answer)
-  let find = inputdialog('Replace in the project: ', a:text, "\x01")
+  " (a selection of several lines: its first, as Space fs does; all of them found nothing, the line
+  " ends shown as spaces in the question)
+  let find = inputdialog('Replace in the project: ', get(split(a:text, "\n"), 0, ''), "\x01")
   if find ==# "\x01" || find ==# ''
     return
   endif
