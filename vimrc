@@ -1714,18 +1714,42 @@ function! s:TreeGitUI() dict abort
 endfunction
 " the tree's m menu (add, move / rename, copy): a path typed without its folder is taken in the
 " selected node's folder (calc2.c: renamed where it is, new.c: created in the selected folder), not
-" from the project's root; for a move that was broken input, leaving the tab on the old name
+" from the project's root; for a move that was broken input, leaving the tab on the old name. A
+" move or copy to a folder (one that is there, or a name ending in /) goes into it, as mv and cp; a
+" move onto a file that is there asks again here (NERDTree failed the first, and for the second
+" asked its own question, the old full path in it and a short name taken from the project's root)
 function! s:TreeMenu(node, prompt, default, Then) abort
-  let new = trim(input(a:prompt, a:default, 'file'))
-  if new ==# '' || new ==# a:default
-    return
-  endif
-  let base = a:node.path.isDirectory && a:Then is# function('NERDTreeAddNode') ? a:node.path.str()
-        \ : fnamemodify(a:node.path.str(), ':h')
-  let dir = new =~# '/$'
-  let new = s:Home(new)
-  let new = simplify(fnamemodify(new =~# '^/' ? new : base . '/' . new, ':p'))
-  let new = substitute(new, '/$', '', '') . (dir ? '/' : '')
+  let add = a:Then is# function('NERDTreeAddNode')
+  let old = a:node.path.str()
+  let typed = a:default
+  while 1
+    let new = trim(input(a:prompt, typed, 'file'))
+    if new ==# '' || new ==# a:default
+      return
+    endif
+    let typed = new
+    let base = a:node.path.isDirectory && add ? old : fnamemodify(old, ':h')
+    let dir = new =~# '/$'
+    let new = s:Home(new)
+    let new = simplify(fnamemodify(new =~# '^/' ? new : base . '/' . new, ':p'))
+    let new = substitute(new, '/$', '', '') . (dir ? '/' : '')
+    if add
+      break
+    endif
+    let new = substitute(new, '/$', '', '')
+    if (dir || isdirectory(new)) && new !=# old
+      let new .= '/' . fnamemodify(old, ':t')
+    endif
+    if new ==# old
+      return
+    endif
+    " (a rename to other capitals of its own name, on a Mac's disk, is not onto another file)
+    if a:Then isnot# function('NERDTreeMoveNode') || !filereadable(new) && !isdirectory(new) || new ==? old
+      break
+    endif
+    redraw
+    call s:Say(fnamemodify(new, ':~:.') . ' is there already: another name', 'WarningMsg')
+  endwhile
   " NERDTree's own action, its path question answered with the full path
   call feedkeys("\<C-u>" . new . "\<CR>", 'ni')
   call a:Then()
