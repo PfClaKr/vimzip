@@ -4421,6 +4421,12 @@ function! s:Format(saving) abort
     call s:Say('Reindented' . (has_key(s:formatters, &filetype) ? ' (to format: install ' . join(s:formatters[&filetype], ' or ') . ')' : ''))
     return
   endif
+  " (jq 1.6, Ubuntu 22.04's, rounds big numbers: 12345678901234567890 became 12345678901234567000,
+  " the data changed, not only its layout; 1.7 keeps them as written)
+  if prog ==# 'jq' && !s:JqKeepsNumbers(cmd[0])
+    call s:Say('Not formatted: this jq rounds big numbers (jq 1.7 or prettier do not)', 'WarningMsg')
+    return
+  endif
   let err = tempname()
   let lines = getline(1, '$')
   let out = systemlist(join(map(copy(cmd), 'shellescape(v:val)')) . ' 2>' . shellescape(err), lines)
@@ -4453,6 +4459,13 @@ function! s:Format(saving) abort
   endif
   call winrestview(view)
   if !a:saving | call s:Say('Formatted (' . prog . ')') | endif
+endfunction
+function! s:JqKeepsNumbers(exe) abort
+  if !has_key(s:, 'jq_keeps')
+    let v = matchlist(system(shellescape(a:exe) . ' --version'), 'jq-\(\d\+\)\.\(\d\+\)')
+    let s:jq_keeps = !empty(v) && str2nr(v[1]) * 100 + str2nr(v[2]) >= 107
+  endif
+  return s:jq_keeps
 endfunction
 " a save that is not the user's (the autosave, :wall before a build): no formatting
 function! s:QuietWrite(cmd) abort
