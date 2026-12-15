@@ -2916,6 +2916,10 @@ endfunction
 set sessionoptions=buffers,curdir,folds,tabpages,winsize
 
 function! s:Start() abort
+  if argc() > 1
+    call s:StartMany()
+    return
+  endif
   if argc() != 1 || !isdirectory(argv(0))
     return
   endif
@@ -2937,6 +2941,33 @@ function! s:Start() abort
   if bufexists(dirbuf) && bufnr('') != dirbuf
     execute 'silent! bwipeout' dirbuf
   endif
+  NERDTree
+  wincmd p
+  call s:Layout()
+endfunction
+
+" several arguments, a folder among them (vim ~/proj main.c, as VSCode's code ~/proj main.c): the
+" first folder is the project, as a folder alone is, with the files given open in it (not its saved
+" tabs, nor saved for it on quit); the folders had stayed tabs of empty buffers, the first shown,
+" where typing could not be saved
+function! s:StartMany() abort
+  let dirs = filter(argv(), 'isdirectory(v:val)')
+  if empty(dirs)
+    return
+  endif
+  let root = substitute(fnamemodify(dirs[0], ':p'), '.\zs/$', '', '')
+  let dirbufs = map(filter(getbufinfo({'buflisted': 1}), 'v:val.name !=# "" && isdirectory(v:val.name)'), 'v:val.bufnr')
+  if index(dirbufs, bufnr('')) >= 0
+    let files = filter(getbufinfo({'buflisted': 1}), 'index(dirbufs, v:val.bufnr) < 0')
+    execute empty(files) ? 'enew' : 'buffer ' . files[0].bufnr
+  endif
+  for b in dirbufs
+    execute 'silent! bwipeout' b
+  endfor
+  for d in dirs
+    execute 'silent! argdelete' fnameescape(d)
+  endfor
+  execute 'cd' fnameescape(root)
   NERDTree
   wincmd p
   call s:Layout()
