@@ -886,7 +886,8 @@ function! s:GoDef() abort
   endif
   let w = expand('<cword>')
   if w ==# '' | return | endif
-  if empty(taglist('^' . w . '$')) && !(c && s:SysTags())
+  " (the word as it is, not a pattern: in Lisp *x* and a.b are words, and *x* was not found)
+  if empty(taglist('^\V' . escape(w, '\') . '\$')) && !(c && s:SysTags())
     call s:Say('No definition found: ' . w, 'WarningMsg')
     return
   endif
@@ -5745,9 +5746,9 @@ function! s:Peek() abort
     return
   endif
   " (no server: the tags, the system headers' too)
-  let tags = taglist('^' . w . '$')
+  let tags = taglist('^\V' . escape(w, '\') . '\$')
   if empty(tags) && &filetype =~# '^\(c\|cpp\)$' && s:SysTags()
-    let tags = taglist('^' . w . '$')
+    let tags = taglist('^\V' . escape(w, '\') . '\$')
   endif
   if empty(tags)
     call s:Say('No definition found: ' . w, 'WarningMsg')
