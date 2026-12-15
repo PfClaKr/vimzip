@@ -6873,6 +6873,14 @@ function! s:GitRun(cmd, ...) abort
       return
     endif
   endif
+  " (blame in a repository without a commit: git's "fatal: no such ref: HEAD")
+  if a:cmd =~# '^Git blame'
+    call system('git --git-dir=' . shellescape(FugitiveGitDir()) . ' rev-parse --verify -q HEAD')
+    if v:shell_error
+      call s:Say('No commits yet: blame shows who changed each line from the first one (Space gs, then cc)')
+      return
+    endif
+  endif
   call s:Split(a:cmd)
 endfunction
 nnoremap <silent> <leader>gs :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git')<CR>
