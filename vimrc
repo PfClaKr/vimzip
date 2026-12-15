@@ -1412,6 +1412,21 @@ function! s:TimelineCloseDiff(...) abort
   endfor
 endfunction
 " only side panels left (the last editor window closed): show a file again, or leave vim after :q
+" Space gB's blame goes with its file: left alone (the file's window closed, or another file opened
+" in it) it scrolled with nothing, and its keys to blame an older version (- s u ~ P) stopped at
+" E1513, fugitive opening that version in the blame window, which it keeps for the blame
+function! s:BlameAlone() abort
+  if getcmdwintype() !=# '' || win_gettype() ==# 'popup'
+    return
+  endif
+  for w in filter(range(winnr('$'), 1, -1), 'getbufvar(winbufnr(v:val), "&filetype") ==# "fugitiveblame"')
+    " (not one of :Git blame file, shown in place of a file, without one beside it)
+    let origin = get(FugitiveResult(winbufnr(w)), 'origin_bufnr', -1)
+    if winnr('$') > 1 && origin > 0 && bufwinnr(origin) < 0
+      execute w . 'close'
+    endif
+  endfor
+endfunction
 function! s:QuitIfOnlyPanels() abort
   if getcmdwintype() !=# '' || mode() !=# 'n' && mode() !=# 't'
     return
@@ -3469,6 +3484,7 @@ augroup vimzip
   autocmd WinClosed * call timer_start(0, {-> s:AfterClose()})
   " q closes fugitive's status and blame windows too (its own key is gq)
   autocmd FileType fugitive,fugitiveblame nmap <buffer> <silent> q gq
+  autocmd WinClosed,BufWinEnter * call timer_start(0, {-> s:BlameAlone()})
   " Ctrl+w s / v from a side panel split the editor, not the panel (a second file tree)
   autocmd FileType nerdtree,tagbar,vimziptimeline for s:k in ['s', 'S', 'v', '<C-s>', '<C-v>']
         \ | execute 'nnoremap <buffer> <silent> <C-w>' . s:k ':call <SID>EditWin()<Bar>' . (s:k =~? 'v' ? 'vsplit' : 'split') . '<CR>'
