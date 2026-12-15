@@ -3490,7 +3490,8 @@ augroup vimzip
         \ | execute 'nnoremap <buffer> <silent> <C-w>' . s:k ':call <SID>EditWin()<Bar>' . (s:k =~? 'v' ? 'vsplit' : 'split') . '<CR>'
         \ | endfor
   " git's versions of a file (diffs, blame, history) stay out of the tabs
-  autocmd BufReadPost fugitive://* setlocal nobuflisted
+  " (also one shown again: :split of a loaded buffer lists it, Space gd twice put git's copy in a tab)
+  autocmd BufReadPost,BufWinEnter fugitive://* setlocal nobuflisted
   " and so do the quickfix and location lists (Tab and Space q would show them in the editor)
   autocmd FileType qf setlocal nobuflisted
   autocmd FileType qf nnoremap <buffer> <silent> <C-v> :<C-u>call <SID>QfOpen('vsplit')<CR>
@@ -7126,7 +7127,29 @@ function! s:DiffSplit(mods, rev) abort
     call win_gotoid(here)
   endtry
 endfunction
-nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 2)<CR>
+" Space gd again closes the comparison (each press had added another copy beside the file)
+function! s:DiffToggle() abort
+  let real = FugitiveReal(@%)
+  let open = filter(range(winnr('$'), 1, -1), {_, w -> bufname(winbufnr(w)) =~# '^fugitive://'
+        \ && FugitiveReal(bufname(winbufnr(w))) ==# real && (getwinvar(w, '&diff') || has_key(getbufvar(winbufnr(w), ''), 'vimzip_view'))})
+  if empty(open)
+    call s:GitRun('call <SID>DiffSplit("", "")', 2)
+  elseif get(s:tl, 'viewing', 0) && !empty(filter(copy(open), 'getwinvar(v:val, "vimzip_tl", 0)'))
+    call s:TimelineCloseDiff()
+  else
+    for w in open
+      execute w . 'close'
+    endfor
+    let wins = win_findbuf(s:BufOf(real))
+    for w in wins
+      call win_execute(w, 'diffoff')
+    endfor
+    if !empty(wins) && index(wins, win_getid()) < 0
+      call win_gotoid(wins[0])
+    endif
+  endif
+endfunction
+nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>DiffToggle()<CR>
 nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterPreviewHunk)
 nmap <silent> <leader>ga :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
 nmap <silent> <leader>gu :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
