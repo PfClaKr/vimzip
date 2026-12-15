@@ -3330,6 +3330,13 @@ function! s:KeepPanel(win, buf) abort
         \   || !has_key(s:set, a:win))
     return
   endif
+  " (only this tab page's panel, and one not on screen here: a window of a tab opened from another
+  " tab's outline had that outline as its other buffer, and showed it in place of its file)
+  let pname = bufname(str2nr(prev))
+  if bufwinnr(str2nr(prev)) > 0 || getbufvar(str2nr(prev), '&filetype') ==# 'tagbar' && pname !=# get(t:, 'tagbar_buf_name', '')
+        \ || getbufvar(str2nr(prev), '&filetype') ==# 'nerdtree' && pname !=# get(t:, 'NERDTreeBufName', '')
+    return
+  endif
   let editors = filter(range(1, winnr('$')), 'v:val != winnr() && getbufvar(winbufnr(v:val), "&buftype") ==# ""
         \ && index(s:panels, getbufvar(winbufnr(v:val), "&filetype")) < 0')
   if empty(editors)
