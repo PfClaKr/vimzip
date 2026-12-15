@@ -2018,7 +2018,7 @@ augroup vimzip_status
   " ++nested: the tree stepping aside (or back) takes the timeline under it along
   autocmd VimResized * ++nested call s:Layout()
   " (once the popup is gone and vim is back in the window it was in)
-  autocmd WinEnter * if get(s:, 'layout_later', 0) && win_gettype() !=# 'popup'
+  autocmd WinEnter * if get(s:, 'layout_later', 0) && win_gettype() !=# 'popup' && getcmdwintype() ==# ''
         \ | let s:layout_later = 0 | call timer_start(0, {-> s:Layout()}) | endif
   autocmd WinResized * call s:Resized()
 augroup END
@@ -2635,9 +2635,9 @@ function! s:PanelWidths(...) abort
   return want
 endfunction
 function! s:Layout(...) abort
-  " (from a terminal in a popup, the file and text search: the tree could neither close nor open
-  " there, E121 from NERDTree; done once it closes)
-  if win_gettype() ==# 'popup'
+  " (from a terminal in a popup, the file and text search, or from the command-line window: the tree
+  " could neither close nor open there, E121 from NERDTree; done once it closes)
+  if win_gettype() ==# 'popup' || getcmdwintype() !=# ''
     let s:layout_later = 1
     return
   endif
