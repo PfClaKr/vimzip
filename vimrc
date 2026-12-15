@@ -6088,6 +6088,11 @@ endfunction
 " with a * every few words, took minutes, vim frozen, as the line was copied and searched again for
 " each mark; a paragraph is cut at 20000 letters)
 function! s:MdInline(text) abort
+  " (no mark in it, as most lines of prose: as it is, without each mark tried at each place; a long
+  " file's preview took seconds, again as typing paused)
+  if a:text !~# '[`!\[*_<\\~&]' && a:text !~# 'https\=://'
+    return [s:MdCap(a:text, 20000), []]
+  endif
   " (a picture given as data, data:image/png;base64,...: its name is what is shown)
   let text = a:text =~# '(data:' ? substitute(a:text, '](\zsdata:[^)]\{64,}\ze)', 'data:…', 'g') : a:text
   let text = s:MdCap(text, 20000)
@@ -6678,6 +6683,7 @@ function! s:MdPreview() abort
   augroup vimzip_md
     autocmd! * <buffer>
     autocmd TextChanged,TextChangedI <buffer> call s:MdLater(bufnr(''))
+    autocmd InsertLeave <buffer> if get(b:, 'vimzip_md_stale', 0) | call s:MdLater(bufnr('')) | endif
     autocmd CursorMoved,CursorMovedI <buffer> call s:MdFollow(bufnr(''))
     " (and closes with its file)
     autocmd BufUnload,BufDelete <buffer> call s:MdClose(str2nr(expand('<abuf>')))
@@ -6696,9 +6702,18 @@ function! s:MdClose(src) abort
     call timer_start(0, {-> bufexists(pv) ? execute('silent! bwipeout ' . pv) : 0})
   endif
 endfunction
+" (a file whose preview takes long to draw, a second for 2000 lines full of marks: not drawn again
+" while typing, which it stopped each time the typing paused, but on leaving insert mode, and a
+" while after a change)
 function! s:MdLater(src) abort
   call timer_stop(getbufvar(a:src, 'vimzip_md_timer', -1))
-  call setbufvar(a:src, 'vimzip_md_timer', timer_start(300, {-> s:MdUpdate(a:src)}))
+  let cost = getbufvar(a:src, 'vimzip_md_cost', 0.0)
+  if cost > 0.3 && mode() =~# '^[iR]'
+    call setbufvar(a:src, 'vimzip_md_stale', 1)
+    return
+  endif
+  let wait = cost > 0.3 ? 300 + min([3000, float2nr(cost * 1500)]) : 300
+  call setbufvar(a:src, 'vimzip_md_timer', timer_start(wait, {-> s:MdUpdate(a:src)}))
 endfunction
 function! s:MdUpdate(src) abort
   let pv = getbufvar(a:src, 'vimzip_md_preview', -1)
@@ -6717,12 +6732,22 @@ function! s:MdUpdate(src) abort
         \ 'height': winheight(pw), 'kind': s:Pixels(pv),
         \ 'cache': getbufvar(a:src, 'vimzip_md_imgs', {}), 'pix': [], 'ids': []}
   call setbufvar(a:src, 'vimzip_md_imgs', s:md_ctx.cache)
+  let start = reltime()
+  call setbufvar(a:src, 'vimzip_md_stale', 0)
+  let [src, first] = s:MdPart(a:src)
   try
-    let [lines, props, map] = s:MdRender(getbufline(a:src, 1, '$'), width)
+    let [lines, props, map] = s:MdRender(src, width)
   finally
     let ctx = s:md_ctx
     unlet s:md_ctx
   endtry
+  call setbufvar(a:src, 'vimzip_md_cost', reltimefloat(reltime(start)))
+  let total = getbufinfo(a:src)[0].linecount
+  call setbufvar(a:src, 'vimzip_md_part', [first, first + len(src)])
+  if len(src) < total
+    call extend(lines, ['', printf('— lines %d to %d of %d: a long file, shown in part around the cursor —', first + 1, first + len(src), total)])
+    call add(props, [len(lines), 1, len(lines[-1]), 'vimzip_md_dim'])
+  endif
   call setbufvar(pv, 'vimzip_pix', ctx.kind ==# 'sixel' ? {'kind': 'sixel', 'items': ctx.pix}
         \ : ctx.kind ==# 'kitty' ? {'kind': 'kitty', 'ids': ctx.ids} : {})
   call setbufvar(pv, '&modifiable', 1)
@@ -6951,8 +6976,37 @@ function! s:MdFollow(src) abort
   if w < 0 || empty(map) || empty(at)
     return
   endif
-  let l = get(map, line('.', at[0]) - 1, map[-1])
+  let [first, last] = getbufvar(a:src, 'vimzip_md_part', [0, len(map)])
+  let i = line('.', at[0]) - 1 - first
+  let l = i < 0 ? map[0] : get(map, i, map[-1])
   call win_execute(w, 'call cursor(' . l . ', 1) | normal! zz')
+  " (a long file's part: drawn again around the cursor once it nears the part's ends)
+  let total = getbufinfo(a:src)[0].linecount
+  if first > 0 && i < s:md_most / 8 || last < total && i > (last - first) - s:md_most / 8
+    call s:MdLater(a:src)
+  endif
+endfunction
+" A long file's preview: its lines around the cursor ([lines, index of the first]). Drawing all of
+" 30000 lines took 13 s, vim frozen; a part starts at a blank line, not inside fenced code.
+let s:md_most = 4000
+function! s:MdPart(src) abort
+  let total = getbufinfo(a:src)[0].linecount
+  if total <= s:md_most
+    return [getbufline(a:src, 1, '$'), 0]
+  endif
+  let at = filter([win_getid()] + win_findbuf(a:src), 'winbufnr(v:val) == a:src')
+  let center = empty(at) ? 1 : line('.', at[0])
+  let first = max([0, min([total - s:md_most, center - s:md_most / 2])])
+  let blank = first > 0 ? match(reverse(getbufline(a:src, max([1, first - 200]), first)), '^\s*$') : -1
+  let first -= blank > 0 ? blank : 0
+  if first > 0 && len(filter(getbufline(a:src, 1, first), 'v:val =~# "^\\s*\\(```\\|\\~\\~\\~\\)"')) % 2
+    " (inside fenced code: from its opening line)
+    while first > 0 && getbufline(a:src, first)[0] !~# '^\s*\(```\|\~\~\~\)'
+      let first -= 1
+    endwhile
+    let first = max([0, first - 1])
+  endif
+  return [getbufline(a:src, first + 1, first + s:md_most), first]
 endfunction
 
 nnoremap <silent> <M-F12> :<C-u>call <SID>Peek()<CR>
