@@ -1205,7 +1205,9 @@ function! s:CommitPopup() abort
     let lines = len(files) <= 100 ? systemlist(show . '--stat ' . sha)
           \ : systemlist(show . '-s ' . sha) + map(files[:19], '" " . v:val') + [printf(' ... %d files changed', len(files))]
   endif
-  call popup_atcursor(lines, {'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
+  " (one at a time: pressed again, a second one was put over the first)
+  silent! call popup_close(get(s:, 'commit_popup', -1))
+  let s:commit_popup = popup_atcursor(lines, {'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
         \ 'padding': [0, 1, 0, 1], 'moved': 'any', 'maxheight': 20})
 endfunction
 " ─── timeline ────────────────────────────────────────────────────────────────────────────────────
