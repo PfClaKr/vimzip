@@ -1318,10 +1318,19 @@ function! s:TimelineRender(file, out) abort
   if len(lines) == 1
     call add(lines, filereadable(a:file) ? '     No history yet' : '     No file')
   endif
+  " the same file again (drawn anew on going back to it, also by Enter on a commit): the list stays
+  " at the commit it was on, not back at its top
+  let w = bufwinid(s:tl.buf)
+  let keep = a:file ==# s:tl.file && w > 0 ? [line('.', w), getwininfo(w)[0].topline] : []
   call setbufvar(s:tl.buf, '&modifiable', 1)
   silent call deletebufline(s:tl.buf, 1, '$')
   call setbufline(s:tl.buf, 1, lines)
   call setbufvar(s:tl.buf, '&modifiable', 0)
+  if !empty(keep)
+    let at = keep[0] < 2 ? -1 : index(map(copy(items), 'v:val.sha'), get(get(s:tl.items, keep[0] - 2, {}), 'sha', "\x01"))
+    let lnum = at >= 0 ? at + 2 : keep[0]
+    call win_execute(w, printf('call winrestview({"lnum": %d, "topline": %d})', lnum, max([1, keep[1] + lnum - keep[0]])))
+  endif
   let [s:tl.file, s:tl.items] = [a:file, items]
 endfunction
 function! s:TimelineOpen() abort
