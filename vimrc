@@ -3516,10 +3516,12 @@ function! s:ViewFill(buf, lines) abort
   call setbufvar(a:buf, '&modified', 0)
 endfunction
 function! s:ViewHeader(buf, info) abort
-  let kb = getfsize(s:ViewFile(a:buf)) / 1024
+  let size = getfsize(s:ViewFile(a:buf))
+  let kb = size / 1024
   let name = fnamemodify(bufname(a:buf), ':t') . (getbufvar(a:buf, 'vimzip_rev') !=# '' ? ' (' . getbufvar(a:buf, 'vimzip_rev') . ')' : '')
+  " (in bytes under 1 KB: an empty file said 1 KB)
   return printf('  %s   %s   %s   o: open in viewer', name, a:info,
-        \ kb >= 1024 ? printf('%.1f MB', kb / 1024.0) : max([kb, 1]) . ' KB')
+        \ size < 1024 ? max([size, 0]) . ' B' : kb >= 1024 ? printf('%.1f MB', kb / 1024.0) : kb . ' KB')
 endfunction
 " pictures in real pixels where the terminal can draw them (g:vimzip_images: 'auto', or 'sixel',
 " 'kitty', 'octants', 'blocks'): kitty and Ghostty by kitty's own way, the terminals that tell vim they draw
@@ -3853,7 +3855,9 @@ function! s:PdfShow(buf, out, err, tool) abort
   if len(pages) > 1 && empty(filter(copy(pages[-1]), 'v:val !~# "^\\s*$"'))
     call remove(pages, -1)  " pdftotext ends the last page with one too
   endif
-  let lines = [s:ViewHeader(a:buf, len(pages) . (len(pages) == 1 ? ' page' : ' pages') . ', text by ' . a:tool
+  " (a PDF the tool could not read has no pages to count: it said 1 page)
+  let unread = !empty(a:err) && empty(filter(copy(a:out), 'v:val =~# "\\S"'))
+  let lines = [s:ViewHeader(a:buf, (unread ? 'cannot be read' : len(pages) . (len(pages) == 1 ? ' page' : ' pages')) . ', text by ' . a:tool
         \ . (s:Pixels(a:buf) !=# '' && executable('pdftoppm') ? '   t: pages' : ''))]
   if empty(filter(copy(a:out), 'v:val =~# "\\S"'))
     call extend(lines, ['', '  ' . (empty(a:err) ? 'No text in this PDF (scanned pages are pictures).' : a:err[0])])
