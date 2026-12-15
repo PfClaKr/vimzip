@@ -1587,6 +1587,9 @@ augroup END
 let g:NERDTreeStatusline = -1
 let g:tagbar_no_status_line = 1
 let g:tagbar_compact = 2
+" no pause key (t): with the status line hidden nothing shows the outline stopped following files,
+" and resuming on a file without symbols is an error
+let g:tagbar_map_togglepause = ''
 " at most 1000 symbols: thousands took seconds each (see vimzip-ctags); none for files over 3 MB,
 " which ctags alone takes seconds to read
 let g:tagbar_ctags_bin = $VIMZIP . '/bin/vimzip-ctags'
