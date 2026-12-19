@@ -7152,6 +7152,7 @@ function! s:DiffSplit(mods, rev) abort
   " (the cursor stays in the file, as VSCode's: fugitive put it in the other version, for Space gd
   " git's staged copy, where what was typed next went, staged by the autosave and not in the file)
   let here = win_getid()
+  let before = map(range(1, winnr('$')), 'win_getid(v:val)')
   try
     if exists('b:vimzip_view')
       " a picture or PDF: the other version beside it (a line diff of the drawing means nothing)
@@ -7164,6 +7165,13 @@ function! s:DiffSplit(mods, rev) abort
   finally
     call win_gotoid(here)
   endtry
+  " compared from a version the timeline shows (the commit that added the file, with nothing before
+  " it): the comparison is the timeline's, closed with it (Space gd again left the file twice)
+  if getwinvar(here, 'vimzip_tl', 0)
+    for w in filter(range(1, winnr('$')), 'index(before, win_getid(v:val)) < 0')
+      call setwinvar(w, 'vimzip_tl', 1)
+    endfor
+  endif
 endfunction
 " Space gd again closes the comparison (each press had added another copy beside the file)
 function! s:DiffToggle() abort
