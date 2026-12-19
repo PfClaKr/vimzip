@@ -7360,7 +7360,9 @@ function! s:DebugStarted() abort
   endif
   for b in getbufinfo({'buflisted': 1})
     for sign in sign_getplaced(b.bufnr, {'group': 'vimzip_break'})[0].signs
-      execute 'Break' fnameescape(fnamemodify(b.name, ':p')) . ':' . sign.lnum
+      " (quoted for gdb: a name with a space, escaped for vim, was two words to it, "Garbage
+      " following <location>", and the breakpoint was not set)
+      execute 'Break' '"' . escape(fnamemodify(b.name, ':p') . ':' . sign.lnum, '\"') . '"'
     endfor
   endfor
   call sign_unplace('vimzip_break')
