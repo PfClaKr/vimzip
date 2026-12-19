@@ -6700,6 +6700,11 @@ function! s:MdPreview() abort
     execute bufwinnr(old) . 'close'
     return
   endif
+  " (one in another tab: closed, as the file has one preview, the one it updates; the other stayed
+  " as it was, and its name taken, E95)
+  if bufexists(old) && getbufvar(old, '&filetype') ==# 'vimzipmdpreview'
+    execute 'silent! bwipeout' old
+  endif
   let from = win_getid()
   if !s:Split('rightbelow vertical ' . max([40, winwidth(0) / 2]) . 'new')
     return
@@ -6707,7 +6712,13 @@ function! s:MdPreview() abort
   setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted wrap linebreak breakindent nonumber
   setlocal norelativenumber nocursorline signcolumn=no nolist nomodeline foldcolumn=0 filetype=vimzipmdpreview
   nnoremap <buffer> <silent> q :<C-u>close<CR>
-  execute 'silent file' fnameescape('Preview ' . fnamemodify(bufname(src), ':t'))
+  " (README.md of a folder and of a subfolder: the second one numbered)
+  let name = 'Preview ' . fnamemodify(bufname(src), ':t')
+  let n = 1
+  while bufexists(name . (n > 1 ? ' (' . n . ')' : ''))
+    let n += 1
+  endwhile
+  execute 'silent file' fnameescape(name . (n > 1 ? ' (' . n . ')' : ''))
   let b:vimzip_md_source = src
   call setbufvar(src, 'vimzip_md_preview', bufnr(''))
   " (the last preview's pictures were let go with it)
