@@ -3,6 +3,7 @@
 #   how to start it: as vim (in place of vim) or as vimzip (vim stays as it is)
 #   whether git and other programs open it (EDITOR, VISUAL)
 #   the status bar's theme, closing brackets, formatting on save, line blame, the AI agent
+#   whether it looks for a newer vimzip (github.com, once a week; never where it must not)
 # The choices go to ~/.config/vimzip/vimrc (change them there any time) and the shell's rc file.
 #
 #   install.sh             ask
@@ -110,7 +111,7 @@ yesno() {
 }
 
 # (the choices in brackets, set by the questions below)
-name=vim editor=1 theme=gray pairs=1 format=auto blame=1 ai=auto
+name=vim editor=1 theme=gray pairs=1 format=auto blame=1 ai=auto update=ask
 [ "$ask" = 1 ] && echo "vimzip setup: Enter keeps the choice in brackets."
 choose name "How do you start it?" vim \
   "vim: in place of vim for you (vim, vi, view, vimdiff)" \
@@ -130,6 +131,10 @@ yesno blame "Show who last changed the line (git) at the end of it?" y
 choose ai "The AI agent for Space a" auto \
   "auto: the first installed of claude, codex, gemini, aider, opencode" \
   "claude" "codex" "gemini" "aider" "opencode"
+choose update "Look for a newer vimzip on github.com (once a week, none without a network)?" ask \
+  "ask: say when one is out (:VimzipUpdate gets it)" \
+  "auto: download it too; the next vim starts it" \
+  "never: nothing is sent (offline, or where connections out are watched)"
 
 # the links
 mkdir -p "$BIN"
@@ -187,6 +192,7 @@ fmt=$(case $format in auto) echo "'auto'" ;; always) echo 1 ;; *) echo 0 ;; esac
   echo "let g:vimzip_format_on_save = $fmt"
   echo "let g:vimzip_blame = $blame"
   [ "$ai" = auto ] || echo "let g:vimzip_ai = '$ai'"
+  echo "let g:vimzip_update = $([ "$update" = never ] && echo 0 || echo "'$update'")"
   echo '" vimzip install end'
 } >> "$v"
 

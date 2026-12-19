@@ -16,7 +16,9 @@ find "$D/pack" -depth \( -name .git -o -name .github -o -name test -o -name test
 cp vimrc "$D/vimrc"
 # not used here: the tutor and non-UTF-8 spell files
 rm -rf "$D/runtime/tutor" "$D"/runtime/spell/*.ascii.* "$D"/runtime/spell/*.latin1.*
-cp vim install.sh "$D/"
+cp vim install.sh update.sh "$D/"
+# the release it is (update.sh compares it), dev when built here
+echo "${VIMZIP_VERSION:-dev}" > "$D/VERSION"
 cp vimzip-files vimzip-ctags "$D/bin/"
 # pictures and PDF text for vim (see "images and PDFs" in the vimrc)
 (cd tools/vimzip-view && CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$D/bin/vimzip-view" .)
@@ -32,4 +34,5 @@ cd "$R/build"
 rm -f "$R"/dist/vimzip-linux-x86_64.*
 zip -qr9 "$R/dist/vimzip-linux-x86_64.zip" vimzip
 tar -cf - vimzip | gzip -9 > "$R/dist/vimzip-linux-x86_64.tar.gz"
+(cd "$R/dist" && sha256sum vimzip-linux-x86_64.tar.gz > vimzip-linux-x86_64.tar.gz.sha256)
 ls -l "$R"/dist/vimzip-linux-x86_64.*
