@@ -3439,6 +3439,44 @@ function! s:UnmangledIn(dir, parts, test) abort
   endfor
   return 0
 endfunction
+" updates (update.sh): g:vimzip_update 'ask' says when a newer vimzip is out, 'auto' downloads it
+" too (the next vim starts it), 0 never looks (also $VIMZIP_UPDATE=0). At most one look every
+" g:vimzip_update_days (7), failed or not, and none without a network route.
+function! s:UpdateMode() abort
+  let mode = get(g:, 'vimzip_update', 'ask')
+  return $VIMZIP_UPDATE ==# '0' || type(mode) != v:t_string || index(['ask', 'auto'], mode) < 0 ? '' : mode
+endfunction
+function! s:UpdateCheck(...) abort
+  let note = s:cache . '/update-note'
+  if filereadable(note)
+    call s:Say(join(readfile(note)))
+    call delete(note)
+  endif
+  let mode = s:UpdateMode()
+  let stamp = s:cache . '/.update-checked'
+  if mode ==# '' || !executable($VIMZIP . '/update.sh')
+        \ || localtime() - getftime(stamp) < 86400 * get(g:, 'vimzip_update_days', 7)
+    return
+  endif
+  call writefile([], stamp)
+  call s:UpdateRun(mode ==# 'auto' ? '--get' : '--check', 0)
+endfunction
+" update.sh in the background: its last line said when something is new, or always when asked
+" (the exit a moment later: exit_cb can come before the last of the output)
+function! s:UpdateRun(arg, asked) abort
+  let out = []
+  call job_start([$VIMZIP . '/update.sh', a:arg], {'in_io': 'null', 'err_io': 'out',
+        \ 'out_cb': {_, l -> add(out, l)},
+        \ 'exit_cb': {_, st -> timer_start(100, {-> s:UpdateSay(out, st, a:arg, a:asked)})}})
+endfunction
+function! s:UpdateSay(out, status, arg, asked) abort
+  if empty(a:out) || !(a:status == 0 || a:asked)
+    return
+  endif
+  call s:Say(a:out[-1] . (a:status == 0 && a:arg ==# '--check' ? ': :VimzipUpdate gets it' : ''),
+        \ a:status == 2 ? 'WarningMsg' : 'None')
+endfunction
+command! -bar VimzipUpdate call s:Say('vimzip: looking for an update...') | call s:UpdateRun('--get', 1)
 function! s:CacheSize() abort
   let total = 0
   for f in glob(s:cache . '/*/*', 1, 1)
@@ -3511,6 +3549,7 @@ augroup vimzip
         \ | let s:dirbuf = str2nr(expand('<abuf>')) | call timer_start(0, {-> s:OpenDir(s:dirbuf)}) | endif
   autocmd BufEnter * let s:enter = [win_getid(), bufnr('')] | call timer_start(0, {-> s:KeepPanel(s:enter[0], s:enter[1])})
   autocmd VimEnter * call timer_start(5000, function('s:Prune'))
+  autocmd VimEnter * call timer_start(3000, function('s:UpdateCheck'))
   autocmd VimEnter * call s:FastNERDTree()
   autocmd VimEnter * ++nested call s:Start()
   autocmd VimEnter * let s:bar_on = 1 | call s:BarRefresh()
@@ -7437,6 +7476,9 @@ function! s:Started() abort
   endif
 endfunction
 function! s:Info() abort
+  let mode = s:UpdateMode()
+  echo printf('vimzip %s, updates: %s', (filereadable($VIMZIP . '/VERSION') ? readfile($VIMZIP . '/VERSION')[0] : 'dev'),
+        \ mode ==# '' ? 'off' : mode . ' (:VimzipUpdate)')
   echo printf('CPUs %.1f, free memory %d MB: %s mode', s:res.cpus, s:res.mem, s:lite ? 'light' : 'full')
   echo printf('rg threads %d, line blame %s, lint %s', s:jobs,
         \ g:vimzip_blame ? 'on' : 'off', get(g:, 'ale_lint_on_enter', 1) ? 'on open and save' : 'on save')

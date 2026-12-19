@@ -1,5 +1,7 @@
 #!/bin/sh
 D=$(dirname "$(readlink -f "$0")")
+# an update downloaded before (update.sh): put in place now, and this start is the new one's
+if [ -d "$D.new" ] && [ -x "$D/update.sh" ] && "$D/update.sh" --apply; then exec "$0" "$@"; fi
 export VIMZIP="$D" VIMRUNTIME="$D/runtime" PATH="$D/bin:$PATH"
 # Can the terminal scroll between left and right margins (DECSLRM)? Then windows side by side
 # scroll instead of redrawing every line (see vimrc). Asked with DECRQM; the DA1 query after it,

@@ -20,6 +20,7 @@ This unpacks to `~/vimzip` and asks a few things (Enter keeps the usual choice):
 - whether git and other programs open it (`EDITOR`, `VISUAL`)
 - the status bar's theme, closing brackets as you type, formatting on save, line blame, and the AI
   agent for `Space a`
+- whether it looks for a newer vimzip (below)
 
 The answers go to `~/.config/vimzip/vimrc` (change them there, or run `install.sh` again) and
 your shell's rc file (bash, zsh or fish). `install.sh --yes` takes the usual choices without
@@ -123,9 +124,16 @@ this off.
 ## Update and uninstall
 
 ```sh
-rm -rf ~/vimzip && curl -fsSL https://github.com/PfClaKr/vimzip/releases/latest/download/vimzip-linux-x86_64.tar.gz | tar -xz -C ~
-~/vimzip/install.sh --uninstall && rm -rf ~/vimzip ~/.cache/vimzip ~/.config/vimzip    # uninstall
+~/vimzip/update.sh                  # update now
+~/vimzip/update.sh --rollback       # back to the one before
+~/vimzip/install.sh --uninstall && rm -rf ~/vimzip ~/vimzip.old ~/vimzip.new ~/.cache/vimzip ~/.config/vimzip    # uninstall
 ```
+
+Once a week vimzip looks on github.com for a newer release and says so (`:VimzipUpdate` gets it).
+`let g:vimzip_update = 'auto'` downloads it too, `0` (or `VIMZIP_UPDATE=0`) never looks: for
+machines where connections out are watched. Without a network route or a proxy nothing is sent at
+all. A download is checked (sha256, its vim runs), unpacked to `~/vimzip.new` and put in place at
+the next start while no vim of the old one is running; the old one stays as `~/vimzip.old`.
 
 Undo history, sessions and tags live in `~/.cache/vimzip`. Entries unused for 90 days (tags, words)
 or a year (undo, sessions) are removed automatically; `:VimzipInfo` shows the size.
