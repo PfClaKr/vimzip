@@ -1,0 +1,24 @@
+diff --git a/src/textprop.c b/src/textprop.c
+index 45502c3..d710ceb 100644
+--- a/src/textprop.c
++++ b/src/textprop.c
+@@ -1287,12 +1287,18 @@ get_text_props(buf_T *buf, linenr_T lnum, char_u **props, int will_change)
+ prop_count_above_below(buf_T *buf, linenr_T lnum)
+ {
+     char_u	*props;
+-    int		count = get_text_props(buf, lnum, &props, FALSE);
++    int		count;
+     int		result = 0;
+     textprop_T	prop;
+     int		i;
+     int		next_right_goes_below = FALSE;
+ 
++    // The place after the last line, where a diff shows filler lines: no
++    // text there (E315 when lines at the top of a window in diff mode were
++    // deleted, its top line past the end until the window scrolls).
++    if (lnum > buf->b_ml.ml_line_count)
++	return 0;
++    count = get_text_props(buf, lnum, &props, FALSE);
+     if (count == 0)
+ 	return 0;
+     for (i = 0; i < count; ++i)

@@ -1,0 +1,39 @@
+diff --git a/src/match.c b/src/match.c
+--- a/src/match.c
++++ b/src/match.c
+@@ -680,7 +680,10 @@
+ 	    // Highlight one character for an empty match.
+ 	    if (shl->startcol == shl->endcol)
+ 	    {
+-		if (has_mbyte && (*line)[shl->endcol] != NUL)
++		// (a position from matchaddpos() can be past the end of a
++		// line that got shorter)
++		if (has_mbyte
++			&& shl->endcol < ml_get_buf_len(wp->w_buffer, lnum))
+ 		    shl->endcol += (*mb_ptr2len)((*line) + shl->endcol);
+ 		else
+ 		    ++shl->endcol;
+@@ -808,17 +811,13 @@
+ 		    {
+ 			// highlight empty match, try again after
+ 			// it
+-			if (has_mbyte)
+-			{
+-			    char_u *p = *line + shl->endcol;
+-
+-			    if (*p == NUL)
+-				// consistent with non-mbyte
+-				++shl->endcol;
+-			    else
+-				shl->endcol += (*mb_ptr2len)(p);
+-			}
++			// (a position from matchaddpos() can be past the end
++			// of a line that got shorter)
++			if (has_mbyte && shl->endcol
++				      < ml_get_buf_len(wp->w_buffer, lnum))
++			    shl->endcol += (*mb_ptr2len)(*line + shl->endcol);
+ 			else
++			    // consistent with non-mbyte
+ 			    ++shl->endcol;
+ 		    }
+ 

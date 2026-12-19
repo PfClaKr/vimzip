@@ -95,7 +95,7 @@ let s:vimzip = [
       \   ['', 'with a selection: of those lines'],
       \   ['Space gl', 'graph of all commits'],
       \   ['Space gt', 'timeline under the tree'],
-      \   ['Space gd', 'compare with the last commit'],
+      \   ['Space gd', 'compare with the last commit (on / off)'],
       \   ['Space gp', 'preview this change'],
       \   ['Space ga  Space gu', 'stage / undo this change'],
       \   ['Space go', 'switch branch (or click it)'],

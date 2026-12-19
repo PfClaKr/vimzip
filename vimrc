@@ -36,6 +36,10 @@ packadd! editorconfig
 packadd! matchit
 packadd osc52
 
+" Python inside brackets indented as black and VSCode do: one step in, and the closing one under
+" the line that opened it (vim's own: two steps in, the closing one with the last line, so Enter in
+" a {} that closed itself put the } at the items' depth)
+let g:python_indent = {'open_paren': 'shiftwidth()', 'closed_paren_align_last_line': v:false}
 filetype plugin indent on
 syntax on
 
@@ -502,6 +506,13 @@ let g:ale_linters = {}
 let g:ale_lint_on_text_changed = 'never'
 let g:ale_lint_on_insert_leave = 0
 let g:ale_completion_enabled = 0
+" a file of more than 1 MB (generated code, an amalgamation) is not checked: twenty thousand warnings
+" took ALE 11 s to show, vim frozen, and again with each save
+let g:ale_maximum_file_size = 1048576
+" (said once, for a language with a checker set up: not for a log or a text file)
+autocmd BufWinEnter * if &buftype ==# '' && !exists('b:vimzip_too_large') && line2byte(line('$') + 1) > g:ale_maximum_file_size
+      \ | let b:vimzip_too_large = 1 | if !empty(get(g:ale_linters, &filetype, []))
+      \ | call timer_start(0, {-> s:Say(expand('%:t') . ': over 1 MB, not checked for problems')}) | endif | endif
 " Space ce / K: details in a popup at the cursor instead of a split
 let g:ale_detail_to_floating_preview = 1
 let g:ale_hover_to_floating_preview = 1
@@ -875,7 +886,8 @@ function! s:GoDef() abort
   endif
   let w = expand('<cword>')
   if w ==# '' | return | endif
-  if empty(taglist('^' . w . '$')) && !(c && s:SysTags())
+  " (the word as it is, not a pattern: in Lisp *x* and a.b are words, and *x* was not found)
+  if empty(taglist('^\V' . escape(w, '\') . '\$')) && !(c && s:SysTags())
     call s:Say('No definition found: ' . w, 'WarningMsg')
     return
   endif
@@ -1193,7 +1205,9 @@ function! s:CommitPopup() abort
     let lines = len(files) <= 100 ? systemlist(show . '--stat ' . sha)
           \ : systemlist(show . '-s ' . sha) + map(files[:19], '" " . v:val') + [printf(' ... %d files changed', len(files))]
   endif
-  call popup_atcursor(lines, {'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
+  " (one at a time: pressed again, a second one was put over the first)
+  silent! call popup_close(get(s:, 'commit_popup', -1))
+  let s:commit_popup = popup_atcursor(lines, {'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
         \ 'padding': [0, 1, 0, 1], 'moved': 'any', 'maxheight': 20})
 endfunction
 " ─── timeline ────────────────────────────────────────────────────────────────────────────────────
@@ -1209,14 +1223,27 @@ function! s:AgoShort(t) abort
 endfunction
 function! s:TreeGone() abort
   if exists('g:NERDTree') && !g:NERDTree.IsOpen() && bufwinnr(s:tl.buf) > 0
+    " (the timeline the one window left, Ctrl+w o in it: a file shown first; closing it was E444)
+    if winnr('$') == 1
+      call s:QuitIfOnlyPanels()
+    endif
     call s:ToggleTimeline()
     let s:timeline_hidden = 1
   endif
 endfunction
-function! s:TreeBack() abort
+function! s:TreeBack(...) abort
   if get(s:, 'timeline_hidden', 0) && exists('g:NERDTree') && g:NERDTree.IsOpen() && bufwinnr(s:tl.buf) < 0
+    " (not while NERDTree is still making the tree: from a Press ENTER there, the timeline put the
+    " cursor back in the file before NERDTree drew the tree, E121 b:NERDTree; a moment later)
+    let tree = filter(range(1, winnr('$')), 'bufname(winbufnr(v:val)) =~# "^NERD_tree_"')
+    if !empty(tree) && !has_key(getbufvar(winbufnr(tree[0]), ''), 'NERDTree') && get(a:, 1, 0) < 20
+      call timer_start(50, {-> s:TreeBack(get(a:, 1, 0) + 1)})
+      return
+    endif
     let s:timeline_hidden = 0
+    let here = win_getid()
     call s:ToggleTimeline()
+    call win_gotoid(here)
   endif
 endfunction
 function! s:ToggleTimeline() abort
@@ -1251,9 +1278,9 @@ function! s:ToggleTimeline() abort
     silent file [Timeline]
     setfiletype vimziptimeline
     let s:tl.buf = bufnr('')
-    nnoremap <buffer> <silent> <CR> :call <SID>TimelineOpen()<CR>
-    nnoremap <buffer> <silent> o :call <SID>TimelineOpen()<CR>
-    nnoremap <buffer> <silent> <2-LeftMouse> :call <SID>TimelineOpen()<CR>
+    nnoremap <buffer> <silent> <CR> :<C-u>call <SID>TimelineOpen()<CR>
+    nnoremap <buffer> <silent> o :<C-u>call <SID>TimelineOpen()<CR>
+    nnoremap <buffer> <silent> <2-LeftMouse> :<C-u>call <SID>TimelineOpen()<CR>
   endif
   call win_gotoid(from)
   let s:tl.at = 0
@@ -1307,10 +1334,19 @@ function! s:TimelineRender(file, out) abort
   if len(lines) == 1
     call add(lines, filereadable(a:file) ? '     No history yet' : '     No file')
   endif
+  " the same file again (drawn anew on going back to it, also by Enter on a commit): the list stays
+  " at the commit it was on, not back at its top
+  let w = bufwinid(s:tl.buf)
+  let keep = a:file ==# s:tl.file && w > 0 ? [line('.', w), getwininfo(w)[0].topline] : []
   call setbufvar(s:tl.buf, '&modifiable', 1)
   silent call deletebufline(s:tl.buf, 1, '$')
   call setbufline(s:tl.buf, 1, lines)
   call setbufvar(s:tl.buf, '&modifiable', 0)
+  if !empty(keep)
+    let at = keep[0] < 2 ? -1 : index(map(copy(items), 'v:val.sha'), get(get(s:tl.items, keep[0] - 2, {}), 'sha', "\x01"))
+    let lnum = at >= 0 ? at + 2 : keep[0]
+    call win_execute(w, printf('call winrestview({"lnum": %d, "topline": %d})', lnum, max([1, keep[1] + lnum - keep[0]])))
+  endif
   let [s:tl.file, s:tl.items] = [a:file, items]
 endfunction
 function! s:TimelineOpen() abort
@@ -1344,7 +1380,7 @@ function! s:TimelineOpen() abort
         call s:DiffSplit('leftabove', it.sha . '~1')
       else
         setlocal nobuflisted
-        nnoremap <buffer> <silent> q :call <SID>TimelineCloseDiff()<CR>
+        nnoremap <buffer> <silent> q :<C-u>call <SID>TimelineCloseDiff()<CR>
       endif
     endif
   catch
@@ -1353,7 +1389,7 @@ function! s:TimelineOpen() abort
   " old on the left, new on the right, like VSCode; past versions stay out of the tab bar
   for d in filter(range(1, winnr('$')), 'getwinvar(v:val, "&diff") || win_getid(v:val) == s:tl.diffwin')
     call setwinvar(d, 'vimzip_tl', 1)
-    call win_execute(win_getid(d), 'nnoremap <buffer> <silent> q :call <SID>TimelineCloseDiff()<CR>')
+    call win_execute(win_getid(d), 'nnoremap <buffer> <silent> q :<C-u>call <SID>TimelineCloseDiff()<CR>')
     if bufname(winbufnr(d)) =~# '^fugitive://'
       call setbufvar(winbufnr(d), '&buflisted', 0)
     endif
@@ -1388,15 +1424,47 @@ function! s:TimelineCloseDiff(...) abort
   endfor
 endfunction
 " only side panels left (the last editor window closed): show a file again, or leave vim after :q
+" Space gB's blame goes with its file: left alone (the file's window closed, or another file opened
+" in it) it scrolled with nothing, and its keys to blame an older version (- s u ~ P) stopped at
+" E1513, fugitive opening that version in the blame window, which it keeps for the blame
+function! s:BlameAlone() abort
+  if getcmdwintype() !=# '' || win_gettype() ==# 'popup'
+    return
+  endif
+  for w in filter(range(winnr('$'), 1, -1), 'getbufvar(winbufnr(v:val), "&filetype") ==# "fugitiveblame"')
+    " (not one of :Git blame file, shown in place of a file, without one beside it)
+    let origin = get(FugitiveResult(winbufnr(w)), 'origin_bufnr', -1)
+    if winnr('$') > 1 && origin > 0 && bufwinnr(origin) < 0
+      execute w . 'close'
+    endif
+  endfor
+endfunction
+" a buffer wiped (an empty one a window was opened with, a version from git, ...) that Tagbar kept as
+" the one before: it is told again, from a window of the editor (with only the panels left, its :bd
+" went back to the wiped one: E86)
+function! s:TagbarAlt(...) abort
+  let alt = tagbar#inspect('last_alt_bufnr')
+  if alt == -1 || bufexists(alt)
+    return
+  endif
+  for w in range(1, winnr('$'))
+    if bufname(winbufnr(w)) !~# '^__Tagbar__'
+      call win_execute(win_getid(w), 'silent! doautocmd <nomodeline> TagbarAutoCmds BufEnter')
+      return
+    endif
+  endfor
+endfunction
 function! s:QuitIfOnlyPanels() abort
   if getcmdwintype() !=# '' || mode() !=# 'n' && mode() !=# 't'
     return
   endif
   for w in range(1, winnr('$'))
     let b = winbufnr(w)
-    " (the Markdown preview and the replace list belong to the file, as panels do)
+    " (the Markdown preview, the replace list and a preview window, such as the list of places gd
+    " found in ALE's, belong to the file, as panels do)
     if index(['nerdtree', 'tagbar', 'vimziptimeline', 'vimzipmdpreview', 'vimzipreplace'], getbufvar(b, '&filetype')) < 0
           \ && index(['terminal', 'quickfix'], getbufvar(b, '&buftype')) < 0 && b != s:tl.buf
+          \ && !getwinvar(w, '&previewwindow')
       return
     endif
   endfor
@@ -1515,16 +1583,20 @@ def VimzipGitStatusLines(root: string, lines: list<string>, opts: dict<any>): di
     if is_rename
       [path, key, is_rename] = [root .. '/' .. line, 'Dirty', false]
     else
-      # the fields before the path are ASCII, so character and byte offsets agree there
+      # the fields before the path are ASCII, so character and byte offsets agree there; the
+      # object names, from column 31 (38 for u), 40 long, or 64 in a SHA-256 repository (its
+      # paths were read from inside the names, the tree's colors all gone)
+      var hash = line[0] == 'u' ? 38 : 31
+      var step = v2 && line[0] =~ '[12u]' ? stridx(line, ' ', hash) - hash + 1 : 0
       if !v2
         [key, path] = [s:GitKey(line[0], line[1]), strpart(line, 3)]
       elseif line[0] == '1'
-        [key, path] = [s:GitKey(line[2], line[3]), strpart(line, 113)]
+        [key, path] = [s:GitKey(line[2], line[3]), strpart(line, hash + 2 * step)]
       elseif line[0] == '2'
-        path = strpart(line, 113)
+        path = strpart(line, hash + 2 * step)
         [key, path] = ['Renamed', strpart(path, stridx(path, ' ') + 1)]
       elseif line[0] == 'u'
-        [key, path] = ['Unmerged', strpart(line, 161)]
+        [key, path] = ['Unmerged', strpart(line, hash + 3 * step)]
       elseif line[0] == '?'
         [key, path] = ['Untracked', strpart(line, 2)]
       elseif line[0] == '!'
@@ -1572,6 +1644,9 @@ augroup END
 let g:NERDTreeStatusline = -1
 let g:tagbar_no_status_line = 1
 let g:tagbar_compact = 2
+" no pause key (t): with the status line hidden nothing shows the outline stopped following files,
+" and resuming on a file without symbols is an error
+let g:tagbar_map_togglepause = ''
 " at most 1000 symbols: thousands took seconds each (see vimzip-ctags); none for files over 3 MB,
 " which ctags alone takes seconds to read
 let g:tagbar_ctags_bin = $VIMZIP . '/bin/vimzip-ctags'
@@ -1696,18 +1771,42 @@ function! s:TreeGitUI() dict abort
 endfunction
 " the tree's m menu (add, move / rename, copy): a path typed without its folder is taken in the
 " selected node's folder (calc2.c: renamed where it is, new.c: created in the selected folder), not
-" from the project's root; for a move that was broken input, leaving the tab on the old name
+" from the project's root; for a move that was broken input, leaving the tab on the old name. A
+" move or copy to a folder (one that is there, or a name ending in /) goes into it, as mv and cp; a
+" move onto a file that is there asks again here (NERDTree failed the first, and for the second
+" asked its own question, the old full path in it and a short name taken from the project's root)
 function! s:TreeMenu(node, prompt, default, Then) abort
-  let new = trim(input(a:prompt, a:default, 'file'))
-  if new ==# '' || new ==# a:default
-    return
-  endif
-  let base = a:node.path.isDirectory && a:Then is# function('NERDTreeAddNode') ? a:node.path.str()
-        \ : fnamemodify(a:node.path.str(), ':h')
-  let dir = new =~# '/$'
-  let new = s:Home(new)
-  let new = simplify(fnamemodify(new =~# '^/' ? new : base . '/' . new, ':p'))
-  let new = substitute(new, '/$', '', '') . (dir ? '/' : '')
+  let add = a:Then is# function('NERDTreeAddNode')
+  let old = a:node.path.str()
+  let typed = a:default
+  while 1
+    let new = trim(input(a:prompt, typed, 'file'))
+    if new ==# '' || new ==# a:default
+      return
+    endif
+    let typed = new
+    let base = a:node.path.isDirectory && add ? old : fnamemodify(old, ':h')
+    let dir = new =~# '/$'
+    let new = s:Home(new)
+    let new = simplify(fnamemodify(new =~# '^/' ? new : base . '/' . new, ':p'))
+    let new = substitute(new, '/$', '', '') . (dir ? '/' : '')
+    if add
+      break
+    endif
+    let new = substitute(new, '/$', '', '')
+    if (dir || isdirectory(new)) && new !=# old
+      let new .= '/' . fnamemodify(old, ':t')
+    endif
+    if new ==# old
+      return
+    endif
+    " (a rename to other capitals of its own name, on a Mac's disk, is not onto another file)
+    if a:Then isnot# function('NERDTreeMoveNode') || !filereadable(new) && !isdirectory(new) || new ==? old
+      break
+    endif
+    redraw
+    call s:Say(fnamemodify(new, ':~:.') . ' is there already: another name', 'WarningMsg')
+  endwhile
   " NERDTree's own action, its path question answered with the full path
   call feedkeys("\<C-u>" . new . "\<CR>", 'ni')
   call a:Then()
@@ -1739,7 +1838,16 @@ function! s:TermdebugLoad(cmd) abort
   silent! delcommand Termdebug
   silent! delcommand TermdebugCommand
   packadd termdebug
-  execute a:cmd
+  try
+    execute a:cmd
+  catch /^Vim\%((\a\+)\)\=:E36:/
+    " (the screen made smaller since Space dd asked for the program: termdebug's split for gdb
+    " failed half way, the cursor left in the program's terminal; termdebug can start again)
+    for b in filter(map(getbufinfo(), 'v:val.bufnr'), 'bufname(v:val) =~# "^\\%(debugged-program\\|gdb communication\\)$"')
+      execute 'silent! bwipeout!' b
+    endfor
+    call s:Say('No room for the debugger: a bigger terminal, or a panel closed', 'WarningMsg')
+  endtry
 endfunction
 " (its commands, standing in until then, are made after ~/.config/vimzip/vimrc is read: one that
 " loads termdebug itself got E174 "Command already exists")
@@ -1811,6 +1919,21 @@ function! s:InsertClick() abort
   return has_key(get(s:, 'ruler_info', {}), w) || has_key(get(s:, 'sticky_at', {}), w) ? "\<Esc>" . s:Click() : "\<LeftMouse>"
 endfunction
 inoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
+" in a terminal: a click on the tab bar opens that file, as in the editor (vim went to the next tab
+" page); outside a file or branch list's popup, the list closes, as VSCode's (vim went to another
+" tab page, the list left running hidden there: every other list then failed, E861)
+function! s:TermClick() abort
+  let m = getmousepos()
+  if win_gettype() ==# 'popup'
+    return m.winid == win_getid() ? "\<LeftMouse>" : "\<Esc>"
+  endif
+  if m.screenrow == 1 && !m.winid
+    let k = s:Click()
+    return k =~# '^:' ? "\<C-w>" . k : ''
+  endif
+  return "\<LeftMouse>"
+endfunction
+tnoremap <silent> <expr> <LeftMouse> <SID>TermClick()
 " (and while selecting: the click there did nothing)
 xnoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
 let g:NERDTreeMouseMode = 3
@@ -1939,7 +2062,7 @@ augroup vimzip_status
   " ++nested: the tree stepping aside (or back) takes the timeline under it along
   autocmd VimResized * ++nested call s:Layout()
   " (once the popup is gone and vim is back in the window it was in)
-  autocmd WinEnter * if get(s:, 'layout_later', 0) && win_gettype() !=# 'popup'
+  autocmd WinEnter * if get(s:, 'layout_later', 0) && win_gettype() !=# 'popup' && getcmdwintype() ==# ''
         \ | let s:layout_later = 0 | call timer_start(0, {-> s:Layout()}) | endif
   autocmd WinResized * call s:Resized()
 augroup END
@@ -2220,6 +2343,14 @@ function! s:EditWin() abort
       call win_gotoid(e)
     else
       wincmd p
+      " (not one whose buffer is fixed, fugitive's blame beside :GV's log: Tab, Space fS... gave
+      " E1513 there)
+      if &winfixbuf
+        let free = filter(range(1, winnr('$')), '!getwinvar(v:val, "&winfixbuf")')
+        if !empty(free)
+          execute free[0] 'wincmd w'
+        endif
+      endif
     endif
   endif
 endfunction
@@ -2229,6 +2360,9 @@ function! s:AfterClose() abort
   if index(['nerdtree', 'tagbar', 'vimziptimeline'], &filetype) >= 0 && mode() ==# 'n'
     call s:EditWin()
   endif
+  " (only side panels left, Ctrl+w o in one: a file shown again beside them, as after the last
+  " file's window closed)
+  call s:QuitIfOnlyPanels()
   if get(s:, 'tree_hidden', 0)
     call s:Layout()
   endif
@@ -2329,11 +2463,11 @@ function! s:Quit(bang) abort
 endfunction
 command! -bang VimzipQuit call s:Quit(<bang>0)
 command! -bang VimzipWriteQuit update | call s:Quit(<bang>0)
-nnoremap <silent> <C-w>q :VimzipQuit<CR>
-nnoremap <silent> <C-w><C-q> :VimzipQuit<CR>
-nnoremap <silent> <C-w>c :VimzipQuit<CR>
-nnoremap <silent> ZZ :VimzipWriteQuit<CR>
-nnoremap <silent> ZQ :VimzipQuit!<CR>
+nnoremap <silent> <C-w>q :<C-u>VimzipQuit<CR>
+nnoremap <silent> <C-w><C-q> :<C-u>VimzipQuit<CR>
+nnoremap <silent> <C-w>c :<C-u>VimzipQuit<CR>
+nnoremap <silent> ZZ :<C-u>VimzipWriteQuit<CR>
+nnoremap <silent> ZQ :<C-u>VimzipQuit!<CR>
 cnoreabbrev <expr> q getcmdtype() ==# ':' && getcmdline() ==# 'q' ? 'VimzipQuit' : 'q'
 cnoreabbrev <expr> wq getcmdtype() ==# ':' && getcmdline() ==# 'wq' ? 'VimzipWriteQuit' : 'wq'
 cnoreabbrev <expr> x getcmdtype() ==# ':' && getcmdline() ==# 'x' ? 'VimzipWriteQuit' : 'x'
@@ -2545,9 +2679,9 @@ function! s:PanelWidths(...) abort
   return want
 endfunction
 function! s:Layout(...) abort
-  " (from a terminal in a popup, the file and text search: the tree could neither close nor open
-  " there, E121 from NERDTree; done once it closes)
-  if win_gettype() ==# 'popup'
+  " (from a terminal in a popup, the file and text search, or from the command-line window: the tree
+  " could neither close nor open there, E121 from NERDTree; done once it closes)
+  if win_gettype() ==# 'popup' || getcmdwintype() !=# ''
     let s:layout_later = 1
     return
   endif
@@ -2706,7 +2840,18 @@ augroup vimzip_treesync
   " (back from a terminal, where files may have been changed: their git colors asked for again,
   " not after up to 30 s)
   autocmd WinEnter * if get(s:, 'from_term', 0) | let s:tree_git_at = 0 | call timer_start(50, function('s:TreeSync')) | endif
+  autocmd WinEnter * if exists('b:NERDTree') && getwinvar(winnr('#'), '&winfixbuf') | call s:TreeFrom() | endif
 augroup END
+" the tree opens files and folders in the window it was entered from: not one whose buffer is fixed,
+" fugitive's blame (e on a folder, a split from it: E1513), but a file's window beside it
+function! s:TreeFrom() abort
+  let free = filter(range(1, winnr('$')), '!getwinvar(v:val, "&winfixbuf") && getwinvar(v:val, "&buftype") ==# ""')
+  if !empty(free)
+    let tree = win_getid()
+    noautocmd execute free[0] 'wincmd w'
+    noautocmd call win_gotoid(tree)
+  endif
+endfunction
 
 " keep the open tree pointed at the current file, like VSCode's explorer (focus stays in the editor)
 function! s:RevealInTree() abort
@@ -2842,6 +2987,10 @@ endfunction
 set sessionoptions=buffers,curdir,folds,tabpages,winsize
 
 function! s:Start() abort
+  if argc() > 1
+    call s:StartMany()
+    return
+  endif
   if argc() != 1 || !isdirectory(argv(0))
     return
   endif
@@ -2863,6 +3012,33 @@ function! s:Start() abort
   if bufexists(dirbuf) && bufnr('') != dirbuf
     execute 'silent! bwipeout' dirbuf
   endif
+  NERDTree
+  wincmd p
+  call s:Layout()
+endfunction
+
+" several arguments, a folder among them (vim ~/proj main.c, as VSCode's code ~/proj main.c): the
+" first folder is the project, as a folder alone is, with the files given open in it (not its saved
+" tabs, nor saved for it on quit); the folders had stayed tabs of empty buffers, the first shown,
+" where typing could not be saved
+function! s:StartMany() abort
+  let dirs = filter(argv(), 'isdirectory(v:val)')
+  if empty(dirs)
+    return
+  endif
+  let root = substitute(fnamemodify(dirs[0], ':p'), '.\zs/$', '', '')
+  let dirbufs = map(filter(getbufinfo({'buflisted': 1}), 'v:val.name !=# "" && isdirectory(v:val.name)'), 'v:val.bufnr')
+  if index(dirbufs, bufnr('')) >= 0
+    let files = filter(getbufinfo({'buflisted': 1}), 'index(dirbufs, v:val.bufnr) < 0')
+    execute empty(files) ? 'enew' : 'buffer ' . files[0].bufnr
+  endif
+  for b in dirbufs
+    execute 'silent! bwipeout' b
+  endfor
+  for d in dirs
+    execute 'silent! argdelete' fnameescape(d)
+  endfor
+  execute 'cd' fnameescape(root)
   NERDTree
   wincmd p
   call s:Layout()
@@ -3226,20 +3402,19 @@ function! s:Prune(...) abort
   if localtime() - getftime(stamp) < 86400 | return | endif
   call writefile([], stamp)
   let day = 86400
-  let Path = {f -> substitute(fnamemodify(f, ':t:r'), '%', '/', 'g')}
   " (a hashed name, see s:CacheName, cannot be traced back to its file: it only ages)
   let Hashed = {f -> fnamemodify(f, ':t') !~# '%'}
   " (backup/: a save's safety copy is removed after it; one left over is from a save cut short)
   " (md/: the Markdown preview's pictures from the web, SVGs made PNGs: fetched again when needed)
-  let rules = [['undo/*', 365, {f -> Hashed(f) || filereadable(substitute(fnamemodify(f, ':t'), '%', '/', 'g'))}],
+  let rules = [['undo/*', 365, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t'), 'filereadable')}],
         \      ['sessions/*.vim', 365, {f -> isdirectory(s:SessionDir(f))}],
-        \      ['words/*.txt', 90, {f -> Hashed(f) || isdirectory(Path(f))}],
-        \      ['systags/*.tags', 90, {f -> Hashed(f) || filereadable(Path(f))}],
+        \      ['words/*.txt', 90, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t:r'), 'isdirectory')}],
+        \      ['systags/*.tags', 90, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t:r'), 'filereadable')}],
         \      ['tags/*-tags', 90, {f -> 1}],
         \      ['words/*.tmp', 1, {f -> 0}], ['tags/*.temp', 1, {f -> 0}], ['sessions/*.tmp', 1, {f -> 0}],
         \      ['backup/*', 7, {f -> 0}],
         \      ['md/*', 30, {f -> 0}],
-        \      ['cmake/*', 90, {f -> Hashed(f) || isdirectory(substitute(fnamemodify(f, ':t'), '%', '/', 'g'))}]]
+        \      ['cmake/*', 90, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t'), 'isdirectory')}]]
   for [pat, days, Exists] in rules
     for f in glob(s:cache . '/' . pat, 1, 1)
       let age = (localtime() - getftime(f)) / day
@@ -3248,6 +3423,21 @@ function! s:Prune(...) abort
       endif
     endfor
   endfor
+endfunction
+" whether a path named with '/' as '%' (vim's undo files, s:CacheName) is there: a % in a folder's
+" or file's own name reads as a '/' too, each way tried (all as '/', a 100%done folder's undo
+" history and caches were removed as if gone)
+function! s:Unmangled(name, test) abort
+  return s:UnmangledIn('', split(a:name, '%', 1)[1 :], a:test)
+endfunction
+function! s:UnmangledIn(dir, parts, test) abort
+  for i in range(1, len(a:parts))
+    let path = a:dir . '/' . join(a:parts[: i - 1], '%')
+    if i == len(a:parts) ? call(a:test, [path]) : isdirectory(path) && s:UnmangledIn(path, a:parts[i :], a:test)
+      return 1
+    endif
+  endfor
+  return 0
 endfunction
 function! s:CacheSize() abort
   let total = 0
@@ -3267,6 +3457,15 @@ function! s:KeepPanel(win, buf) abort
         \ || index(s:panels, getbufvar(str2nr(prev), '&filetype')) < 0
         \ && (index(map(['term', 'build', 'git_panel', 'ai'], 'get(s:, v:val, -1)'), str2nr(prev)) < 0
         \   || !has_key(s:set, a:win))
+    return
+  endif
+  " (only in a panel's window, its size fixed, and for this tab page's panel not on screen here: a
+  " window of a tab opened from another tab's outline, tree or timeline had that as its other
+  " buffer, and showed it in place of its file)
+  let pname = bufname(str2nr(prev))
+  if !getwinvar(a:win, '&winfixwidth') && !getwinvar(a:win, '&winfixheight') || bufwinnr(str2nr(prev)) > 0
+        \ || getbufvar(str2nr(prev), '&filetype') ==# 'tagbar' && pname !=# get(t:, 'tagbar_buf_name', '')
+        \ || getbufvar(str2nr(prev), '&filetype') ==# 'nerdtree' && pname !=# get(t:, 'NERDTreeBufName', '')
     return
   endif
   let editors = filter(range(1, winnr('$')), 'v:val != winnr() && getbufvar(winbufnr(v:val), "&buftype") ==# ""
@@ -3325,17 +3524,23 @@ augroup vimzip
   autocmd WinClosed * call timer_start(0, {-> s:AfterClose()})
   " q closes fugitive's status and blame windows too (its own key is gq)
   autocmd FileType fugitive,fugitiveblame nmap <buffer> <silent> q gq
+  autocmd WinClosed,BufWinEnter * call timer_start(0, {-> s:BlameAlone()})
   " Ctrl+w s / v from a side panel split the editor, not the panel (a second file tree)
   autocmd FileType nerdtree,tagbar,vimziptimeline for s:k in ['s', 'S', 'v', '<C-s>', '<C-v>']
         \ | execute 'nnoremap <buffer> <silent> <C-w>' . s:k ':call <SID>EditWin()<Bar>' . (s:k =~? 'v' ? 'vsplit' : 'split') . '<CR>'
         \ | endfor
   " git's versions of a file (diffs, blame, history) stay out of the tabs
-  autocmd BufReadPost fugitive://* setlocal nobuflisted
+  " (also one shown again: :split of a loaded buffer lists it, Space gd twice put git's copy in a tab)
+  autocmd BufReadPost,BufWinEnter fugitive://* setlocal nobuflisted
+  autocmd BufWipeout * if exists('#TagbarAutoCmds#BufEnter') && tagbar#inspect('last_alt_bufnr') == expand('<abuf>')
+        \ | call timer_start(0, function('s:TagbarAlt')) | endif
+  " and so does the history (GV), a buffer named after git's log arguments (p --graph)
+  autocmd FileType GV setlocal nobuflisted
   " and so do the quickfix and location lists (Tab and Space q would show them in the editor)
   autocmd FileType qf setlocal nobuflisted
-  autocmd FileType qf nnoremap <buffer> <silent> <C-v> :call <SID>QfOpen('vsplit')<CR>
-        \| nnoremap <buffer> <silent> <C-x> :call <SID>QfOpen('split')<CR>
-        \| nnoremap <buffer> <silent> q :close<CR>
+  autocmd FileType qf nnoremap <buffer> <silent> <C-v> :<C-u>call <SID>QfOpen('vsplit')<CR>
+        \| nnoremap <buffer> <silent> <C-x> :<C-u>call <SID>QfOpen('split')<CR>
+        \| nnoremap <buffer> <silent> q :<C-u>close<CR>
   " (Enter or a double click in an empty list, the problems with none: nothing, not "E42: No Errors")
   autocmd FileType qf nnoremap <buffer> <silent> <expr> <CR> <SID>QfEmpty() ? '' : "\<CR>"
         \| nnoremap <buffer> <silent> <expr> <2-LeftMouse> <SID>QfEmpty() ? '' : "\<2-LeftMouse>"
@@ -3403,11 +3608,11 @@ function! s:ViewOpen(buf, kind) abort
   setlocal buftype= noswapfile noundofile undolevels=-1 bufhidden= nomodeline
   let &l:filetype = 'vimzip' . a:kind
   silent! call gitgutter#buffer_disable(a:buf)
-  nnoremap <buffer> <silent> o :call <SID>ViewExternal()<CR>
-  nnoremap <buffer> <silent> <C-l> :call <SID>PixAgain()<CR>
+  nnoremap <buffer> <silent> o :<C-u>call <SID>ViewExternal()<CR>
+  nnoremap <buffer> <silent> <C-l> :<C-u>call <SID>PixAgain()<CR>
   call s:ViewFill(a:buf, ['', '  Loading ' . expand('%:t') . ' ...'])
   if a:kind ==# 'pdf'
-    nnoremap <buffer> <silent> t :call <SID>PdfToggle()<CR>
+    nnoremap <buffer> <silent> t :<C-u>call <SID>PdfToggle()<CR>
     " (in the text: the keys as usual, n the next match)
     for [s:k, s:n] in [['n', 1], ['<PageDown>', 1], ['p', -1], ['<PageUp>', -1]]
       execute 'nnoremap <buffer> <silent> <expr>' s:k 'get(b:, "vimzip_page", 0) ? ":<C-u>call <SID>PdfPage(' . s:n
@@ -3455,10 +3660,12 @@ function! s:ViewFill(buf, lines) abort
   call setbufvar(a:buf, '&modified', 0)
 endfunction
 function! s:ViewHeader(buf, info) abort
-  let kb = getfsize(s:ViewFile(a:buf)) / 1024
+  let size = getfsize(s:ViewFile(a:buf))
+  let kb = size / 1024
   let name = fnamemodify(bufname(a:buf), ':t') . (getbufvar(a:buf, 'vimzip_rev') !=# '' ? ' (' . getbufvar(a:buf, 'vimzip_rev') . ')' : '')
+  " (in bytes under 1 KB: an empty file said 1 KB)
   return printf('  %s   %s   %s   o: open in viewer', name, a:info,
-        \ kb >= 1024 ? printf('%.1f MB', kb / 1024.0) : max([kb, 1]) . ' KB')
+        \ size < 1024 ? max([size, 0]) . ' B' : kb >= 1024 ? printf('%.1f MB', kb / 1024.0) : kb . ' KB')
 endfunction
 " pictures in real pixels where the terminal can draw them (g:vimzip_images: 'auto', or 'sixel',
 " 'kitty', 'octants', 'blocks'): kitty and Ghostty by kitty's own way, the terminals that tell vim they draw
@@ -3792,7 +3999,9 @@ function! s:PdfShow(buf, out, err, tool) abort
   if len(pages) > 1 && empty(filter(copy(pages[-1]), 'v:val !~# "^\\s*$"'))
     call remove(pages, -1)  " pdftotext ends the last page with one too
   endif
-  let lines = [s:ViewHeader(a:buf, len(pages) . (len(pages) == 1 ? ' page' : ' pages') . ', text by ' . a:tool
+  " (a PDF the tool could not read has no pages to count: it said 1 page)
+  let unread = !empty(a:err) && empty(filter(copy(a:out), 'v:val =~# "\\S"'))
+  let lines = [s:ViewHeader(a:buf, (unread ? 'cannot be read' : len(pages) . (len(pages) == 1 ? ' page' : ' pages')) . ', text by ' . a:tool
         \ . (s:Pixels(a:buf) !=# '' && executable('pdftoppm') ? '   t: pages' : ''))]
   if empty(filter(copy(a:out), 'v:val =~# "\\S"'))
     call extend(lines, ['', '  ' . (empty(a:err) ? 'No text in this PDF (scanned pages are pictures).' : a:err[0])])
@@ -4110,7 +4319,7 @@ function! s:ErrorDetail() abort
   endif
 endfunction
 nnoremap <silent> <leader>ce :<C-u>call <SID>ErrorDetail()<CR>
-nnoremap <silent> <leader>cl :Lsp<CR>
+nnoremap <silent> <leader>cl :<C-u>Lsp<CR>
 
 " a message on one line, cut to the screen's width (a longer one stopped everything at "Press
 " ENTER" on a narrow screen)
@@ -4280,6 +4489,12 @@ function! s:Format(saving) abort
     call s:Say('Reindented' . (has_key(s:formatters, &filetype) ? ' (to format: install ' . join(s:formatters[&filetype], ' or ') . ')' : ''))
     return
   endif
+  " (jq 1.6, Ubuntu 22.04's, rounds big numbers: 12345678901234567890 became 12345678901234567000,
+  " the data changed, not only its layout; 1.7 keeps them as written)
+  if prog ==# 'jq' && !s:JqKeepsNumbers(cmd[0])
+    call s:Say('Not formatted: this jq rounds big numbers (jq 1.7 or prettier do not)', 'WarningMsg')
+    return
+  endif
   let err = tempname()
   let lines = getline(1, '$')
   let out = systemlist(join(map(copy(cmd), 'shellescape(v:val)')) . ' 2>' . shellescape(err), lines)
@@ -4312,6 +4527,13 @@ function! s:Format(saving) abort
   endif
   call winrestview(view)
   if !a:saving | call s:Say('Formatted (' . prog . ')') | endif
+endfunction
+function! s:JqKeepsNumbers(exe) abort
+  if !has_key(s:, 'jq_keeps')
+    let v = matchlist(system(shellescape(a:exe) . ' --version'), 'jq-\(\d\+\)\.\(\d\+\)')
+    let s:jq_keeps = !empty(v) && str2nr(v[1]) * 100 + str2nr(v[2]) >= 107
+  endif
+  return s:jq_keeps
 endfunction
 " a save that is not the user's (the autosave, :wall before a build): no formatting
 function! s:QuietWrite(cmd) abort
@@ -4628,7 +4850,7 @@ function! s:Build() abort
   endif
   setlocal winfixheight nonumber nocursorline signcolumn=no nolist
   " (q closes it once the build is over, as it closes the other panels)
-  nnoremap <buffer> <silent> q :close<CR>
+  nnoremap <buffer> <silent> q :<C-u>close<CR>
   call setbufvar(s:build, '&buflisted', 0)
   let s:set[win_getid()] = winheight(0)
   call win_gotoid(from)
@@ -4781,17 +5003,23 @@ function! s:MultiShow() abort
   let msg = printf('%d selected   Ctrl+n next  Ctrl+p back  Ctrl+a all   c change  i/a type before/after  d delete  Esc stop', n)
   call s:Say(msg)
 endfunction
+" not picked yet, nor overlapping one picked (aa twice in aaa: one change would undo the other)
+function! s:MultiFree(p) abort
+  let n = len(s:multi.text)
+  return empty(filter(copy(s:multi.pos), 'v:val[0] == a:p[0] && abs(v:val[1] - a:p[1]) < n'))
+endfunction
 " the next place after the last one picked (from the top again at the end)
 function! s:MultiNext() abort
   let last = s:multi.pos[-1]
   call cursor(last[0], last[1])
   let n = len(s:multi.pos)
-  for _ in range(n + 1)
+  " (round the file once at most: back at the last one picked)
+  for _ in range(n * len(s:multi.text) * 2 + 1)
     let p = searchpos(s:multi.pat, 'w')
-    if p == [0, 0]
+    if p == [0, 0] || p == last
       break
     endif
-    if index(s:multi.pos, p) < 0
+    if s:MultiFree(p)
       call add(s:multi.pos, p)
       return
     endif
@@ -4853,7 +5081,7 @@ function! s:MultiKey(key) abort
     call cursor(1, 1)
     let p = searchpos(s:multi.pat, 'cW')
     while p != [0, 0] && len(s:multi.pos) < 10000
-      if index(s:multi.pos, p) < 0
+      if s:MultiFree(p)
         call add(s:multi.pos, p)
       endif
       let p = searchpos(s:multi.pat, 'W')
@@ -4940,7 +5168,9 @@ silent! call prop_type_add('vimzip_replace_old', {'highlight': 'VimzipReplaceOld
 silent! call prop_type_add('vimzip_replace_new', {'highlight': 'VimzipReplaceNew'})
 function! s:Replace(text) abort
   " (inputdialog(): Esc gives its third argument, telling a cancel from an empty answer)
-  let find = inputdialog('Replace in the project: ', a:text, "\x01")
+  " (a selection of several lines: its first, as Space fs does; all of them found nothing, the line
+  " ends shown as spaces in the question)
+  let find = inputdialog('Replace in the project: ', get(split(a:text, "\n"), 0, ''), "\x01")
   if find ==# "\x01" || find ==# ''
     return
   endif
@@ -5006,9 +5236,9 @@ function! s:Replace(text) abort
   call matchadd('Directory', '^\%>1l[^:]\+:\d\+:')
   setlocal nomodified
   call cursor(2, 1)
-  nnoremap <buffer> <silent> <CR> :call <SID>ReplaceApply()<CR>
-  nnoremap <buffer> <silent> q :close<CR>
-  nnoremap <buffer> <silent> <Esc> :close<CR>
+  nnoremap <buffer> <silent> <CR> :<C-u>call <SID>ReplaceApply()<CR>
+  nnoremap <buffer> <silent> q :<C-u>close<CR>
+  nnoremap <buffer> <silent> <Esc> :<C-u>close<CR>
 endfunction
 function! s:ReplaceApply() abort
   let [find, with] = [b:vimzip_replace.find, b:vimzip_replace.with]
@@ -5559,9 +5789,9 @@ function! s:Peek() abort
     return
   endif
   " (no server: the tags, the system headers' too)
-  let tags = taglist('^' . w . '$')
+  let tags = taglist('^\V' . escape(w, '\') . '\$')
   if empty(tags) && &filetype =~# '^\(c\|cpp\)$' && s:SysTags()
-    let tags = taglist('^' . w . '$')
+    let tags = taglist('^\V' . escape(w, '\') . '\$')
   endif
   if empty(tags)
     call s:Say('No definition found: ' . w, 'WarningMsg')
@@ -5710,8 +5940,11 @@ function! s:Branches() abort
   endif
   let git = 'git -C ' . shellescape(getcwd())
   let current = trim(system(git . ' branch --show-current'))
-  let rows = systemlist(git . ' for-each-ref --sort=-committerdate --format=' . shellescape('%(refname:short)%09%(committerdate:relative)%09%(subject)') . ' refs/heads refs/remotes')
-  call filter(rows, 'v:val !~# "^[^\t]*/HEAD\t" && v:val !~# "^origin\t"')
+  " (each remote's HEAD left out, by its full name: short, it was the remote's name alone, and only
+  " origin's was left out, so another remote's showed as a branch called github that was not there)
+  let rows = systemlist(git . ' for-each-ref --sort=-committerdate --format=' . shellescape('%(refname)%09%(committerdate:relative)%09%(subject)') . ' refs/heads refs/remotes')
+  call filter(rows, 'v:val !~# "^refs/remotes/[^\t]*/HEAD\t"')
+  call map(rows, 'substitute(v:val, "^refs/\\%(heads\\|remotes\\)/", "", "")')
   call map(rows, '(split(v:val, "\t")[0] ==# current ? "* " : "  ") . v:val')
   call fzf#run(fzf#wrap({'source': rows, 'sink*': function('s:BranchPicked'),
         \ 'options': ['--prompt', 'Branch> ', '--delimiter', "\t", '--tabstop', '2', '--print-query',
@@ -5807,9 +6040,32 @@ function! s:GitPanel(what) abort
   endif
   let git = 'git -C ' . shellescape(getcwd())
   if a:what ==# 'push'
-    " (a branch the remote does not have yet: pushed and followed, as VSCode's Publish Branch)
+    " (a branch the remote does not have yet: pushed and followed, as VSCode's Publish Branch; to
+    " remote.pushDefault, origin, or the one remote there is by another name, asked when there are
+    " several: always origin failed where the only remote was called github)
     call system(git . ' rev-parse --abbrev-ref --symbolic-full-name @{u}')
-    let cmd = v:shell_error ? 'git push -u origin HEAD' : 'git push'
+    if v:shell_error
+      let remotes = systemlist(git . ' remote')
+      if v:shell_error || empty(remotes)
+        call s:Say('No remote to push to: git remote add origin <url>, then Space gP', 'WarningMsg')
+        return
+      endif
+      let remote = trim(system(git . ' config remote.pushDefault'))
+      if index(remotes, remote) < 0
+        let remote = index(remotes, 'origin') >= 0 ? 'origin' : remotes[0]
+        if len(remotes) > 1 && remote !=# 'origin'
+          let c = confirm('Publish this branch to:', join(remotes, "\n"))
+          redraw
+          if c < 1
+            return
+          endif
+          let remote = remotes[c - 1]
+        endif
+      endif
+      let cmd = 'git push -u ' . shellescape(remote) . ' HEAD'
+    else
+      let cmd = 'git push'
+    endif
   else
     let cmd = 'git pull'
   endif
@@ -5827,7 +6083,7 @@ function! s:GitPanel(what) abort
     execute 'silent! bwipeout' blank
   endif
   setlocal winfixheight nonumber nocursorline signcolumn=no nolist
-  nnoremap <buffer> <silent> q :close<CR>
+  nnoremap <buffer> <silent> q :<C-u>close<CR>
   call setbufvar(buf, '&buflisted', 0)
   let s:git_panel = buf
   " (focus stays with the files, unless git has a question: a user name, password or passphrase,
@@ -5896,6 +6152,11 @@ endfunction
 " with a * every few words, took minutes, vim frozen, as the line was copied and searched again for
 " each mark; a paragraph is cut at 20000 letters)
 function! s:MdInline(text) abort
+  " (no mark in it, as most lines of prose: as it is, without each mark tried at each place; a long
+  " file's preview took seconds, again as typing paused)
+  if a:text !~# '[`!\[*_<\\~&]' && a:text !~# 'https\=://'
+    return [s:MdCap(a:text, 20000), []]
+  endif
   " (a picture given as data, data:image/png;base64,...: its name is what is shown)
   let text = a:text =~# '(data:' ? substitute(a:text, '](\zsdata:[^)]\{64,}\ze)', 'data:…', 'g') : a:text
   let text = s:MdCap(text, 20000)
@@ -6469,14 +6730,25 @@ function! s:MdPreview() abort
     execute bufwinnr(old) . 'close'
     return
   endif
+  " (one in another tab: closed, as the file has one preview, the one it updates; the other stayed
+  " as it was, and its name taken, E95)
+  if bufexists(old) && getbufvar(old, '&filetype') ==# 'vimzipmdpreview'
+    execute 'silent! bwipeout' old
+  endif
   let from = win_getid()
   if !s:Split('rightbelow vertical ' . max([40, winwidth(0) / 2]) . 'new')
     return
   endif
   setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted wrap linebreak breakindent nonumber
   setlocal norelativenumber nocursorline signcolumn=no nolist nomodeline foldcolumn=0 filetype=vimzipmdpreview
-  nnoremap <buffer> <silent> q :close<CR>
-  execute 'silent file' fnameescape('Preview ' . fnamemodify(bufname(src), ':t'))
+  nnoremap <buffer> <silent> q :<C-u>close<CR>
+  " (README.md of a folder and of a subfolder: the second one numbered)
+  let name = 'Preview ' . fnamemodify(bufname(src), ':t')
+  let n = 1
+  while bufexists(name . (n > 1 ? ' (' . n . ')' : ''))
+    let n += 1
+  endwhile
+  execute 'silent file' fnameescape(name . (n > 1 ? ' (' . n . ')' : ''))
   let b:vimzip_md_source = src
   call setbufvar(src, 'vimzip_md_preview', bufnr(''))
   " (the last preview's pictures were let go with it)
@@ -6486,6 +6758,7 @@ function! s:MdPreview() abort
   augroup vimzip_md
     autocmd! * <buffer>
     autocmd TextChanged,TextChangedI <buffer> call s:MdLater(bufnr(''))
+    autocmd InsertLeave <buffer> if get(b:, 'vimzip_md_stale', 0) | call s:MdLater(bufnr('')) | endif
     autocmd CursorMoved,CursorMovedI <buffer> call s:MdFollow(bufnr(''))
     " (and closes with its file)
     autocmd BufUnload,BufDelete <buffer> call s:MdClose(str2nr(expand('<abuf>')))
@@ -6504,9 +6777,18 @@ function! s:MdClose(src) abort
     call timer_start(0, {-> bufexists(pv) ? execute('silent! bwipeout ' . pv) : 0})
   endif
 endfunction
+" (a file whose preview takes long to draw, a second for 2000 lines full of marks: not drawn again
+" while typing, which it stopped each time the typing paused, but on leaving insert mode, and a
+" while after a change)
 function! s:MdLater(src) abort
   call timer_stop(getbufvar(a:src, 'vimzip_md_timer', -1))
-  call setbufvar(a:src, 'vimzip_md_timer', timer_start(300, {-> s:MdUpdate(a:src)}))
+  let cost = getbufvar(a:src, 'vimzip_md_cost', 0.0)
+  if cost > 0.3 && mode() =~# '^[iR]'
+    call setbufvar(a:src, 'vimzip_md_stale', 1)
+    return
+  endif
+  let wait = cost > 0.3 ? 300 + min([3000, float2nr(cost * 1500)]) : 300
+  call setbufvar(a:src, 'vimzip_md_timer', timer_start(wait, {-> s:MdUpdate(a:src)}))
 endfunction
 function! s:MdUpdate(src) abort
   let pv = getbufvar(a:src, 'vimzip_md_preview', -1)
@@ -6525,12 +6807,22 @@ function! s:MdUpdate(src) abort
         \ 'height': winheight(pw), 'kind': s:Pixels(pv),
         \ 'cache': getbufvar(a:src, 'vimzip_md_imgs', {}), 'pix': [], 'ids': []}
   call setbufvar(a:src, 'vimzip_md_imgs', s:md_ctx.cache)
+  let start = reltime()
+  call setbufvar(a:src, 'vimzip_md_stale', 0)
+  let [src, first] = s:MdPart(a:src)
   try
-    let [lines, props, map] = s:MdRender(getbufline(a:src, 1, '$'), width)
+    let [lines, props, map] = s:MdRender(src, width)
   finally
     let ctx = s:md_ctx
     unlet s:md_ctx
   endtry
+  call setbufvar(a:src, 'vimzip_md_cost', reltimefloat(reltime(start)))
+  let total = getbufinfo(a:src)[0].linecount
+  call setbufvar(a:src, 'vimzip_md_part', [first, first + len(src)])
+  if len(src) < total
+    call extend(lines, ['', printf('— lines %d to %d of %d: a long file, shown in part around the cursor —', first + 1, first + len(src), total)])
+    call add(props, [len(lines), 1, len(lines[-1]), 'vimzip_md_dim'])
+  endif
   call setbufvar(pv, 'vimzip_pix', ctx.kind ==# 'sixel' ? {'kind': 'sixel', 'items': ctx.pix}
         \ : ctx.kind ==# 'kitty' ? {'kind': 'kitty', 'ids': ctx.ids} : {})
   call setbufvar(pv, '&modifiable', 1)
@@ -6759,8 +7051,37 @@ function! s:MdFollow(src) abort
   if w < 0 || empty(map) || empty(at)
     return
   endif
-  let l = get(map, line('.', at[0]) - 1, map[-1])
+  let [first, last] = getbufvar(a:src, 'vimzip_md_part', [0, len(map)])
+  let i = line('.', at[0]) - 1 - first
+  let l = i < 0 ? map[0] : get(map, i, map[-1])
   call win_execute(w, 'call cursor(' . l . ', 1) | normal! zz')
+  " (a long file's part: drawn again around the cursor once it nears the part's ends)
+  let total = getbufinfo(a:src)[0].linecount
+  if first > 0 && i < s:md_most / 8 || last < total && i > (last - first) - s:md_most / 8
+    call s:MdLater(a:src)
+  endif
+endfunction
+" A long file's preview: its lines around the cursor ([lines, index of the first]). Drawing all of
+" 30000 lines took 13 s, vim frozen; a part starts at a blank line, not inside fenced code.
+let s:md_most = 4000
+function! s:MdPart(src) abort
+  let total = getbufinfo(a:src)[0].linecount
+  if total <= s:md_most
+    return [getbufline(a:src, 1, '$'), 0]
+  endif
+  let at = filter([win_getid()] + win_findbuf(a:src), 'winbufnr(v:val) == a:src')
+  let center = empty(at) ? 1 : line('.', at[0])
+  let first = max([0, min([total - s:md_most, center - s:md_most / 2])])
+  let blank = first > 0 ? match(reverse(getbufline(a:src, max([1, first - 200]), first)), '^\s*$') : -1
+  let first -= blank > 0 ? blank : 0
+  if first > 0 && len(filter(getbufline(a:src, 1, first), 'v:val =~# "^\\s*\\(```\\|\\~\\~\\~\\)"')) % 2
+    " (inside fenced code: from its opening line)
+    while first > 0 && getbufline(a:src, first)[0] !~# '^\s*\(```\|\~\~\~\)'
+      let first -= 1
+    endwhile
+    let first = max([0, first - 1])
+  endif
+  return [getbufline(a:src, first + 1, first + s:md_most), first]
 endfunction
 
 nnoremap <silent> <M-F12> :<C-u>call <SID>Peek()<CR>
@@ -6804,6 +7125,14 @@ function! s:GitRun(cmd, ...) abort
       return
     endif
   endif
+  " (blame in a repository without a commit: git's "fatal: no such ref: HEAD")
+  if a:cmd =~# '^Git blame'
+    call system('git --git-dir=' . shellescape(FugitiveGitDir()) . ' rev-parse --verify -q HEAD')
+    if v:shell_error
+      call s:Say('No commits yet: blame shows who changed each line from the first one (Space gs, then cc)')
+      return
+    endif
+  endif
   call s:Split(a:cmd)
 endfunction
 nnoremap <silent> <leader>gs :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git')<CR>
@@ -6820,6 +7149,15 @@ function! s:GitLog(cmd) abort
     call s:Say('No commits yet: the history starts with the first one (Space gs, then cc)')
     return
   endif
+  " (gv.vim reads git's log with :read !, where a # or ! in the file's name stands for another file
+  " or command: E194, and a tab left empty; the timeline lists the same commits)
+  if a:cmd !=# 'GV' && expand('%') =~# '[#!]'
+    if bufwinnr(s:tl.buf) <= 0 && a:cmd ==# 'GV!'
+      call s:ToggleTimeline()
+    endif
+    call s:Say("The file's history cannot be shown for a name with # or ! in it: the timeline (Space gt) lists its commits", 'WarningMsg')
+    return
+  endif
   execute a:cmd
 endfunction
 nnoremap <silent> <leader>gh :<C-u>call <SID>EditWin()<Bar>call <SID>GitLog('GV!')<CR>
@@ -6831,6 +7169,7 @@ function! s:DiffSplit(mods, rev) abort
   " (the cursor stays in the file, as VSCode's: fugitive put it in the other version, for Space gd
   " git's staged copy, where what was typed next went, staged by the autosave and not in the file)
   let here = win_getid()
+  let before = map(range(1, winnr('$')), 'win_getid(v:val)')
   try
     if exists('b:vimzip_view')
       " a picture or PDF: the other version beside it (a line diff of the drawing means nothing)
@@ -6843,11 +7182,40 @@ function! s:DiffSplit(mods, rev) abort
   finally
     call win_gotoid(here)
   endtry
+  " compared from a version the timeline shows (the commit that added the file, with nothing before
+  " it): the comparison is the timeline's, closed with it (Space gd again left the file twice)
+  if getwinvar(here, 'vimzip_tl', 0)
+    for w in filter(range(1, winnr('$')), 'index(before, win_getid(v:val)) < 0')
+      call setwinvar(w, 'vimzip_tl', 1)
+    endfor
+  endif
 endfunction
-nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>DiffSplit("", "")', 2)<CR>
-nmap <silent> <leader>gp :call <SID>EditWin()<CR><Plug>(GitGutterPreviewHunk)
-nmap <silent> <leader>ga :call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
-nmap <silent> <leader>gu :call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
+" Space gd again closes the comparison (each press had added another copy beside the file)
+function! s:DiffToggle() abort
+  let real = FugitiveReal(@%)
+  let open = filter(range(winnr('$'), 1, -1), {_, w -> bufname(winbufnr(w)) =~# '^fugitive://'
+        \ && FugitiveReal(bufname(winbufnr(w))) ==# real && (getwinvar(w, '&diff') || has_key(getbufvar(winbufnr(w), ''), 'vimzip_view'))})
+  if empty(open)
+    call s:GitRun('call <SID>DiffSplit("", "")', 2)
+  elseif get(s:tl, 'viewing', 0) && !empty(filter(copy(open), 'getwinvar(v:val, "vimzip_tl", 0)'))
+    call s:TimelineCloseDiff()
+  else
+    for w in open
+      execute w . 'close'
+    endfor
+    let wins = win_findbuf(s:BufOf(real))
+    for w in wins
+      call win_execute(w, 'diffoff')
+    endfor
+    if !empty(wins) && index(wins, win_getid()) < 0
+      call win_gotoid(wins[0])
+    endif
+  endif
+endfunction
+nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>DiffToggle()<CR>
+nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterPreviewHunk)
+nmap <silent> <leader>ga :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
+nmap <silent> <leader>gu :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
 nmap <silent> <expr> ]c &diff ? ']c' : '<Plug>(GitGutterNextHunk)'
 nmap <silent> <expr> [c &diff ? '[c' : '<Plug>(GitGutterPrevHunk)'
 
@@ -6937,7 +7305,7 @@ function! s:Debug() abort
     RunOrContinue
   else
     call s:EditWin()  " (termdebug splits the current window: not the tree's)
-    if winwidth(0) < 48 && (winwidth(0) < 30 || winheight(0) < 13)
+    if winheight(0) < 3 || winwidth(0) < 48 && (winwidth(0) < 30 || winheight(0) < 13)
       call s:Say('No room for the debugger: a bigger terminal, or a panel closed', 'WarningMsg')
       return
     endif
