@@ -3505,8 +3505,27 @@ function! s:OpenDir(buf) abort
   endif
 endfunction
 
+" the command-line window (q:, typed for :q): Space's keys open or move to other windows, which it
+" does not allow (E11, and a page of errors to Press ENTER through): one line says so instead, and
+" the keys typed after Space are dropped (not run as vim's own there, c changing the command)
+function! s:CmdwinSpace() abort
+  let seq = ''
+  while 1
+    let c = getcharstr()
+    if c ==# "\<Esc>" || c ==# "\<C-c>"
+      return
+    endif
+    let seq .= c
+    if maparg('<Space>' . seq, 'n') !=# '' || mapcheck('<Space>' . seq, 'n') ==# ''
+      break
+    endif
+  endwhile
+  call s:Say('Close the command-line window first (Ctrl+c, or :q)', 'WarningMsg')
+endfunction
+
 augroup vimzip
   autocmd!
+  autocmd CmdwinEnter * nnoremap <buffer> <nowait> <silent> <Space> :<C-u>call <SID>CmdwinSpace()<CR>
   autocmd BufEnter * if v:vim_did_enter && &buftype ==# '' && isdirectory(expand('<afile>'))
         \ | let s:dirbuf = str2nr(expand('<abuf>')) | call timer_start(0, {-> s:OpenDir(s:dirbuf)}) | endif
   autocmd BufEnter * let s:enter = [win_getid(), bufnr('')] | call timer_start(0, {-> s:KeepPanel(s:enter[0], s:enter[1])})
