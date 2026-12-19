@@ -1439,6 +1439,21 @@ function! s:BlameAlone() abort
     endif
   endfor
 endfunction
+" a buffer wiped (an empty one a window was opened with, a version from git, ...) that Tagbar kept as
+" the one before: it is told again, from a window of the editor (with only the panels left, its :bd
+" went back to the wiped one: E86)
+function! s:TagbarAlt(...) abort
+  let alt = tagbar#inspect('last_alt_bufnr')
+  if alt == -1 || bufexists(alt)
+    return
+  endif
+  for w in range(1, winnr('$'))
+    if bufname(winbufnr(w)) !~# '^__Tagbar__'
+      call win_execute(win_getid(w), 'silent! doautocmd <nomodeline> TagbarAutoCmds BufEnter')
+      return
+    endif
+  endfor
+endfunction
 function! s:QuitIfOnlyPanels() abort
   if getcmdwintype() !=# '' || mode() !=# 'n' && mode() !=# 't'
     return
@@ -3517,6 +3532,8 @@ augroup vimzip
   " git's versions of a file (diffs, blame, history) stay out of the tabs
   " (also one shown again: :split of a loaded buffer lists it, Space gd twice put git's copy in a tab)
   autocmd BufReadPost,BufWinEnter fugitive://* setlocal nobuflisted
+  autocmd BufWipeout * if exists('#TagbarAutoCmds#BufEnter') && tagbar#inspect('last_alt_bufnr') == expand('<abuf>')
+        \ | call timer_start(0, function('s:TagbarAlt')) | endif
   " and so does the history (GV), a buffer named after git's log arguments (p --graph)
   autocmd FileType GV setlocal nobuflisted
   " and so do the quickfix and location lists (Tab and Space q would show them in the editor)
