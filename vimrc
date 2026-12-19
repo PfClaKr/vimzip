@@ -3517,6 +3517,8 @@ augroup vimzip
   " git's versions of a file (diffs, blame, history) stay out of the tabs
   " (also one shown again: :split of a loaded buffer lists it, Space gd twice put git's copy in a tab)
   autocmd BufReadPost,BufWinEnter fugitive://* setlocal nobuflisted
+  " and so does the history (GV), a buffer named after git's log arguments (p --graph)
+  autocmd FileType GV setlocal nobuflisted
   " and so do the quickfix and location lists (Tab and Space q would show them in the editor)
   autocmd FileType qf setlocal nobuflisted
   autocmd FileType qf nnoremap <buffer> <silent> <C-v> :<C-u>call <SID>QfOpen('vsplit')<CR>
