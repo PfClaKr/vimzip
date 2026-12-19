@@ -4,5 +4,5 @@ go 1.26.0
 
 require (
 	github.com/ledongthuc/pdf v0.0.0-20261020125853-5e46805f718e
-	golang.org/x/image v0.48.0
+	golang.org/x/image v0.49.0
 )
