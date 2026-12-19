@@ -1231,10 +1231,19 @@ function! s:TreeGone() abort
     let s:timeline_hidden = 1
   endif
 endfunction
-function! s:TreeBack() abort
+function! s:TreeBack(...) abort
   if get(s:, 'timeline_hidden', 0) && exists('g:NERDTree') && g:NERDTree.IsOpen() && bufwinnr(s:tl.buf) < 0
+    " (not while NERDTree is still making the tree: from a Press ENTER there, the timeline put the
+    " cursor back in the file before NERDTree drew the tree, E121 b:NERDTree; a moment later)
+    let tree = filter(range(1, winnr('$')), 'bufname(winbufnr(v:val)) =~# "^NERD_tree_"')
+    if !empty(tree) && !has_key(getbufvar(winbufnr(tree[0]), ''), 'NERDTree') && get(a:, 1, 0) < 20
+      call timer_start(50, {-> s:TreeBack(get(a:, 1, 0) + 1)})
+      return
+    endif
     let s:timeline_hidden = 0
+    let here = win_getid()
     call s:ToggleTimeline()
+    call win_gotoid(here)
   endif
 endfunction
 function! s:ToggleTimeline() abort
