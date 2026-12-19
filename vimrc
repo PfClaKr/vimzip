@@ -1445,9 +1445,11 @@ function! s:QuitIfOnlyPanels() abort
   endif
   for w in range(1, winnr('$'))
     let b = winbufnr(w)
-    " (the Markdown preview and the replace list belong to the file, as panels do)
+    " (the Markdown preview, the replace list and a preview window, such as the list of places gd
+    " found in ALE's, belong to the file, as panels do)
     if index(['nerdtree', 'tagbar', 'vimziptimeline', 'vimzipmdpreview', 'vimzipreplace'], getbufvar(b, '&filetype')) < 0
           \ && index(['terminal', 'quickfix'], getbufvar(b, '&buftype')) < 0 && b != s:tl.buf
+          \ && !getwinvar(w, '&previewwindow')
       return
     endif
   endfor
