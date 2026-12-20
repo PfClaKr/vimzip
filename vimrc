@@ -1887,6 +1887,10 @@ let g:lightline.component_raw = {'buffers': 1}
 " clicking a tab opens that file: Vim's tabline has no click handlers for buffers (only Neovim),
 " so read the name under the mouse and find its buffer (names shown as 's/util.c' when duplicated)
 function! s:Click() abort
+  " (the command-line window keeps the keys: vim's own click, not one opening a tab there, E11)
+  if getcmdwintype() !=# ''
+    return "\<LeftMouse>"
+  endif
   let s:user_resize = reltime()  " a press may start dragging a window edge
   let m = getmousepos()
   " a click on the git marks at a window's right edge: to that change, or, between marks, to that
@@ -3617,8 +3621,8 @@ function! s:CmdwinKeys() abort
   let space = map(filter(maplist(), {_, m -> m.mode =~# '^[n ]$' && !m.buffer && m.lhs =~# '^\%(<Space>\| \).'}),
         \ {_, m -> substitute(substitute(m.lhs, '^ ', '<Space>', ''), '|', '<Bar>', 'g')})
   for k in ['<Tab>', '<S-Tab>', '<C-p>', '<C-S-f>', '<C-S-e>', '<F2>', '<F3>', '<F4>', '<F5>', '<C-S-b>',
-        \ '<C-M-i>', '<C-S-v>', '<C-S-h>', '<M-F12>', 'gr', '<C-w>n', '<C-w>v', '<C-w>s', '<C-w><C-n>',
-        \ '<C-w><C-v>', '<C-w><C-s>'] + space
+        \ '<C-M-i>', '<C-S-v>', '<C-S-h>', '<M-F12>', 'gr', 'K', '<C-LeftMouse>', '<C-w>n', '<C-w>v',
+        \ '<C-w>s', '<C-w><C-n>', '<C-w><C-v>', '<C-w><C-s>'] + space
     execute 'nnoremap <buffer> <nowait> <silent>' k
           \ ':<C-u>call <SID>Say("Close the command-line window first (Ctrl+c, or :q)", "WarningMsg")<CR>'
   endfor
