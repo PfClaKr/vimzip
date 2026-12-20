@@ -3603,10 +3603,23 @@ function! s:CmdwinSpace() abort
   endwhile
   call s:Say('Close the command-line window first (Ctrl+c, or :q)', 'WarningMsg')
 endfunction
+" (and the other keys that open or move to other windows: Tab, Ctrl+p, F3, F4, F5, gr, Ctrl+w v...)
+function! s:CmdwinKeys() abort
+  nnoremap <buffer> <nowait> <silent> <Space> :<C-u>call <SID>CmdwinSpace()<CR>
+  " (Space's whole keys too: typed faster than vim read them, they won over Space alone)
+  let space = map(filter(maplist(), {_, m -> m.mode =~# '^[n ]$' && !m.buffer && m.lhs =~# '^\%(<Space>\| \).'}),
+        \ {_, m -> substitute(substitute(m.lhs, '^ ', '<Space>', ''), '|', '<Bar>', 'g')})
+  for k in ['<Tab>', '<S-Tab>', '<C-p>', '<C-S-f>', '<C-S-e>', '<F2>', '<F3>', '<F4>', '<F5>', '<C-S-b>',
+        \ '<C-M-i>', '<C-S-v>', '<C-S-h>', '<M-F12>', 'gr', '<C-w>n', '<C-w>v', '<C-w>s', '<C-w><C-n>',
+        \ '<C-w><C-v>', '<C-w><C-s>'] + space
+    execute 'nnoremap <buffer> <nowait> <silent>' k
+          \ ':<C-u>call <SID>Say("Close the command-line window first (Ctrl+c, or :q)", "WarningMsg")<CR>'
+  endfor
+endfunction
 
 augroup vimzip
   autocmd!
-  autocmd CmdwinEnter * nnoremap <buffer> <nowait> <silent> <Space> :<C-u>call <SID>CmdwinSpace()<CR>
+  autocmd CmdwinEnter * call s:CmdwinKeys()
   autocmd BufEnter * if v:vim_did_enter && &buftype ==# '' && isdirectory(expand('<afile>'))
         \ | let s:dirbuf = str2nr(expand('<abuf>')) | call timer_start(0, {-> s:OpenDir(s:dirbuf)}) | endif
   autocmd BufEnter * let s:enter = [win_getid(), bufnr('')] | call timer_start(0, {-> s:KeepPanel(s:enter[0], s:enter[1])})
