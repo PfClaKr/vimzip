@@ -19,16 +19,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
-      - run: ./build.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: vimzip-linux-x86_64
-          path: dist/vimzip-linux-x86_64.*
       - id: tag
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           echo "tag=$(date -u +%Y.%m.%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           { echo '```'; cat versions.env; echo '```'; } > notes.md
+      - run: ./build.sh
+        env:
+          VIMZIP_VERSION: ${{ steps.tag.outputs.tag }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vimzip-linux-x86_64
+          path: dist/vimzip-linux-x86_64.*
       - if: steps.tag.outputs.tag
         uses: softprops/action-gh-release@v3
         with:
@@ -39,4 +41,5 @@ jobs:
           files: |
             dist/vimzip-linux-x86_64.zip
             dist/vimzip-linux-x86_64.tar.gz
+            dist/vimzip-linux-x86_64.tar.gz.sha256
           make_latest: true
