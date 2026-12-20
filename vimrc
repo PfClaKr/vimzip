@@ -1487,7 +1487,9 @@ function! s:QuitIfOnlyPanels() abort
     endif
   endfor
   let unsaved = filter(getbufinfo({'bufmodified': 1}), 'getbufvar(v:val.bufnr, "&buftype") ==# ""')
-  let files = sort(getbufinfo({'buflisted': 1}), {a, b -> b.lastused - a.lastused})
+  " (files only: a listed panel or terminal shown again left only panels, and each try added a window)
+  let files = sort(filter(getbufinfo({'buflisted': 1}), 'getbufvar(v:val.bufnr, "&buftype") ==# ""'),
+        \ {a, b -> b.lastused - a.lastused})
   if get(s:, 'quitting', 0) && empty(unsaved)
     " :q in the last file. (A program in a terminal that did not end in the second vim gives it after
     " the hangup: E947, and vim stayed with the panels alone; it is killed.)
@@ -3536,6 +3538,28 @@ function! s:KeepPanel(win, buf) abort
   execute 'buffer' a:buf
 endfunction
 
+" :e or :e! typed in a side panel reloaded it: vim emptied the panel and listed it, a tab named after
+" it (the tree's keys then split the screen into more trees, E36): it leaves the tabs and is drawn again
+function! s:PanelReloaded() abort
+  setlocal nobuflisted
+  if line('$') > 1 || getline(1) !=# ''
+    return
+  endif
+  let &l:filetype = &filetype  " (its highlighting went with the reload)
+  if &filetype ==# 'nerdtree' && exists('b:NERDTree')
+    call b:NERDTree.root.refresh()
+    call b:NERDTree.render()
+  elseif &filetype ==# 'tagbar'
+    let f = tagbar#state#get_current_file(1)
+    if !empty(f) && bufwinid(f.fpath) > 0
+      call win_execute(bufwinid(f.fpath), 'call tagbar#ForceUpdate()')
+    endif
+  elseif &filetype ==# 'vimziptimeline' && bufwinid(s:BufOf(s:tl.file)) > 0
+    let s:tl.at = 0
+    call win_execute(bufwinid(s:BufOf(s:tl.file)), 'call s:TimelineUpdate()')
+  endif
+endfunction
+
 " :e on a folder: that folder opened in the tree, not an empty tab named after it (whose autosave
 " then failed: "is a directory")
 function! s:OpenDir(buf) abort
@@ -3586,6 +3610,7 @@ augroup vimzip
   autocmd BufEnter * if v:vim_did_enter && &buftype ==# '' && isdirectory(expand('<afile>'))
         \ | let s:dirbuf = str2nr(expand('<abuf>')) | call timer_start(0, {-> s:OpenDir(s:dirbuf)}) | endif
   autocmd BufEnter * let s:enter = [win_getid(), bufnr('')] | call timer_start(0, {-> s:KeepPanel(s:enter[0], s:enter[1])})
+  autocmd BufEnter * if &buflisted && index(s:panels, &filetype) >= 0 | call s:PanelReloaded() | endif
   autocmd VimEnter * call timer_start(5000, function('s:Prune'))
   autocmd VimEnter * call timer_start(3000, function('s:UpdateCheck'))
   autocmd VimEnter * call s:FastNERDTree()
