@@ -3538,8 +3538,9 @@ function! s:KeepPanel(win, buf) abort
   execute 'buffer' a:buf
 endfunction
 
-" :e or :e! typed in a side panel reloaded it: vim emptied the panel and listed it, a tab named after
-" it (the tree's keys then split the screen into more trees, E36): it leaves the tabs and is drawn again
+" :e or :e! typed in a side panel, the Markdown preview or the replace list reloaded it: vim emptied
+" it and listed it, a tab named after it (the tree's keys then split the screen into more trees,
+" E36): it leaves the tabs and is drawn again
 function! s:PanelReloaded() abort
   setlocal nobuflisted
   if line('$') > 1 || getline(1) !=# ''
@@ -3557,6 +3558,12 @@ function! s:PanelReloaded() abort
   elseif &filetype ==# 'vimziptimeline' && bufwinid(s:BufOf(s:tl.file)) > 0
     let s:tl.at = 0
     call win_execute(bufwinid(s:BufOf(s:tl.file)), 'call s:TimelineUpdate()')
+  elseif &filetype ==# 'vimzipmdpreview' && exists('b:vimzip_md_source')
+    call s:MdUpdate(b:vimzip_md_source)
+  elseif &filetype ==# 'vimzipreplace' && exists('b:vimzip_replace')
+    " (the list made again: the project searched again)
+    let [r, w] = [b:vimzip_replace, win_getid()]
+    call timer_start(0, {-> [win_execute(w, 'close'), s:ReplaceList(r.find, r.with)]})
   endif
 endfunction
 
@@ -3623,7 +3630,7 @@ augroup vimzip
   autocmd BufEnter * if v:vim_did_enter && &buftype ==# '' && isdirectory(expand('<afile>'))
         \ | let s:dirbuf = str2nr(expand('<abuf>')) | call timer_start(0, {-> s:OpenDir(s:dirbuf)}) | endif
   autocmd BufEnter * let s:enter = [win_getid(), bufnr('')] | call timer_start(0, {-> s:KeepPanel(s:enter[0], s:enter[1])})
-  autocmd BufEnter * if &buflisted && index(s:panels, &filetype) >= 0 | call s:PanelReloaded() | endif
+  autocmd BufEnter * if &buflisted && index(s:panels + ['vimzipmdpreview', 'vimzipreplace'], &filetype) >= 0 | call s:PanelReloaded() | endif
   autocmd VimEnter * call timer_start(5000, function('s:Prune'))
   autocmd VimEnter * call timer_start(3000, function('s:UpdateCheck'))
   autocmd VimEnter * call s:FastNERDTree()
@@ -5295,6 +5302,10 @@ function! s:Replace(text) abort
     return
   endif
   redraw
+  call s:ReplaceList(find, with)
+endfunction
+function! s:ReplaceList(find, with) abort
+  let [find, with] = [a:find, a:with]
   call s:QuietWrite('wall')
   " (the files the search looks in: hidden ones too, not .git, in order of their paths; long lines
   " shown in part)
