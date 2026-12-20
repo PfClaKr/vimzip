@@ -889,6 +889,11 @@ function! s:GoDef() abort
   endif
   let w = expand('<cword>')
   if w ==# '' | return | endif
+  " (on punctuation: no name; :tjump took a quote for a comment, E73, and | for the next command)
+  if w !~# '\k'
+    call s:Say('No definition found: ' . w, 'WarningMsg')
+    return
+  endif
   " (the word as it is, not a pattern: in Lisp *x* and a.b are words, and *x* was not found)
   if empty(taglist('^\V' . escape(w, '\') . '\$')) && !(c && s:SysTags())
     call s:Say('No definition found: ' . w, 'WarningMsg')
