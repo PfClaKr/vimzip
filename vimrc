@@ -2771,6 +2771,15 @@ function! s:Outline() abort
   " tagbar closes itself when it is the last window from a WinEnter autocmd, which vim 9.2 refuses
   " (E1312); s:QuitIfOnlyPanels takes care of that case
   silent! autocmd! TagbarAutoCmds WinEnter *
+  " its update after a pause (CursorHold) runs ctags while vim waits: Ctrl+c typed then stopped the
+  " shell, and vim's E282 (no output to read) stopped at a page of errors; the next pause redoes it
+  let sid = get(getscriptinfo({'name': 'tagbar/autoload/tagbar\.vim$'}), 0, {'sid': 0}).sid
+  if sid && exists('#TagbarAutoCmds#CursorHold#*')
+    autocmd! TagbarAutoCmds CursorHold,CursorHoldI *
+    execute 'autocmd TagbarAutoCmds CursorHold,CursorHoldI * silent! call <SNR>' . sid . '_do_delayed_update()'
+    execute 'autocmd TagbarAutoCmds CursorHold * silent! call <SNR>' . sid
+          \ . "_AutoUpdate(fnamemodify(expand('<afile>'), ':p'), 0)"
+  endif
   call s:Layout()
 endfunction
 function! s:Equalize() abort
