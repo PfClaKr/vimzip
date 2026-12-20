@@ -3098,7 +3098,9 @@ function! s:SessionSave() abort
     for w in reverse(range(1, winnr('$')))
       " panels and git's views of a file (diffs, old versions) are not part of the session, nor a
       " new file not saved yet, whose text the session cannot keep: it came back an empty window
-      if winnr('$') > 1 && (getwinvar(w, '&buftype') !=# '' || bufname(winbufnr(w)) =~# '^\a\+://\|^$')
+      " (nor a preview window, :pedit's: it came back an ordinary split)
+      if winnr('$') > 1 && (getwinvar(w, '&buftype') !=# '' || bufname(winbufnr(w)) =~# '^\a\+://\|^$'
+            \ || getwinvar(w, '&previewwindow'))
         execute w . 'close'
       endif
     endfor
