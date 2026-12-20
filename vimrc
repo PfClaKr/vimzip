@@ -3462,10 +3462,11 @@ function! s:UpdateCheck(...) abort
   call s:UpdateRun(mode ==# 'auto' ? '--get' : '--check', 0)
 endfunction
 " update.sh in the background: its last line said when something is new, or always when asked
-" (the exit a moment later: exit_cb can come before the last of the output)
+" (the exit a moment later: exit_cb can come before the last of the output). It goes on when vim
+" quits: stopped with it, a download longer than the edit never finished, and no look again for a week
 function! s:UpdateRun(arg, asked) abort
   let out = []
-  call job_start([$VIMZIP . '/update.sh', a:arg], {'in_io': 'null', 'err_io': 'out',
+  call job_start([$VIMZIP . '/update.sh', a:arg], {'in_io': 'null', 'err_io': 'out', 'stoponexit': '',
         \ 'out_cb': {_, l -> add(out, l)},
         \ 'exit_cb': {_, st -> timer_start(100, {-> s:UpdateSay(out, st, a:arg, a:asked)})}})
 endfunction

@@ -69,6 +69,9 @@ get() {
   [ -w "$(dirname "$D")" ] || { echo "vimzip: $(dirname "$D") cannot be written: update it by hand"; exit 2; }
   lock || { echo "vimzip: another update is running"; exit 2; }
   W=$C/update T=$NEW.tmp
+  # (stopped halfway, a closed terminal or a kill: its lock was left, and every try for an hour
+  # after said "another update is running")
+  trap 'rm -rf "$W" "$T"; unlock; exit 2' HUP INT TERM
   rm -rf "$W" "$T" && mkdir -p "$W" "$T"
   dl() { curl -fsSL --connect-timeout 5 --retry 2 -o "$W/$1" "$URL/download/$tag/$1"; }
   ok=0
@@ -79,6 +82,7 @@ get() {
   fi
   rm -rf "$W" "$T"
   unlock
+  trap - HUP INT TERM
   [ "$ok" = 1 ] || { echo "vimzip: the download of $tag failed or did not check out: nothing changed"; exit 2; }
 }
 
