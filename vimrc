@@ -3668,6 +3668,7 @@ augroup vimzip
         \ | call timer_start(0, function('s:TagbarAlt')) | endif
   " and so does the history (GV), a buffer named after git's log arguments (p --graph)
   autocmd FileType GV setlocal nobuflisted
+  autocmd FileType GV nnoremap <buffer> <silent> gb :<C-u>call <SID>GvBrowse()<CR>
   " and so do the quickfix and location lists (Tab and Space q would show them in the editor)
   autocmd FileType qf setlocal nobuflisted
   autocmd FileType qf nnoremap <buffer> <silent> <C-v> :<C-u>call <SID>QfOpen('vsplit')<CR>
@@ -7276,6 +7277,27 @@ nnoremap <silent> <leader>gc :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('cal
 nnoremap <silent> <leader>gb :<C-u>call <SID>EditWin()<Bar>let g:vimzip_blame = !g:vimzip_blame <Bar> call <SID>Blame()<CR>
 nnoremap <silent> <leader>gB :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git blame', 2)<CR>
 " the history (GV): in a repository without a commit yet a line says so (a tab held git's "fatal:")
+" gb in :GV's log: the commit on the web, as its remote's site shows it (GV's own gb, fugitive's
+" :GBrowse, has nothing here to make the link: a page of errors, with a remote or without)
+function! s:GvBrowse() abort
+  let sha = gv#sha()
+  if empty(sha)
+    return
+  endif
+  let remotes = systemlist(FugitiveShellCommand(['remote']))
+  if v:shell_error || empty(remotes)
+    call s:Say('No remote to open the commit on (git remote add origin URL)', 'WarningMsg')
+    return
+  endif
+  let url = trim(system(FugitiveShellCommand(['remote', 'get-url', index(remotes, 'origin') >= 0 ? 'origin' : remotes[0]])))
+  " (git@host:owner/repo.git, ssh://git@host:22/owner/repo, https://user@host/owner/repo.git)
+  let m = matchlist(url, '^\%(\a\+://\)\=\%([^@/]*@\)\=\([^/:]\+\)\%(:\d\+/\|[:/]\)\(.\{-}\)\%(\.git\)\=/\=$')
+  if v:shell_error || empty(m) || url =~# '^/\|^\.\|^file:\|^\a:[\\/]'
+    call s:Say('The remote is not a website: ' . url, 'WarningMsg')
+    return
+  endif
+  call s:LinkOpen(['url', 'https://' . m[1] . '/' . m[2] . (m[1] =~# 'bitbucket' ? '/commits/' : '/commit/') . sha])
+endfunction
 function! s:GitLog(cmd) abort
   if !s:InGit()
     return
