@@ -210,8 +210,11 @@ augroup vimzip_disk
   autocmd FileChangedShell * call s:DiskChanged()
   autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed
 augroup END
+" (git's versions of a file other than the index's, a commit shown by :GV, cannot be written: one
+" left open to changes, fugitive's loading of it cut short, said "Not saved: E212" after each edit)
 function! s:AutoSave() abort
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
+        \ && (expand('%') !~# '^fugitive://' || expand('%') =~# '^fugitive://.*//[0-3]/')
         \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !isdirectory(expand('%')) && !s:TooBigToAutoSave()
     " a failed save says so (no permission, disk full, an encoding that cannot be written):
     " silently the file stayed as it was while the tab looked saved
