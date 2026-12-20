@@ -1439,6 +1439,10 @@ function! s:BlameAlone() abort
     let origin = get(FugitiveResult(winbufnr(w)), 'origin_bufnr', -1)
     if winnr('$') > 1 && origin > 0 && bufwinnr(origin) < 0
       execute w . 'close'
+    elseif winnr('$') == 1 && origin > 0 && bufexists(origin)
+      " (Ctrl+w o in it: the blame alone, no file beside it, and its keys failed there, E1513): the
+      " file in its place
+      call win_execute(win_getid(w), 'setlocal nowinfixbuf | buffer ' . origin)
     endif
   endfor
 endfunction
