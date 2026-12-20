@@ -7344,7 +7344,9 @@ function! s:DiffToggle() abort
   endif
 endfunction
 nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>DiffToggle()<CR>
-nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterPreviewHunk)
+" (in a preview window, a file :pedit or gd's list showed: gitgutter took it for its own preview's
+" window and went back to the one it came from, b:source_window, which it had not set: errors)
+nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<Bar>if &previewwindow<Bar>let b:source_window = winnr()<Bar>endif<CR><Plug>(GitGutterPreviewHunk)
 nmap <silent> <leader>ga :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
 nmap <silent> <leader>gu :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
 nmap <silent> <expr> ]c &diff ? ']c' : '<Plug>(GitGutterNextHunk)'
