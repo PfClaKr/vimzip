@@ -1454,6 +1454,24 @@ function! s:TagbarAlt(...) abort
     endif
   endfor
 endfunction
+" a file's last window closed by :bdelete with Tagbar open: Tagbar shows a file again in the window
+" the cursor is in, which, fugitive's blame, cannot change (E1513 in Tagbar): the cursor goes first
+" to one that can (runs before Tagbar's own, made later)
+function! s:TagbarFixbuf() abort
+  if !&winfixbuf || !exists('t:tagbar_buf_name') || bufwinnr(t:tagbar_buf_name) < 0
+    return
+  endif
+  let wins = range(1, winnr('$'))
+  " (Tagbar's own test of a file left: a listed buffer, not a special one, not the preview)
+  if !empty(filter(copy(wins), 'buflisted(winbufnr(v:val)) && getwinvar(v:val, "&buftype") ==# "" && !getwinvar(v:val, "&previewwindow")'))
+    return
+  endif
+  let free = filter(copy(wins), '!getwinvar(v:val, "&winfixbuf") && bufname(winbufnr(v:val)) !~# "^__Tagbar__"')
+  call sort(free, {a, b -> (getwinvar(a, '&buftype') !=# '') - (getwinvar(b, '&buftype') !=# '')})
+  if !empty(free)
+    noautocmd execute free[0] . 'wincmd w'
+  endif
+endfunction
 function! s:QuitIfOnlyPanels() abort
   if getcmdwintype() !=# '' || mode() !=# 'n' && mode() !=# 't'
     return
@@ -3591,6 +3609,7 @@ augroup vimzip
   " git's versions of a file (diffs, blame, history) stay out of the tabs
   " (also one shown again: :split of a loaded buffer lists it, Space gd twice put git's copy in a tab)
   autocmd BufReadPost,BufWinEnter fugitive://* setlocal nobuflisted
+  autocmd BufDelete * call s:TagbarFixbuf()
   autocmd BufWipeout * if exists('#TagbarAutoCmds#BufEnter') && tagbar#inspect('last_alt_bufnr') == expand('<abuf>')
         \ | call timer_start(0, function('s:TagbarAlt')) | endif
   " and so does the history (GV), a buffer named after git's log arguments (p --graph)
