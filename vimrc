@@ -210,8 +210,11 @@ augroup vimzip_disk
   autocmd FileChangedShell * call s:DiskChanged()
   autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed
 augroup END
+" (git's versions of a file other than the index's, a commit shown by :GV, cannot be written: one
+" left open to changes, fugitive's loading of it cut short, said "Not saved: E212" after each edit)
 function! s:AutoSave() abort
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
+        \ && (expand('%') !~# '^fugitive://' || expand('%') =~# '^fugitive://.*//[0-3]/')
         \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !isdirectory(expand('%')) && !s:TooBigToAutoSave()
     " a failed save says so (no permission, disk full, an encoding that cannot be written):
     " silently the file stayed as it was while the tab looked saved
@@ -886,6 +889,11 @@ function! s:GoDef() abort
   endif
   let w = expand('<cword>')
   if w ==# '' | return | endif
+  " (on punctuation: no name; :tjump took a quote for a comment, E73, and | for the next command)
+  if w !~# '\k'
+    call s:Say('No definition found: ' . w, 'WarningMsg')
+    return
+  endif
   " (the word as it is, not a pattern: in Lisp *x* and a.b are words, and *x* was not found)
   if empty(taglist('^\V' . escape(w, '\') . '\$')) && !(c && s:SysTags())
     call s:Say('No definition found: ' . w, 'WarningMsg')
@@ -1436,6 +1444,10 @@ function! s:BlameAlone() abort
     let origin = get(FugitiveResult(winbufnr(w)), 'origin_bufnr', -1)
     if winnr('$') > 1 && origin > 0 && bufwinnr(origin) < 0
       execute w . 'close'
+    elseif winnr('$') == 1 && origin > 0 && bufexists(origin)
+      " (Ctrl+w o in it: the blame alone, no file beside it, and its keys failed there, E1513): the
+      " file in its place
+      call win_execute(win_getid(w), 'setlocal nowinfixbuf | buffer ' . origin)
     endif
   endfor
 endfunction
@@ -1454,6 +1466,24 @@ function! s:TagbarAlt(...) abort
     endif
   endfor
 endfunction
+" a file's last window closed by :bdelete with Tagbar open: Tagbar shows a file again in the window
+" the cursor is in, which, fugitive's blame, cannot change (E1513 in Tagbar): the cursor goes first
+" to one that can (runs before Tagbar's own, made later)
+function! s:TagbarFixbuf() abort
+  if !&winfixbuf || !exists('t:tagbar_buf_name') || bufwinnr(t:tagbar_buf_name) < 0
+    return
+  endif
+  let wins = range(1, winnr('$'))
+  " (Tagbar's own test of a file left: a listed buffer, not a special one, not the preview)
+  if !empty(filter(copy(wins), 'buflisted(winbufnr(v:val)) && getwinvar(v:val, "&buftype") ==# "" && !getwinvar(v:val, "&previewwindow")'))
+    return
+  endif
+  let free = filter(copy(wins), '!getwinvar(v:val, "&winfixbuf") && bufname(winbufnr(v:val)) !~# "^__Tagbar__"')
+  call sort(free, {a, b -> (getwinvar(a, '&buftype') !=# '') - (getwinvar(b, '&buftype') !=# '')})
+  if !empty(free)
+    noautocmd execute free[0] . 'wincmd w'
+  endif
+endfunction
 function! s:QuitIfOnlyPanels() abort
   if getcmdwintype() !=# '' || mode() !=# 'n' && mode() !=# 't'
     return
@@ -1469,7 +1499,9 @@ function! s:QuitIfOnlyPanels() abort
     endif
   endfor
   let unsaved = filter(getbufinfo({'bufmodified': 1}), 'getbufvar(v:val.bufnr, "&buftype") ==# ""')
-  let files = sort(getbufinfo({'buflisted': 1}), {a, b -> b.lastused - a.lastused})
+  " (files only: a listed panel or terminal shown again left only panels, and each try added a window)
+  let files = sort(filter(getbufinfo({'buflisted': 1}), 'getbufvar(v:val.bufnr, "&buftype") ==# ""'),
+        \ {a, b -> b.lastused - a.lastused})
   if get(s:, 'quitting', 0) && empty(unsaved)
     " :q in the last file. (A program in a terminal that did not end in the second vim gives it after
     " the hangup: E947, and vim stayed with the panels alone; it is killed.)
@@ -1867,6 +1899,10 @@ let g:lightline.component_raw = {'buffers': 1}
 " clicking a tab opens that file: Vim's tabline has no click handlers for buffers (only Neovim),
 " so read the name under the mouse and find its buffer (names shown as 's/util.c' when duplicated)
 function! s:Click() abort
+  " (the command-line window keeps the keys: vim's own click, not one opening a tab there, E11)
+  if getcmdwintype() !=# ''
+    return "\<LeftMouse>"
+  endif
   let s:user_resize = reltime()  " a press may start dragging a window edge
   let m = getmousepos()
   " a click on the git marks at a window's right edge: to that change, or, between marks, to that
@@ -2740,6 +2776,15 @@ function! s:Outline() abort
   " tagbar closes itself when it is the last window from a WinEnter autocmd, which vim 9.2 refuses
   " (E1312); s:QuitIfOnlyPanels takes care of that case
   silent! autocmd! TagbarAutoCmds WinEnter *
+  " its update after a pause (CursorHold) runs ctags while vim waits: Ctrl+c typed then stopped the
+  " shell, and vim's E282 (no output to read) stopped at a page of errors; the next pause redoes it
+  let sid = get(getscriptinfo({'name': 'tagbar/autoload/tagbar\.vim$'}), 0, {'sid': 0}).sid
+  if sid && exists('#TagbarAutoCmds#CursorHold#*')
+    autocmd! TagbarAutoCmds CursorHold,CursorHoldI *
+    execute 'autocmd TagbarAutoCmds CursorHold,CursorHoldI * silent! call <SNR>' . sid . '_do_delayed_update()'
+    execute 'autocmd TagbarAutoCmds CursorHold * silent! call <SNR>' . sid
+          \ . "_AutoUpdate(fnamemodify(expand('<afile>'), ':p'), 0)"
+  endif
   call s:Layout()
 endfunction
 function! s:Equalize() abort
@@ -3074,7 +3119,9 @@ function! s:SessionSave() abort
     for w in reverse(range(1, winnr('$')))
       " panels and git's views of a file (diffs, old versions) are not part of the session, nor a
       " new file not saved yet, whose text the session cannot keep: it came back an empty window
-      if winnr('$') > 1 && (getwinvar(w, '&buftype') !=# '' || bufname(winbufnr(w)) =~# '^\a\+://\|^$')
+      " (nor a preview window, :pedit's: it came back an ordinary split)
+      if winnr('$') > 1 && (getwinvar(w, '&buftype') !=# '' || bufname(winbufnr(w)) =~# '^\a\+://\|^$'
+            \ || getwinvar(w, '&previewwindow'))
         execute w . 'close'
       endif
     endfor
@@ -3462,10 +3509,11 @@ function! s:UpdateCheck(...) abort
   call s:UpdateRun(mode ==# 'auto' ? '--get' : '--check', 0)
 endfunction
 " update.sh in the background: its last line said when something is new, or always when asked
-" (the exit a moment later: exit_cb can come before the last of the output)
+" (the exit a moment later: exit_cb can come before the last of the output). It goes on when vim
+" quits: stopped with it, a download longer than the edit never finished, and no look again for a week
 function! s:UpdateRun(arg, asked) abort
   let out = []
-  call job_start([$VIMZIP . '/update.sh', a:arg], {'in_io': 'null', 'err_io': 'out',
+  call job_start([$VIMZIP . '/update.sh', a:arg], {'in_io': 'null', 'err_io': 'out', 'stoponexit': '',
         \ 'out_cb': {_, l -> add(out, l)},
         \ 'exit_cb': {_, st -> timer_start(100, {-> s:UpdateSay(out, st, a:arg, a:asked)})}})
 endfunction
@@ -3517,6 +3565,35 @@ function! s:KeepPanel(win, buf) abort
   execute 'buffer' a:buf
 endfunction
 
+" :e or :e! typed in a side panel, the Markdown preview or the replace list reloaded it: vim emptied
+" it and listed it, a tab named after it (the tree's keys then split the screen into more trees,
+" E36): it leaves the tabs and is drawn again
+function! s:PanelReloaded() abort
+  setlocal nobuflisted
+  if line('$') > 1 || getline(1) !=# ''
+    return
+  endif
+  let &l:filetype = &filetype  " (its highlighting went with the reload)
+  if &filetype ==# 'nerdtree' && exists('b:NERDTree')
+    call b:NERDTree.root.refresh()
+    call b:NERDTree.render()
+  elseif &filetype ==# 'tagbar'
+    let f = tagbar#state#get_current_file(1)
+    if !empty(f) && bufwinid(f.fpath) > 0
+      call win_execute(bufwinid(f.fpath), 'call tagbar#ForceUpdate()')
+    endif
+  elseif &filetype ==# 'vimziptimeline' && bufwinid(s:BufOf(s:tl.file)) > 0
+    let s:tl.at = 0
+    call win_execute(bufwinid(s:BufOf(s:tl.file)), 'call s:TimelineUpdate()')
+  elseif &filetype ==# 'vimzipmdpreview' && exists('b:vimzip_md_source')
+    call s:MdUpdate(b:vimzip_md_source)
+  elseif &filetype ==# 'vimzipreplace' && exists('b:vimzip_replace')
+    " (the list made again: the project searched again)
+    let [r, w] = [b:vimzip_replace, win_getid()]
+    call timer_start(0, {-> [win_execute(w, 'close'), s:ReplaceList(r.find, r.with)]})
+  endif
+endfunction
+
 " :e on a folder: that folder opened in the tree, not an empty tab named after it (whose autosave
 " then failed: "is a directory")
 function! s:OpenDir(buf) abort
@@ -3543,11 +3620,44 @@ function! s:OpenDir(buf) abort
   endif
 endfunction
 
+" the command-line window (q:, typed for :q): Space's keys open or move to other windows, which it
+" does not allow (E11, and a page of errors to Press ENTER through): one line says so instead, and
+" the keys typed after Space are dropped (not run as vim's own there, c changing the command)
+function! s:CmdwinSpace() abort
+  let seq = ''
+  while 1
+    let c = getcharstr()
+    if c ==# "\<Esc>" || c ==# "\<C-c>"
+      return
+    endif
+    let seq .= c
+    if maparg('<Space>' . seq, 'n') !=# '' || mapcheck('<Space>' . seq, 'n') ==# ''
+      break
+    endif
+  endwhile
+  call s:Say('Close the command-line window first (Ctrl+c, or :q)', 'WarningMsg')
+endfunction
+" (and the other keys that open or move to other windows: Tab, Ctrl+p, F3, F4, F5, gr, Ctrl+w v...)
+function! s:CmdwinKeys() abort
+  nnoremap <buffer> <nowait> <silent> <Space> :<C-u>call <SID>CmdwinSpace()<CR>
+  " (Space's whole keys too: typed faster than vim read them, they won over Space alone)
+  let space = map(filter(maplist(), {_, m -> m.mode =~# '^[n ]$' && !m.buffer && m.lhs =~# '^\%(<Space>\| \).'}),
+        \ {_, m -> substitute(substitute(m.lhs, '^ ', '<Space>', ''), '|', '<Bar>', 'g')})
+  for k in ['<Tab>', '<S-Tab>', '<C-p>', '<C-S-f>', '<C-S-e>', '<F2>', '<F3>', '<F4>', '<F5>', '<C-S-b>',
+        \ '<C-M-i>', '<C-S-v>', '<C-S-h>', '<M-F12>', 'gr', 'K', '<C-LeftMouse>', '<C-w>n', '<C-w>v',
+        \ '<C-w>s', '<C-w><C-n>', '<C-w><C-v>', '<C-w><C-s>'] + space
+    execute 'nnoremap <buffer> <nowait> <silent>' k
+          \ ':<C-u>call <SID>Say("Close the command-line window first (Ctrl+c, or :q)", "WarningMsg")<CR>'
+  endfor
+endfunction
+
 augroup vimzip
   autocmd!
+  autocmd CmdwinEnter * call s:CmdwinKeys()
   autocmd BufEnter * if v:vim_did_enter && &buftype ==# '' && isdirectory(expand('<afile>'))
         \ | let s:dirbuf = str2nr(expand('<abuf>')) | call timer_start(0, {-> s:OpenDir(s:dirbuf)}) | endif
   autocmd BufEnter * let s:enter = [win_getid(), bufnr('')] | call timer_start(0, {-> s:KeepPanel(s:enter[0], s:enter[1])})
+  autocmd BufEnter * if &buflisted && index(s:panels + ['vimzipmdpreview', 'vimzipreplace'], &filetype) >= 0 | call s:PanelReloaded() | endif
   autocmd VimEnter * call timer_start(5000, function('s:Prune'))
   autocmd VimEnter * call timer_start(3000, function('s:UpdateCheck'))
   autocmd VimEnter * call s:FastNERDTree()
@@ -3571,10 +3681,12 @@ augroup vimzip
   " git's versions of a file (diffs, blame, history) stay out of the tabs
   " (also one shown again: :split of a loaded buffer lists it, Space gd twice put git's copy in a tab)
   autocmd BufReadPost,BufWinEnter fugitive://* setlocal nobuflisted
+  autocmd BufDelete * call s:TagbarFixbuf()
   autocmd BufWipeout * if exists('#TagbarAutoCmds#BufEnter') && tagbar#inspect('last_alt_bufnr') == expand('<abuf>')
         \ | call timer_start(0, function('s:TagbarAlt')) | endif
   " and so does the history (GV), a buffer named after git's log arguments (p --graph)
   autocmd FileType GV setlocal nobuflisted
+  autocmd FileType GV nnoremap <buffer> <silent> gb :<C-u>call <SID>GvBrowse()<CR>
   " and so do the quickfix and location lists (Tab and Space q would show them in the editor)
   autocmd FileType qf setlocal nobuflisted
   autocmd FileType qf nnoremap <buffer> <silent> <C-v> :<C-u>call <SID>QfOpen('vsplit')<CR>
@@ -5218,6 +5330,10 @@ function! s:Replace(text) abort
     return
   endif
   redraw
+  call s:ReplaceList(find, with)
+endfunction
+function! s:ReplaceList(find, with) abort
+  let [find, with] = [a:find, a:with]
   call s:QuietWrite('wall')
   " (the files the search looks in: hidden ones too, not .git, in order of their paths; long lines
   " shown in part)
@@ -7179,6 +7295,27 @@ nnoremap <silent> <leader>gc :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('cal
 nnoremap <silent> <leader>gb :<C-u>call <SID>EditWin()<Bar>let g:vimzip_blame = !g:vimzip_blame <Bar> call <SID>Blame()<CR>
 nnoremap <silent> <leader>gB :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git blame', 2)<CR>
 " the history (GV): in a repository without a commit yet a line says so (a tab held git's "fatal:")
+" gb in :GV's log: the commit on the web, as its remote's site shows it (GV's own gb, fugitive's
+" :GBrowse, has nothing here to make the link: a page of errors, with a remote or without)
+function! s:GvBrowse() abort
+  let sha = gv#sha()
+  if empty(sha)
+    return
+  endif
+  let remotes = systemlist(FugitiveShellCommand(['remote']))
+  if v:shell_error || empty(remotes)
+    call s:Say('No remote to open the commit on (git remote add origin URL)', 'WarningMsg')
+    return
+  endif
+  let url = trim(system(FugitiveShellCommand(['remote', 'get-url', index(remotes, 'origin') >= 0 ? 'origin' : remotes[0]])))
+  " (git@host:owner/repo.git, ssh://git@host:22/owner/repo, https://user@host/owner/repo.git)
+  let m = matchlist(url, '^\%(\a\+://\)\=\%([^@/]*@\)\=\([^/:]\+\)\%(:\d\+/\|[:/]\)\(.\{-}\)\%(\.git\)\=/\=$')
+  if v:shell_error || empty(m) || url =~# '^/\|^\.\|^file:\|^\a:[\\/]'
+    call s:Say('The remote is not a website: ' . url, 'WarningMsg')
+    return
+  endif
+  call s:LinkOpen(['url', 'https://' . m[1] . '/' . m[2] . (m[1] =~# 'bitbucket' ? '/commits/' : '/commit/') . sha])
+endfunction
 function! s:GitLog(cmd) abort
   if !s:InGit()
     return
@@ -7252,7 +7389,9 @@ function! s:DiffToggle() abort
   endif
 endfunction
 nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>DiffToggle()<CR>
-nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterPreviewHunk)
+" (in a preview window, a file :pedit or gd's list showed: gitgutter took it for its own preview's
+" window and went back to the one it came from, b:source_window, which it had not set: errors)
+nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<Bar>if &previewwindow<Bar>let b:source_window = winnr()<Bar>endif<CR><Plug>(GitGutterPreviewHunk)
 nmap <silent> <leader>ga :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
 nmap <silent> <leader>gu :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
 nmap <silent> <expr> ]c &diff ? ']c' : '<Plug>(GitGutterNextHunk)'
@@ -7380,7 +7519,9 @@ function! s:DebugStarted() abort
   endif
   for b in getbufinfo({'buflisted': 1})
     for sign in sign_getplaced(b.bufnr, {'group': 'vimzip_break'})[0].signs
-      execute 'Break' fnameescape(fnamemodify(b.name, ':p')) . ':' . sign.lnum
+      " (quoted for gdb: a name with a space, escaped for vim, was two words to it, "Garbage
+      " following <location>", and the breakpoint was not set)
+      execute 'Break' '"' . escape(fnamemodify(b.name, ':p') . ':' . sign.lnum, '\"') . '"'
     endfor
   endfor
   call sign_unplace('vimzip_break')

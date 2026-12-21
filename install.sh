@@ -12,7 +12,8 @@
 set -eu
 D=$(dirname "$(readlink -f "$0")")
 BIN=$HOME/.local/bin
-CONF=${XDG_CONFIG_HOME:-$HOME/.config}/vimzip
+# (not $XDG_CONFIG_HOME's: vim reads ~/.config/vimzip, and the choices written there went unread)
+CONF=$HOME/.config/vimzip
 case ${SHELL:-} in
   *zsh) rc=$HOME/.zshrc ;;
   *fish) rc=${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish ;;
