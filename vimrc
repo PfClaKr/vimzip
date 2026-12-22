@@ -2902,10 +2902,13 @@ function! s:TreeFrom() abort
   endif
 endfunction
 
+" a path for NERDTree's commands, which put it between ''
+function! s:TreeArg(path) abort
+  return fnameescape(substitute(a:path, "'", "''", 'g'))
+endfunction
 " the tree on a file or folder, opened if it is not
 function! s:TreeFind(path) abort
-  " (NERDTree puts the name between '')
-  let find = 'silent! NERDTreeFind ' . fnameescape(substitute(a:path, "'", "''", 'g'))
+  let find = 'silent! NERDTreeFind ' . s:TreeArg(a:path)
   let v:errmsg = ''
   execute find
   if v:errmsg !=# '' && exists('b:NERDTree')
@@ -3189,7 +3192,7 @@ function! s:OpenProject(dir) abort
     execute 'silent! source' fnameescape(s:session)
     call s:DropGone()
   endif
-  execute 'NERDTree' fnameescape(getcwd())
+  execute 'NERDTree' s:TreeArg(getcwd())
   wincmd p
   unlet! s:words_file
   let s:words_at = 0
@@ -3625,7 +3628,7 @@ function! s:OpenDir(buf) abort
   elseif stridx(dir, getcwd() . '/') == 0
     call s:TreeFind(dir . '/')
   else
-    execute 'NERDTree' fnameescape(dir)
+    execute 'NERDTree' s:TreeArg(dir)
   endif
 endfunction
 
