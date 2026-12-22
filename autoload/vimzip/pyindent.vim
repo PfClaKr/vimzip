@@ -2,41 +2,84 @@ vim9script
 # The indent of a line of Python as vim's own python#GetIndent has it (see autoload/python.vim), but
 # fast: gg=G took 11 ms a line, a minute for a file of 6000, vim standing still. For each line it searched
 # the 50 above for the bracket around it three times, asking the syntax at each bracket on the way;
-# here each line's brackets are paired by its text, and the syntax asked for those left alone.
+# here a line's brackets are found once, and kept until it or a line above it changes.
 
-# a line's brackets with none to pair with in it, as [closing columns, opening columns], by its text
-var alone: dict<list<list<number>>> = {}
-def Alone(text: string, lnum: number): list<list<number>>
-  var triple = text =~ '"""\|''''''\|\\$'
-  if !triple && has_key(alone, text)
-    return alone[text]
+# by line number: its brackets that are not in a string or a comment and have none to pair with in
+# the line, as [closing columns, opening columns]
+var kept: dict<list<list<number>>> = {}
+var last_kept = 0
+# the text they are of: its buffer, syntax, b:changedtick; and what tells of changes
+var kept_of: list<any> = []
+var tick = 0
+var told = false
+var listener = 0
+def Changed(_: number, start: number, _: number, _: number, _: list<any>)
+  told = true
+  if start > last_kept
+    return
   endif
-  var t = text
-  if !triple && t =~ '["''#]'
-    t = substitute(t, '#.*\|"\%(\\.\|[^"\\]\)*"\|''\%(\\.\|[^''\\]\)*''', (m) => repeat(' ', len(m[0])), 'g')
+  if last_kept - start > 500
+    Forget()
+    return
   endif
+  for l in range(start, last_kept)
+    if has_key(kept, l)
+      remove(kept, l)
+    endif
+  endfor
+  last_kept = start - 1
+enddef
+def Forget()
+  [kept, last_kept] = [{}, 0]
+enddef
+# (the file read again: no change is told of)
+augroup vimzip_pyindent
+  autocmd!
+  autocmd BufReadPost * Forget()
+augroup END
+def Fresh()
+  var of = [bufnr(''), &syntax]
+  if of != kept_of
+    if listener > 0
+      listener_remove(listener)
+    endif
+    listener = listener_add(Changed)
+    [kept, last_kept, kept_of] = [{}, 0, of]
+  else
+    told = false
+    listener_flush()
+    if !told && b:changedtick != tick
+      Forget()
+    endif
+  endif
+  tick = b:changedtick
+enddef
+
+def Alone(lnum: number): list<list<number>>
+  if has_key(kept, lnum)
+    return kept[lnum]
+  endif
+  var text = getline(lnum)
   var closing: list<number> = []
   var opening: list<number> = []
-  var at = match(t, '[][(){}]')
+  var at = match(text, '[][(){}]')
+  # (without a quote or a # in it a line is all in a string or a comment, or none of it)
+  var plain = at >= 0 && text !~ '["''#]' && empty(synstack(lnum, 1))
   while at >= 0
-    if triple && InText(lnum, at + 1)
-      # (where a string of more lines starts or ends: the syntax knows which part is it)
-    elseif stridx('([{', strpart(t, at, 1)) >= 0
+    if !plain && InText(lnum, at + 1)
+      # (in a string or a comment)
+    elseif stridx('([{', strpart(text, at, 1)) >= 0
       add(opening, at + 1)
     elseif !empty(opening)
       remove(opening, -1)
     else
       add(closing, at + 1)
     endif
-    at = match(t, '[][(){}]', at + 1)
+    at = match(text, '[][(){}]', at + 1)
   endwhile
-  if !triple
-    if len(alone) > 5000
-      alone = {}
-    endif
-    alone[text] = [closing, opening]
-  endif
-  return [closing, opening]
+  kept[lnum] = [closing, opening]
+  last_kept = max([last_kept, lnum])
+  return kept[lnum]
 enddef
 def InText(lnum: number, col: number): bool
   for id in synstack(lnum, col)
@@ -52,30 +95,21 @@ enddef
 def Around(lnum: number, from: number, second: bool = false): list<list<number>>
   var need = 0
   var found: list<list<number>> = []
-  var l = lnum - 1
   var last = from <= 50 ? 1 : from - 50
-  while l >= last
-    var text = getline(l)
-    if text =~ '[][(){}]'
-      var [closing, opening] = Alone(text, l)
-      for c in reverse(copy(opening))
-        if InText(l, c)
-          continue
-        elseif need > 0
-          need -= 1
-        else
-          add(found, [l, c])
-          if !second || len(found) == 2
-            return found
-          endif
+  for l in range(lnum - 1, last, -1)
+    var [closing, opening] = Alone(l)
+    for i in range(len(opening) - 1, 0, -1)
+      if need > 0
+        need -= 1
+      else
+        add(found, [l, opening[i]])
+        if !second || len(found) == 2
+          return found
         endif
-      endfor
-      for c in closing
-        need += InText(l, c) ? 0 : 1
-      endfor
-    endif
-    l -= 1
-  endwhile
+      endif
+    endfor
+    need += len(closing)
+  endfor
   return found
 enddef
 
@@ -104,6 +138,7 @@ export def Indent(lnum: number): number
     return 0
   endif
 
+  Fresh()
   # in brackets: under the open one, unless it ends its line
   var around = Around(lnum, lnum, true)
   if !empty(around)
