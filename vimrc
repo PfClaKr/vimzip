@@ -2902,6 +2902,20 @@ function! s:TreeFrom() abort
   endif
 endfunction
 
+" the tree on a file or folder, opened if it is not
+function! s:TreeFind(path) abort
+  " (NERDTree puts the name between '')
+  let find = 'silent! NERDTreeFind ' . fnameescape(substitute(a:path, "'", "''", 'g'))
+  let v:errmsg = ''
+  execute find
+  if v:errmsg !=# '' && exists('b:NERDTree')
+    " (one in folders made since the tree was read, by a save as :e new/dir/x.c or in a terminal:
+    " NERDTree looked for them in what it had read before, and failed)
+    call b:NERDTree.root.refresh()
+    execute find
+  endif
+endfunction
+
 " keep the open tree pointed at the current file, like VSCode's explorer (focus stays in the editor)
 function! s:RevealInTree() abort
   if &buftype !=# '' || !exists('g:NERDTree') || !g:NERDTree.IsOpen()
@@ -2928,16 +2942,7 @@ function! s:RevealInTree() abort
   let s:revealed = f
   let w = win_getid()
   let view = getwininfo(win_getid(g:NERDTree.GetWinNum()))
-  let v:errmsg = ''
-  silent! NERDTreeFind
-  if v:errmsg !=# '' && exists('b:NERDTree')
-    " (a file saved into folders made for it, Save As or :e new/dir/x.c: NERDTree looked for them
-    " in what it had read before, failed, and the file was not shown)
-    " (the file named: from the tree's window, NERDTreeFind looked for the tree itself and moved the
-    " tree's top folder up to find it)
-    call b:NERDTree.root.refresh()
-    execute 'silent! NERDTreeFind' fnameescape(f)
-  endif
+  call s:TreeFind(f)
   " (a file the tree did not show: in the middle of it, as VSCode; vim scrolled only until it
   " showed, at the tree's top or bottom edge)
   if exists('b:NERDTree') && !empty(view) && (line('.') < view[0].topline || line('.') > view[0].botline)
@@ -2955,7 +2960,7 @@ function! s:Explorer() abort
   elseif &buftype ==# '' && stridx(expand('%:p'), getcwd() . '/') == 0 && filereadable(expand('%:p'))
     " (not a new file not saved yet: NERDTree did not find it and made the project's parent folder
     " the tree's top, or in a new folder did not open at all)
-    NERDTreeFind
+    call s:TreeFind(expand('%:p'))
   else
     NERDTreeFocus
   endif
@@ -3618,7 +3623,7 @@ function! s:OpenDir(buf) abort
   if dir ==# getcwd()
     NERDTreeFocus
   elseif stridx(dir, getcwd() . '/') == 0
-    execute 'NERDTreeFind' fnameescape(dir . '/')
+    call s:TreeFind(dir . '/')
   else
     execute 'NERDTree' fnameescape(dir)
   endif
@@ -5282,7 +5287,7 @@ function! s:MultiEdit(op) abort
   call cursor(l, col)
   if a:op ==# 'c'
     " (ahead of what is already typed: a fast typist's letters came first, in normal mode)
-    call feedkeys('"_c' . strchars(text) . 'l', 'ni')
+    call feedkeys('"_c' . strchars(text, 1) . 'l', 'ni')
   elseif col > len(t)
     startinsert!
   else
