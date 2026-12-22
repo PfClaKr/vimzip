@@ -2250,6 +2250,20 @@ function! s:Head(b) abort
   let s:heads[dir] = [stamp, head]
   return head
 endfunction
+" the cursor's column as VSCode counts it: a tab to the next stop, any letter 1 (virtcol() gave 2 on
+" a Hangul letter at the line's start, and a tab's end; it also took 90 ms deep in a 6 MB line)
+function! s:BarCol(win, buf, ts) abort
+  let c = col('.', a:win)
+  let before = c > 2000 ? '' : strpart(get(getbufline(a:buf, line('.', a:win)), 0, ''), 0, c - 1)
+  if before !~# '[^\x20-\x7e]'
+    return c
+  endif
+  let n = 0
+  for ch in split(before, '\zs')
+    let n += ch ==# "\t" ? a:ts - n % a:ts : 1
+  endfor
+  return n + 1
+endfunction
 function! s:BarLayout() abort
   if exists('s:bar_now')
     return s:bar_now  " computed once per refresh for all the status lines (see s:BarRefresh)
@@ -2278,9 +2292,7 @@ function! s:BarLayout() abort
   endif
   let [et, sw, ts] = [getbufvar(b, '&expandtab'), getbufvar(b, '&shiftwidth'), getbufvar(b, '&tabstop')]
   let [fenc, ff, ft] = [getbufvar(b, '&fileencoding'), getbufvar(b, '&fileformat'), getbufvar(b, '&filetype')]
-  " virtcol() measures the line from its start: 90 ms per redraw deep in a 6 MB minified line
-  let c = col('.', e)
-  let items = [printf('Ln %d, Col %d', line('.', e), c > 2000 ? c : virtcol('.', 0, e)),
+  let items = [printf('Ln %d, Col %d', line('.', e), s:BarCol(e, b, ts)),
         \ et ? 'Spaces: ' . (sw ? sw : ts) : 'Tab Size: ' . ts,
         \ toupper(fenc !=# '' ? fenc : &encoding),
         \ get({'unix': 'LF', 'dos': 'CRLF', 'mac': 'CR'}, ff, ff),
