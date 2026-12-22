@@ -5341,12 +5341,12 @@ function! s:ReplaceList(find, with) abort
   let [find, with] = [a:find, a:with]
   call s:QuietWrite('wall')
   " (the files the search looks in: hidden ones too, not .git, in order of their paths; long lines
-  " shown in part)
-  let out = systemlist('rg -n -H --no-heading --color=never --fixed-strings --case-sensitive --hidden --glob "!.git" --sort path -- '
+  " shown in part; -0: the path ends in a NUL, a line end here, not at the first :12: in a file's name)
+  let out = systemlist('rg -n -H -0 --no-heading --color=never --fixed-strings --case-sensitive --hidden --glob "!.git" --sort path -- '
         \ . shellescape(find) . ' .')
   let matches = []
   for l in out
-    let m = matchlist(l, '^\(.\{-}\):\(\d\+\):\(.*\)$')
+    let m = matchlist(l, '^\([^\n]*\)\n\(\d\+\):\(.*\)$')
     if !empty(m) && stridx(m[3], find) >= 0
       call add(matches, [substitute(m[1], '^\./', '', ''), str2nr(m[2]), m[3]])
     endif
@@ -5363,12 +5363,13 @@ function! s:ReplaceList(find, with) abort
   let files = len(uniq(sort(map(copy(matches), 'v:val[0]'))))
   let head = printf('Replace "%s" with "%s": %s in %s.  Enter: replace  dd: leave one out  q: cancel',
         \ find, with, s:Count(len(matches), 'line'), s:Count(files, 'file'))
-  let b:vimzip_replace = {'find': find, 'with': with, 'head': head}
+  let b:vimzip_replace = {'find': find, 'with': with, 'head': head, 'at': {}}
   call setline(1, head)
   let n = 1
   for [f, l, t] in matches
     let n += 1
     let head = f . ':' . l . ': '
+    let b:vimzip_replace.at[head] = [f, l]
     if len(t) > 300
       " (cut at characters, not bytes: half a Hangul letter showed as junk)
       let pre = strpart(t, 0, stridx(t, find))
@@ -5401,19 +5402,23 @@ function! s:ReplaceList(find, with) abort
   nnoremap <buffer> <silent> <Esc> :<C-u>close<CR>
 endfunction
 function! s:ReplaceApply() abort
-  let [find, with] = [b:vimzip_replace.find, b:vimzip_replace.with]
+  let [find, with, at] = [b:vimzip_replace.find, b:vimzip_replace.with, b:vimzip_replace.at]
   let todo = {}
   " (every line but the header: dd on the header too made the first change the one left out)
   for l in filter(getline(1, '$'), 'v:val !=# b:vimzip_replace.head')
-    let m = matchlist(l, '^\(.\{-}\):\(\d\+\): ')
-    if !empty(m)
-      let todo[m[1]] = add(get(todo, m[1], []), str2nr(m[2]))
+    let end = matchend(l, ':\d\+: ')
+    while end > 0 && !has_key(at, strpart(l, 0, end))
+      let end = matchend(l, ':\d\+: ', end)
+    endwhile
+    if end > 0
+      let [f, lnum] = at[strpart(l, 0, end)]
+      let todo[f] = add(get(todo, f, []), lnum)
     endif
   endfor
   close
   let pat = '\V\C' . escape(find, '\')
   let rep = escape(with, '\&~')
-  let [done, files] = [0, 0]
+  let [done, files, failed] = [0, 0, []]
   for [f, lnums] in items(todo)
     let path = fnamemodify(f, ':p')
     let b = s:BufOf(path)
@@ -5430,24 +5435,29 @@ function! s:ReplaceApply() abort
       endif
     else
       " the others on disk (as they are: line endings and encoding kept), then read again if loaded
-      let lines = readfile(path, 'b')
-      for l in lnums
-        if l <= len(lines)
-          let done += len(split(lines[l - 1], pat, 1)) - 1
-          let lines[l - 1] = substitute(lines[l - 1], pat, rep, 'g')
-        endif
-      endfor
-      if writefile(lines, path, 'b') != 0
-        echohl ErrorMsg | echomsg 'Could not write ' . f | echohl None
+      " (one gone since, or not ours to write, is left out: its error stopped the rest half way)
+      try
+        let lines = readfile(path, 'b')
+        for l in lnums
+          if l <= len(lines)
+            let done += len(split(lines[l - 1], pat, 1)) - 1
+            let lines[l - 1] = substitute(lines[l - 1], pat, rep, 'g')
+          endif
+        endfor
+        call writefile(lines, path, 'b')
+      catch
+        let done = before
+        call add(failed, f)
         continue
-      endif
+      endtry
       if b > 0 && bufloaded(b)
         execute 'checktime' b
       endif
     endif
     let files += done > before
   endfor
-  call s:Say(printf('Replaced %d in %s', done, s:Count(files, 'file')))
+  call s:Say(printf('Replaced %d in %s', done, s:Count(files, 'file'))
+        \ . (empty(failed) ? '' : ', could not write ' . join(failed, ', ')), empty(failed) ? 'None' : 'WarningMsg')
 endfunction
 
 nnoremap <silent> <leader>cr :<C-u>call <SID>Rename()<CR>
