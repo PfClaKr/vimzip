@@ -4983,6 +4983,9 @@ function! s:AleMany() abort
     endif
   endfor
 endfunction
+function! VimzipAleMany() abort
+  call s:AleMany()
+endfunction
 function! s:AleNear(w, force) abort
   let b = winbufnr(a:w)
   let all = getbufvar(b, 'vimzip_ale_all', [])
