@@ -1789,6 +1789,10 @@ function! s:FastNERDTree() abort
   endif
 endfunction
 function! s:TreeGitUI() dict abort
+  " (the reading of git's status cut short by a Ctrl+c: -1, not a list; the next one has it)
+  if type(self.next) != v:t_dict
+    let self.next = self.current
+  endif
   if mode() !=# 'n'
     " (until back in normal mode: Esc after typing, or leaving the terminal; insert mode alone
     " was waited for, and colors that came while in the terminal never showed)
