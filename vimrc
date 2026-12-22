@@ -5758,17 +5758,21 @@ function! s:StickyHeads(w) abort
     " (by indent: the def / class lines above with less of it; a blank line at the top has none,
     " the sticky lines went away on each one in a function, so the next line's)
     let ind = indent(nextnonblank(top) ? nextnonblank(top) : top)
-    let l = top - 1
-    while l > 0 && len(heads) < 3
-      let t = getbufline(b, l)[0]
-      if t =~# '\S' && indent(l) < ind
-        let ind = indent(l)
-        if t =~# '^\s*\%(async\s\+\)\=\%(def\|class\)\>'
-          call insert(heads, l)
-        endif
+    let view = winsaveview()
+    call cursor(top, 1)
+    " (searched for, up to a line that is not indented: each line above looked at, to the file's
+    " first, was 0.1 s a scroll step 20000 lines down)
+    while ind > 0 && len(heads) < 3
+      let l = search('^\s*\%<' . (ind + 1) . 'v\S', 'bW', 0, 20)
+      if l == 0
+        break
       endif
-      let l -= 1
+      let ind = indent(l)
+      if getline(l) =~# '^\s*\%(async\s\+\)\=\%(def\|class\)\>'
+        call insert(heads, l)
+      endif
     endwhile
+    call winrestview(view)
     return heads
   endif
   " (no brace between this top and the one before: the same blocks, not searched for again, 4 ms
