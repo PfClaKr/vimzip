@@ -1,0 +1,99 @@
+vim9script
+# A C project without CMake: the include paths guessed for clangd and gcc (see s:GuessIncludes and
+# s:HeaderEntries in vimrc). Compiled: in one with 12000 files this took 0.3 s, vim standing still.
+def Dir(f: string): string
+  var at = strridx(f, '/')
+  return at > 0 ? strpart(f, 0, at) : fnamemodify(f, ':h')
+enddef
+
+# a compile_commands.json's entries: one for each source folder, with the folders that hold headers
+# (and their parents, for "lib/x.h") as include paths; none when there are too many to guess from
+export def Guess(root: string, files: list<string>): list<dict<any>>
+  var incs: dict<bool> = {}
+  var dirs: dict<string> = {}
+  for f in files
+    if f =~? '\.\(h\|hh\|hpp\|hxx\|inl\)$'
+      var d = Dir(f)
+      if !has_key(incs, d)
+        incs[d] = true
+        if stridx(Dir(d), root) == 0
+          incs[Dir(d)] = true
+        endif
+        if len(incs) > 300
+          return []
+        endif
+      endif
+    else
+      dirs[Dir(f)] = f
+    endif
+  endfor
+  if len(dirs) > 2000
+    return []
+  endif
+  var flags = mapnew(sort(keys(incs)), (_, v) => '-I' .. v)
+  return mapnew(values(dirs), (_, f): dict<any> => ({directory: root, file: f,
+    arguments: [f =~? '\.c$' ? 'cc' : 'c++'] + flags + ['-c', f]}))
+enddef
+
+# an entry for each folder with headers but no source: a copy of the nearest source folder's; how
+# many were added
+export def Headers(root: string, db: list<any>): number
+  # (from sources in the project's main language: a C++ header copying a C test's flags was C)
+  var cxx = '\.\(cc\|cpp\|cxx\|c++\|C\|mm\)$'
+  var ncxx = 0
+  var have: dict<any> = {}
+  for e in db
+    ncxx += e.file =~# cxx ? 1 : 0
+    have[fnamemodify(e.file[0] == '/' ? e.file : e.directory .. '/' .. e.file, ':h')] = e
+  endfor
+  var lang = ncxx * 2 > len(db) ? cxx : '\.\(c\|m\)$'
+  var from = filter(copy(have), (_, v) => v.file =~# lang)
+  from = empty(from) ? have : from
+  var folders: dict<bool> = {}
+  for f in systemlist('rg --files -g "*.{h,hh,hpp,hxx,inl}" ' .. shellescape(root))
+    folders[Dir(f)] = true
+  endfor
+  # the nearest source folder: one under the deepest folder the two share (not a test's, if one as
+  # near is not), found by walking up (comparing every pair took a minute on 1,500 folders)
+  var near: dict<any> = {}
+  for [sd, e] in items(from)
+    var p = sd
+    var t = sd =~# '/tests\=\(/\|$\)'
+    while true
+      if has_key(near, p) && (!near[p].test || t)
+        break
+      endif
+      near[p] = {e: e, test: t}
+      var up = fnamemodify(p, ':h')
+      if up == p
+        break
+      endif
+      p = up
+    endwhile
+  endfor
+  var added = 0
+  for d in sort(keys(folders))
+    if has_key(have, d)
+      continue
+    endif
+    var p = d
+    while !has_key(near, p) && fnamemodify(p, ':h') != p
+      p = fnamemodify(p, ':h')
+    endwhile
+    if !has_key(near, p) || added >= 2000
+      break
+    endif
+    var best = near[p].e
+    var e = deepcopy(best)
+    var file = d .. '/vimzip-headers.' .. fnamemodify(best.file, ':e')
+    if has_key(e, 'arguments')
+      map(e.arguments, (_, v) => v ==# best.file ? file : v)
+    elseif has_key(e, 'command')
+      e.command = substitute(e.command, '\V' .. escape(best.file, '\'), escape(file, '&\'), 'g')
+    endif
+    e.file = file
+    add(db, e)
+    added += 1
+  endfor
+  return added
+enddef

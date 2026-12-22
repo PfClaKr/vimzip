@@ -715,35 +715,30 @@ endfunction
 " a compile_commands.json with the folders that hold headers (and their parents, for "lib/x.h")
 " as include paths, one entry per source folder (clangd and ALE use it for the folder's other files)
 function! s:GuessJob(root, dir) abort
-  let files = []
-  return job_start(['rg', '--files', '-t', 'c', '-t', 'cpp', '-t', 'h', a:root], {'in_io': 'null', 'err_io': 'null',
-        \ 'out_cb': {_, l -> add(files, l)}, 'close_cb': {_ -> s:GuessIncludes(a:root, a:dir, files) ? s:CMakeDone(a:root, a:dir, 0) : 0}})
+  let out = tempname()
+  return job_start(['rg', '--files', '--sort', 'path', '-t', 'c', '-t', 'cpp', '-t', 'h', a:root], {'in_io': 'null', 'err_io': 'null',
+        \ 'out_io': 'file', 'out_name': out, 'exit_cb': {_ -> s:Guessed(a:root, a:dir, out)}})
+endfunction
+function! s:Guessed(root, dir, out) abort
+  let files = filereadable(a:out) ? readfile(a:out) : []
+  call delete(a:out)
+  " (the same files as when it was last made, in another session: kept. Each start made it again,
+  " started clangd anew and had gcc check the file a second time, for the same paths)
+  let list = a:dir . '/vimzip-files'
+  if filereadable(a:dir . '/compile_commands.json') && filereadable(list) && readfile(list) ==# files
+    return
+  endif
+  if s:GuessIncludes(a:root, a:dir, files)
+    call s:CMakeDone(a:root, a:dir, 0)
+    call writefile(files, list)
+  endif
 endfunction
 function! s:GuessIncludes(root, dir, ...) abort
-  let files = a:0 ? a:1 : systemlist('rg --files -t c -t cpp -t h ' . shellescape(a:root))
-  let hdr = '\.\(h\|hh\|hpp\|hxx\|inl\)$'
-  let incs = {}
-  for f in filter(copy(files), 'v:val =~? hdr')
-    let d = fnamemodify(f, ':h')
-    let incs[d] = 1
-    if stridx(fnamemodify(d, ':h'), a:root) == 0
-      let incs[fnamemodify(d, ':h')] = 1
-    endif
-    if len(incs) > 300  " (too many to guess from)
-      return 0
-    endif
-  endfor
-  let dirs = {}
-  for f in filter(files, 'v:val !~? hdr')
-    let dirs[fnamemodify(f, ':h')] = f
-  endfor
-  if empty(dirs) || len(dirs) > 2000
+  let db = vimzip#cproj#Guess(a:root, a:0 ? a:1 : systemlist('rg --files -t c -t cpp -t h ' . shellescape(a:root)))
+  if empty(db)
     return 0
   endif
   call mkdir(a:dir, 'p')
-  let flags = map(sort(keys(incs)), '"-I" . v:val')
-  let db = map(values(dirs), {_, f -> {'directory': a:root, 'file': f,
-        \ 'arguments': [f =~? '\.c$' ? 'cc' : 'c++'] + flags + ['-c', f]}})
   call writefile([json_encode(db)], a:dir . '/compile_commands.json')
   return 1
 endfunction
@@ -758,57 +753,7 @@ function! s:HeaderEntries(root, json) abort
   catch
     return
   endtry
-  " (from sources in the project's main language: a C++ header copying a C test's flags was C)
-  let cxx = '\.\(cc\|cpp\|cxx\|c++\|C\|mm\)$'
-  let lang = len(filter(copy(db), 'v:val.file =~# cxx')) * 2 > len(db) ? cxx : '\.\(c\|m\)$'
-  let have = {}
-  for e in db
-    let have[fnamemodify(e.file =~# '^/' ? e.file : e.directory . '/' . e.file, ':h')] = e
-  endfor
-  let from = filter(copy(have), 'v:val.file =~# lang')
-  let from = empty(from) ? have : from
-  let dirs = uniq(sort(map(systemlist('rg --files -g "*.{h,hh,hpp,hxx,inl}" ' . shellescape(a:root)), 'fnamemodify(v:val, ":h")')))
-  " the nearest source folder: one under the deepest folder the two share (not a test's, if one as
-  " near is not), found by walking up (comparing every pair took a minute on 1,500 folders)
-  let test = '/tests\=\(/\|$\)'
-  let near = {}
-  for [sd, e] in items(from)
-    let [p, t] = [sd, sd =~# test]
-    while 1
-      let cur = get(near, p, {})
-      if !empty(cur) && (!cur.test || t)
-        break
-      endif
-      let near[p] = {'e': e, 'test': t}
-      let up = fnamemodify(p, ':h')
-      if up ==# p
-        break
-      endif
-      let p = up
-    endwhile
-  endfor
-  let added = 0
-  for d in filter(dirs, '!has_key(have, v:val)')[: 1999]
-    let p = d
-    while !has_key(near, p) && fnamemodify(p, ':h') !=# p
-      let p = fnamemodify(p, ':h')
-    endwhile
-    let best = get(near, p, {'e': {}}).e
-    if empty(best)
-      break
-    endif
-    let e = deepcopy(best)
-    let file = d . '/vimzip-headers.' . fnamemodify(best.file, ':e')
-    if has_key(e, 'arguments')
-      call map(e.arguments, 'v:val ==# best.file ? file : v:val')
-    elseif has_key(e, 'command')
-      let e.command = substitute(e.command, '\V' . escape(best.file, '\'), escape(file, '&\'), 'g')
-    endif
-    let e.file = file
-    call add(db, e)
-    let added += 1
-  endfor
-  if added
+  if vimzip#cproj#Headers(a:root, db)
     call writefile([json_encode(db)], a:json)
   endif
 endfunction
