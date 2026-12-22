@@ -6356,6 +6356,10 @@ endfunction
 " (each mark looked for in the next 1 KB, not the rest of the line: a minified file pasted in, 240 KB
 " with a * every few words, took minutes, vim frozen, as the line was copied and searched again for
 " each mark; a paragraph is cut at 20000 letters)
+" a letter right before or after _marked_ text: part of a name, in Korean too (함수_이름_변경)
+function! s:MdInWord(before, after) abort
+  return index([0, 1, 3], charclass(matchstr(a:before, '.$'))) < 0 || index([0, 1, 3], charclass(matchstr(a:after, '^.'))) < 0
+endfunction
 function! s:MdInline(text) abort
   " (no mark in it, as most lines of prose: as it is, without each mark tried at each place; a long
   " file's preview took seconds, again as typing paused)
@@ -6454,6 +6458,9 @@ function! s:MdInline(text) abort
       continue
     endif
     let m = matchlist(t, '^\(\*\*\|__\)\(\S.\{-}\)\1')
+    if !empty(m) && m[1] ==# '__' && s:MdInWord(out, strpart(t, len(m[0])))
+      let m = []
+    endif
     if empty(m)
       let m = matchlist(t, '^\(\~\~\)\(\S.\{-}\)\~\~')
     endif
@@ -6468,8 +6475,12 @@ function! s:MdInline(text) abort
     " (* also inside a word, as Markdown has it; _ not: snake_case_names)
     let m = matchlist(t, '^\(\*\)\(\S.\{-}\S\|\S\)\*')
     if empty(m)
-      let m = matchlist(t, '^\(_\)\(\S.\{-}\)_\%(\w\)\@!')
-      let m = !empty(m) && (out ==# '' || out[-1:] !~# '\w') ? m : []
+      " (up to the first _ no letter follows)
+      let end = t =~# '^_\S' && !s:MdInWord(out, '') ? match(t, '_', 2) : -1
+      while end > 0 && s:MdInWord('', strpart(t, end + 1))
+        let end = match(t, '_', end + 1)
+      endwhile
+      let m = end > 0 ? [strpart(t, 0, end + 1), '_', strpart(t, 1, end - 1)] : []
     endif
     if !empty(m)
       let [inner, ip] = s:MdInline(m[2])
