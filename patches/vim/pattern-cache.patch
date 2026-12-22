@@ -1,0 +1,303 @@
+diff --git a/src/eval.c b/src/eval.c
+index a9351bf..248ae2d 100644
+--- a/src/eval.c
++++ b/src/eval.c
+@@ -3216,11 +3216,11 @@ set_context_for_expression(
+ }
+ 
+ /*
+- * Cache with the compiled program of the last pattern used by
++ * Cache with the compiled programs of the last patterns used by
+  * pattern_match() and the match functions.  Script loops often evaluate the
+  * same pattern many times; reusing the program avoids compiling it for
+  * every evaluation.  The cache owns the program only between uses:
+- * eval_regcomp() hands it to the caller and empties the cache, and
++ * eval_regcomp() hands it to the caller and empties the entry, and
+  * eval_regfree() adopts the program the caller ends up with.  Thus when
+  * executing replaced the program (the automatic engine falling back to
+  * backtracking frees the original) no freed program is left behind in the
+@@ -3232,13 +3232,22 @@ set_context_for_expression(
+  * RE_MAGIC + RE_STRING and 'cpoptions' made empty, as every caller here
+  * does; both functions check these conditions and fall back to plain
+  * compilation and freeing when they do not hold.
+- * eval_prog_pat and eval_prog_enc are non-NULL whenever eval_prog_cache is
+- * non-NULL.
++ * "pat" and "enc" are non-NULL whenever "prog" is non-NULL.
+  */
+-static regprog_T    *eval_prog_cache = NULL;
+-static char_u	    *eval_prog_pat = NULL;	// pattern it was compiled for
+-static char_u	    *eval_prog_enc = NULL;	// 'encoding' when compiled
+-static long	    eval_prog_re;		// 'regexpengine' when compiled
++typedef struct
++{
++    regprog_T	*prog;
++    char_u	*pat;		// pattern it was compiled for
++    hash_T	hash;		// hash value of "pat"
++    char_u	*enc;		// 'encoding' when compiled
++    long	re;		// 'regexpengine' when compiled
++    long_u	used;		// when it was last used
++} evalprog_T;
++// A script goes from one pattern to the next: with a single entry about every
++// use compiled its pattern again.
++#define EVAL_PROG_COUNT 100
++static evalprog_T   eval_progs[EVAL_PROG_COUNT];
++static long_u	    eval_prog_used = 0;
+ // State sampled by eval_regcomp() for the eval_regfree() call that gives the
+ // program back: user code run in between, e.g. an object's string() method
+ // invoked by match() on a list, can change these options, and then the
+@@ -3277,6 +3286,24 @@ eval_prog_volatile(char_u *pat)
+     return false;
+ }
+ 
++/*
++ * Find the cache entry for pattern "pat" with hash value "hash".  Returns NULL
++ * when there is none.
++ */
++    static evalprog_T *
++eval_prog_find(char_u *pat, hash_T hash)
++{
++    for (int i = 0; i < EVAL_PROG_COUNT; ++i)
++    {
++	evalprog_T  *ep = &eval_progs[i];
++
++	if (ep->pat != NULL && ep->hash == hash && STRCMP(ep->pat, pat) == 0
++						&& STRCMP(ep->enc, p_enc) == 0)
++	    return ep;
++    }
++    return NULL;
++}
++
+ /*
+  * Compile pattern "pat" like vim_regcomp(pat, RE_MAGIC + RE_STRING) would,
+  * but reuse the cached program when it was compiled for the same pattern.
+@@ -3286,6 +3313,7 @@ eval_prog_volatile(char_u *pat)
+ eval_regcomp(char_u *pat)
+ {
+     regprog_T	*prog;
++    evalprog_T	*ep;
+ 
+     // Sample the option state the key covers, eval_regfree() checks that it
+     // did not change while the caller was using the program.
+@@ -3296,17 +3324,15 @@ eval_regcomp(char_u *pat)
+ 	// out: its eval_regfree() must drop it instead of caching it.
+ 	eval_prog_reentered = TRUE;
+ 
+-    if (eval_prog_cache != NULL
+-	    && *p_cpo == NUL
+-	    && eval_prog_cache->re_flags == RE_MAGIC + RE_STRING
+-	    && eval_prog_re == p_re
+-	    && STRCMP(eval_prog_pat, pat) == 0
+-	    && STRCMP(eval_prog_enc, p_enc) == 0)
++    ep = *p_cpo == NUL ? eval_prog_find(pat, hash_hash(pat)) : NULL;
++    if (ep != NULL && ep->prog != NULL
++	    && ep->prog->re_flags == RE_MAGIC + RE_STRING
++	    && ep->re == p_re)
+     {
+-	prog = eval_prog_cache;
++	prog = ep->prog;
+ 	// The caller now owns the program, eval_regfree() adopts the
+ 	// program the caller ends up with.
+-	eval_prog_cache = NULL;
++	ep->prog = NULL;
+     }
+     else
+ 	prog = vim_regcomp(pat, RE_MAGIC + RE_STRING);
+@@ -3323,7 +3349,9 @@ eval_regcomp(char_u *pat)
+     void
+ eval_regfree(char_u *pat, regprog_T *prog)
+ {
+-    int	    reentered = eval_prog_reentered;
++    int		reentered = eval_prog_reentered;
++    evalprog_T	*ep;
++    hash_T	hash;
+ 
+     if (eval_prog_busy > 0 && --eval_prog_busy == 0)
+ 	eval_prog_reentered = FALSE;
+@@ -3338,8 +3366,9 @@ eval_regfree(char_u *pat, regprog_T *prog)
+ 	vim_regfree(prog);
+ 	return;
+     }
+-    if (eval_prog_pat == NULL || STRCMP(eval_prog_pat, pat) != 0
+-	    || STRCMP(eval_prog_enc, p_enc) != 0)
++    hash = hash_hash(pat);
++    ep = eval_prog_find(pat, hash);
++    if (ep == NULL)
+     {
+ 	char_u	*pat_copy;
+ 	char_u	*enc_copy;
+@@ -3361,27 +3390,36 @@ eval_regfree(char_u *pat, regprog_T *prog)
+ 	    vim_regfree(prog);
+ 	    return;
+ 	}
+-	vim_free(eval_prog_pat);
+-	vim_free(eval_prog_enc);
+-	eval_prog_pat = pat_copy;
+-	eval_prog_enc = enc_copy;
+-    }
+-    // On a cache miss eval_regcomp() left the previous program in the
+-    // cache, and a nested evaluation may have stored another one: keep the
+-    // most recent program.
+-    vim_regfree(eval_prog_cache);
+-    eval_prog_cache = prog;
+-    eval_prog_re = eval_compile_re;
++	// Use the entry that was not used for the longest time.
++	ep = &eval_progs[0];
++	for (int i = 1; i < EVAL_PROG_COUNT; ++i)
++	    if (eval_progs[i].used < ep->used)
++		ep = &eval_progs[i];
++	vim_free(ep->pat);
++	vim_free(ep->enc);
++	ep->pat = pat_copy;
++	ep->enc = enc_copy;
++	ep->hash = hash;
++    }
++    // There can be another program here: of the pattern the entry was for, or
++    // stored by a nested evaluation.  Keep the most recent program.
++    vim_regfree(ep->prog);
++    ep->prog = prog;
++    ep->re = eval_compile_re;
++    ep->used = ++eval_prog_used;
+ }
+ 
+ #if defined(EXITFREE)
+     void
+ free_eval_regcomp_cache(void)
+ {
+-    vim_regfree(eval_prog_cache);
+-    eval_prog_cache = NULL;
+-    VIM_CLEAR(eval_prog_pat);
+-    VIM_CLEAR(eval_prog_enc);
++    for (int i = 0; i < EVAL_PROG_COUNT; ++i)
++    {
++	vim_regfree(eval_progs[i].prog);
++	eval_progs[i].prog = NULL;
++	VIM_CLEAR(eval_progs[i].pat);
++	VIM_CLEAR(eval_progs[i].enc);
++    }
+     eval_prog_busy = 0;
+     eval_prog_reentered = FALSE;
+ }
+diff --git a/src/regexp.c b/src/regexp.c
+index 6a83bc6..d221f7f 100644
+--- a/src/regexp.c
++++ b/src/regexp.c
+@@ -3174,6 +3174,8 @@ free_regexp_stuff(void)
+     vim_free(nfa_stack);    // NFA fragment stack, reused across compilations
+     nfa_stack = NULL;
+     nfa_stack_len = 0;
++    VIM_CLEAR(nfa_listbuf[0]);
++    VIM_CLEAR(nfa_listbuf[1]);
+ }
+ #endif
+ 
+diff --git a/src/regexp.h b/src/regexp.h
+index 1d97779..a6db45e 100644
+--- a/src/regexp.h
++++ b/src/regexp.h
+@@ -117,8 +117,6 @@ typedef struct
+     char_u		*pattern;
+     int			nsubexp;	// number of ()
+     int			nstate;
+-    void		*listbuf[2];	// cached list buffers for
+-					// nfa_regmatch()
+     nfa_state_T		state[1];	// actually longer..
+ } nfa_regprog_T;
+ 
+diff --git a/src/regexp_nfa.c b/src/regexp_nfa.c
+index c214be4..ec9ac9c 100644
+--- a/src/regexp_nfa.c
++++ b/src/regexp_nfa.c
+@@ -2970,6 +2970,14 @@ typedef struct Frag Frag_T;
+ static Frag_T *nfa_stack;
+ static int nfa_stack_len;
+ 
++// List buffers for nfa_regmatch(), reused by the next match of whatever
++// pattern; freed in free_regexp_stuff().  With many states they are big:
++// allocated for each match, musl's malloc() gets them from the system and gives
++// them back every time.
++static void *nfa_listbuf[2];
++static size_t nfa_listbuf_size;
++#define NFA_LISTBUF_MAX (4 * 1024 * 1024)
++
+ /*
+  * Initialize a Frag_T struct and return it.
+  */
+@@ -5770,6 +5778,7 @@ nfa_regmatch(
+ {
+     int		result = FALSE;
+     size_t	size = 0;
++    size_t	bufsize;
+     int		flag = 0;
+     int		go_to_nextline = FALSE;
+     nfa_thread_T *t;
+@@ -5812,17 +5821,19 @@ nfa_regmatch(
+     // Allocate memory for the lists of nodes.
+     size = (prog->nstate + 1) * sizeof(nfa_thread_T);
+ 
+-    // Reuse cached list buffers from prog when available (top-level call).
+-    // Recursive calls must allocate their own buffers.
+-    if (toplevel && prog->listbuf[0] != NULL)
++    // Reuse the list buffers of an earlier match when not in use and big
++    // enough.
++    if (nfa_listbuf[0] != NULL && nfa_listbuf_size >= size)
+     {
+-	list[0].t = (nfa_thread_T *)prog->listbuf[0];
+-	list[1].t = (nfa_thread_T *)prog->listbuf[1];
+-	prog->listbuf[0] = NULL;
+-	prog->listbuf[1] = NULL;
++	list[0].t = (nfa_thread_T *)nfa_listbuf[0];
++	list[1].t = (nfa_thread_T *)nfa_listbuf[1];
++	bufsize = nfa_listbuf_size;
++	nfa_listbuf[0] = NULL;
++	nfa_listbuf[1] = NULL;
+     }
+     else
+     {
++	bufsize = size;
+ 	list[0].t = alloc(size);
+ 	list[1].t = alloc(size);
+     }
+@@ -7227,12 +7238,20 @@ nextchar:
+ #endif
+ 
+ theend:
+-    // Cache list buffers in prog for reuse, or free if prog already has
+-    // cached buffers (recursive call case).
+-    if (prog->listbuf[0] == NULL && list[0].t != NULL && list[1].t != NULL)
++    // Keep the list buffers for the next match, or free them if there already
++    // are bigger ones (recursive call) or they are very big.  A list that was
++    // made longer has its own size.
++    for (int i = 0; i < 2; ++i)
++	if (list[i].len > prog->nstate + 1)
++	    bufsize = MIN(bufsize, list[i].len * sizeof(nfa_thread_T));
++    if (list[0].t != NULL && list[1].t != NULL && bufsize <= NFA_LISTBUF_MAX
++	    && (nfa_listbuf[0] == NULL || nfa_listbuf_size < bufsize))
+     {
+-	prog->listbuf[0] = list[0].t;
+-	prog->listbuf[1] = list[1].t;
++	vim_free(nfa_listbuf[0]);
++	vim_free(nfa_listbuf[1]);
++	nfa_listbuf[0] = list[0].t;
++	nfa_listbuf[1] = list[1].t;
++	nfa_listbuf_size = bufsize;
+     }
+     else
+     {
+@@ -7593,8 +7612,6 @@ nfa_regcomp(char_u *expr, int re_flags)
+ 	goto fail;
+     state_ptr = prog->state;
+     prog->re_in_use = FALSE;
+-    prog->listbuf[0] = NULL;
+-    prog->listbuf[1] = NULL;
+ 
+     /*
+      * PASS 2
+@@ -7670,8 +7687,6 @@ nfa_regfree(regprog_T *prog)
+ 
+     vim_free(((nfa_regprog_T *)prog)->match_text);
+     vim_free(((nfa_regprog_T *)prog)->pattern);
+-    vim_free(((nfa_regprog_T *)prog)->listbuf[0]);
+-    vim_free(((nfa_regprog_T *)prog)->listbuf[1]);
+     vim_free(prog);
+ }
+ 

@@ -1,0 +1,16 @@
+diff --git a/src/vim.h b/src/vim.h
+index 6df208b..a83c8e6 100644
+--- a/src/vim.h
++++ b/src/vim.h
+@@ -970,9 +970,9 @@ extern int *dyn_libintl_nl_msg_cat_cntr;
+ 
+ #ifdef FEAT_SYN_HL
+ # define SST_MIN_ENTRIES 150	// minimal size for state stack array
+-# define SST_MAX_ENTRIES 1000	// maximal size for state stack array
++# define SST_MAX_ENTRIES 2000	// maximal size for state stack array
+ # define SST_FIX_STATES	 7	// size of sst_stack[].
+-# define SST_DIST	 16	// normal distance between entries
++# define SST_DIST	 1	// normal distance between entries
+ # define SST_INVALID	((synstate_T *)-1)	// invalid syn_state pointer
+ 
+ # define HL_CONTAINED	0x01	// not used on toplevel
