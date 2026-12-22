@@ -18,7 +18,7 @@ function! ale#lsp#CreateMessageData(message) abort
   endif
   let [id, data] = s:Create(message)
   if message[1] ==# 'textDocument/completion' || message[1] ==# 'textDocument/diagnostic'
-    let s:asked[id] = message[2].textDocument.uri
+    let s:asked[id] = [message[1], message[2].textDocument.uri]
   endif
   return [id, data]
 endfunction
@@ -37,6 +37,16 @@ function! ale#lsp#ReadMessageData(data) abort
   return [rest, messages]
 endfunction
 
+" the problems a server sent for a file, their columns in bytes
+function! ale#lsp#DiagnosticsIn(diagnostics, uri) abort
+  let s:texts = {}
+  try
+    call s:Items(a:diagnostics, a:uri)
+  catch
+  endtry
+  let s:texts = {}
+endfunction
+
 " a file's lines, as in vim where it is open; none when it is all ASCII, where the columns agree
 let s:texts = {}
 function! s:Text(file) abort
@@ -50,27 +60,28 @@ endfunction
 function! s:Units(text, bytes) abort
   return utf16idx(a:text, min([a:bytes, len(a:text)]), 1) + max([0, a:bytes - len(a:text)])
 endfunction
-function! s:Bytes(text, units) abort
-  let n = byteidxcomp(a:text, a:units, 1)
-  return n >= 0 ? n : len(a:text) + a:units - strutf16len(a:text, 1)
-endfunction
+def s:Bytes(text: string, units: number): number
+  var n = byteidxcomp(text, units, true)
+  return n >= 0 ? n : len(text) + units - strutf16len(text, true)
+enddef
 
 " LSP: a range's places ({line, character} from 0); tsserver: {line, offset} from 1
-function! s:Range(lines, range, How) abort
-  if empty(a:lines) || type(a:range) != v:t_dict
+" (compiled: called for each problem, twice)
+def s:Range(lines: list<string>, range: any, How: func)
+  if empty(lines) || type(range) != v:t_dict
     return
   endif
   for at in ['start', 'end']
-    let p = get(a:range, at, {})
+    var p = get(range, at, {})
     if type(p) != v:t_dict
       continue
-    elseif has_key(p, 'character') && p.line < len(a:lines)
-      let p.character = a:How(a:lines[p.line], p.character)
-    elseif has_key(p, 'offset') && p.line <= len(a:lines)
-      let p.offset = a:How(a:lines[p.line - 1], p.offset - 1) + 1
+    elseif has_key(p, 'character') && p.line < len(lines)
+      p.character = How(lines[p.line], p.character)
+    elseif has_key(p, 'offset') && p.line <= len(lines)
+      p.offset = How(lines[p.line - 1], p.offset - 1) + 1
     endif
   endfor
-endfunction
+enddef
 
 " ─── to the server ───────────────────────────────────────────────────────────────────────────────
 function! s:Out(params) abort
@@ -102,14 +113,15 @@ function! s:In(message) abort
   if has_key(m, 'body')
     call s:TsIn(m.body, '')
   elseif get(m, 'method', '') ==# 'textDocument/publishDiagnostics'
-    " (a file not open here shows none)
-    if bufloaded(ale#util#ToResource(m.params.uri))
-      call s:Items(m.params.diagnostics, m.params.uri)
-    endif
+    " (in ale/lsp_linter.vim, which leaves out the ones sent again)
   elseif get(m, 'method', '') ==# 'workspace/applyEdit'
     call s:Edit(m.params.edit)
   elseif !has_key(m, 'method') && has_key(m, 'result')
-    let uri = has_key(s:asked, get(m, 'id', '')) ? remove(s:asked, m.id) : ''
+    let [method, uri] = has_key(s:asked, get(m, 'id', '')) ? remove(s:asked, m.id) : ['', '']
+    if method ==# 'textDocument/diagnostic'
+      let m.vimzip_uri = uri  " (as publishDiagnostics)
+      return
+    endif
     if type(m.result) == v:t_list
       call s:Items(m.result, uri)
     elseif type(m.result) == v:t_dict

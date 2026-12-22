@@ -12,3 +12,9 @@ function! ale#engine#FixLocList(buffer, linter_name, from_other_source, loclist)
   endif
   return s:Fix(a:buffer, a:linter_name, a:from_other_source, list)
 endfunction
+
+" (given the linter itself for an answer of 'unchanged', which matched no name: checking for ever)
+let s:Inactive = funcref('ale#engine#MarkLinterInactive')
+function! ale#engine#MarkLinterInactive(info, linter) abort
+  call s:Inactive(a:info, type(a:linter) == v:t_dict ? a:linter.name : a:linter)
+endfunction

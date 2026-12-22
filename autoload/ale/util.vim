@@ -1,0 +1,33 @@
+" ALE's own file of this name, with the order of two problems worked out by a compiled function:
+" a file's problems are sorted three times for each result, and with 650 of them that was 0.2 s
+runtime pack/vimzip/start/ale/autoload/ale/util.vim
+
+def! ale#util#LocItemCompare(left: dict<any>, right: dict<any>): number
+  if left.bufnr != right.bufnr
+    return left.bufnr < right.bufnr ? -1 : 1
+  endif
+  if left.bufnr == -1 && left.filename !=# right.filename
+    return left.filename <# right.filename ? -1 : 1
+  endif
+  if left.lnum != right.lnum
+    return left.lnum < right.lnum ? -1 : 1
+  endif
+  if left.col != right.col
+    return left.col < right.col ? -1 : 1
+  endif
+  if !has_key(left, 'type') || !has_key(right, 'type')
+    return 0
+  endif
+  if left.type ==# right.type && get(left, 'sub_type', '') ==# get(right, 'sub_type', '')
+    return 0
+  endif
+  var [a, b] = [ale#util#GetItemPriority(left), ale#util#GetItemPriority(right)]
+  return a < b ? -1 : a > b ? 1 : 0
+enddef
+def! ale#util#LocItemCompareWithText(left: dict<any>, right: dict<any>): number
+  var n = ale#util#LocItemCompare(left, right)
+  if n != 0 || left.text ==# right.text
+    return n
+  endif
+  return left.text <# right.text ? -1 : 1
+enddef
