@@ -39,6 +39,9 @@ packadd! matchit
 " the line that opened it (vim's own: two steps in, the closing one with the last line, so Enter in
 " a {} that closed itself put the } at the items' depth)
 let g:python_indent = {'open_paren': 'shiftwidth()', 'closed_paren_align_last_line': v:false}
+" Vim script: vim gives up on finding a line's block after 0.1 s, and gg=G on a busy computer indented
+" a tenth of the lines wrongly
+let g:vim_indent = {'searchpair_timeout': 2000}
 filetype plugin indent on
 syntax on
 
@@ -94,6 +97,9 @@ function! s:DetectIndent() abort
 endfunction
 augroup vimzip_indent
   autocmd!
+  autocmd FileType yaml,ruby call vimzip#indent#Faster(expand('<amatch>'))
+  autocmd FileType javascript,javascriptreact if &l:indentexpr ==# 'GetJavascriptIndent()'
+        \ | setlocal indentexpr=vimzip#indent#Javascript() | endif
   autocmd BufReadPost * call s:DetectIndent()
   " a file opened again starts where it was left (vim's defaults.vim does this, which -u skips);
   " not a commit message, which is new each time
