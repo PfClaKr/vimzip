@@ -74,7 +74,19 @@ export def BracketsPaint(top: number, bot: number, from: number, known: dict<any
     endfor
   endif
   var depth = from
+  var folded = 0
   for l in range(top, bot)
+    if l <= folded
+      continue
+    elseif l == folded + 1
+      depth = has_key(depths, l) ? depths[l] : DepthAt(l, 500)
+    endif
+    if foldclosed(l) > 0
+      # (not the lines in a closed fold: a comparison's, thousands of them, took 0.6 s to color, and
+      # had vim go over a match for each from then on)
+      folded = foldclosedend(l)
+      continue
+    endif
     depths[l] = depth
     var brackets = BracketsOf(l, known)
     if empty(brackets) && !has_key(have, l)
@@ -106,7 +118,9 @@ export def BracketsPaint(top: number, bot: number, from: number, known: dict<any
     endfor
     have[l] = [at, ids]
   endfor
-  depths[bot + 1] = depth
+  if folded < bot
+    depths[bot + 1] = depth
+  endif
   w:vimzip_brackets = have
 enddef
 
@@ -172,4 +186,43 @@ def BracesOf(l: number, known: dict<any>): list<any>
     known[key] = found
   endif
   return known[key]
+enddef
+
+# how many brackets are open where a line starts
+# (without asking the syntax, only strings on one line and comments taken out: a bracket missed up
+# there shifts the colors at worst)
+export def DepthAt(top: number, above: number = 4000): number
+  var depth = 0
+  var open = 0
+  var l = top - 1
+  var last = max([0, top - above])
+  while l > last && depth < 30
+    var t = getline(l)
+    if t =~ '["''`]\|//\|/\*' && len(t) <= 1000
+      t = substitute(t, '"\%(\\.\|[^"\\]\)*"\|''\%(\\.\|[^''\\]\)*''\|`[^`]*`\|/\*.\{-}\*/\|//.*', ' ', 'g')
+    endif
+    var found: list<number> = []
+    var before = depth
+    var at = len(t) > 1000 ? -1 : match(t, '[()[\]{}]')
+    while at >= 0
+      add(found, stridx('([{', strpart(t, at, 1)) >= 0 ? 1 : -1)
+      at = match(t, '[()[\]{}]', at + 1)
+    endwhile
+    for n in reverse(found)
+      if n < 0
+        open += 1
+      elseif open > 0
+        open -= 1
+      else
+        depth += 1
+      endif
+    endfor
+    # (a line that is not indented opens a definition, or ends one: nothing around it to look for,
+    # which would go over the whole file above)
+    if depth > before && t =~ '^\S' || depth == 0 && open == 1 && t[0] == '}'
+      return depth
+    endif
+    l -= 1
+  endwhile
+  return depth
 enddef

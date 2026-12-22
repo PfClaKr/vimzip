@@ -5740,21 +5740,7 @@ function! s:BracketsHere() abort
     let depth = vimzip#view#BracketsDepthBack(top, known, depths)
   endif
   if depth < 0
-    " else the brackets open around it, searched for
-    let view = winsaveview()
-    call cursor(top, 1)
-    let depth = 0
-    let start = reltime()
-    " (without asking the syntax: a bracket in a string up there shifts the colors at worst)
-    while depth < 30 && reltimefloat(reltime(start)) < 0.02 && searchpair('[([{]', '', '[)\]}]', 'bW', '', 0, 10) > 0
-      let depth += 1
-      " (one on a line that is not indented opens a definition: nothing around it to look for, which
-      " would scan the whole file above)
-      if indent('.') == 0
-        break
-      endif
-    endwhile
-    call winrestview(view)
+    let depth = vimzip#view#DepthAt(top)
   endif
   call vimzip#view#BracketsPaint(top, bot, depth, known, depths)
 endfunction
