@@ -1746,6 +1746,9 @@ function! s:NERDTreeRenderInto(node, depth, drawText, out) abort
     endif
   endif
 endfunction
+function! s:NERDTreePathStr(...) dict abort
+  return a:0 && !empty(a:1) ? call(s:nerdtree_str, a:000, self) : '/' . join(self.pathSegments, '/')
+endfunction
 function! s:FastNERDTree() abort
   if exists('*nerdtree#echo') && !exists('s:nerdtree_echo')
     let s:nerdtree_echo = 1
@@ -1758,6 +1761,18 @@ function! s:FastNERDTree() abort
         redraw
         echomsg 'NERDTree: ' . a:msg
       endif
+    endfunction
+  endif
+  if exists('*nerdtree#slash') && exists('g:NERDTreePath') && !exists('s:nerdtree_str')
+    " (each path was put together again some six times a file, each time asking whether this is
+    " Windows: a third of opening a folder)
+    let s:nerdtree_str = g:NERDTreePath.str
+    let g:NERDTreePath.str = function('s:NERDTreePathStr')
+    function! nerdtree#slash() abort
+      return '/'
+    endfunction
+    function! nerdtree#runningWindows() abort
+      return 0
     endfunction
   endif
   if exists('g:NERDTreeDirNode') && exists('g:NERDTreeFileNode') && !exists('s:nerdtree_sort')
@@ -2921,14 +2936,19 @@ endfunction
 " the tree on a file or folder, opened if it is not
 function! s:TreeFind(path) abort
   let find = 'silent! NERDTreeFind ' . s:TreeArg(a:path)
-  let v:errmsg = ''
   execute find
-  if v:errmsg !=# '' && exists('b:NERDTree')
+  if exists('b:NERDTree') && !s:TreeAt(a:path)
     " (one in folders made since the tree was read, by a save as :e new/dir/x.c or in a terminal:
     " NERDTree looked for them in what it had read before, and failed)
     call b:NERDTree.root.refresh()
     execute find
   endif
+endfunction
+" is the tree's cursor on the file? (v:errmsg said no after a harmless error too, and the whole tree
+" was read again, 0.3 s in a large project)
+function! s:TreeAt(path) abort
+  let n = g:NERDTreeFileNode.GetSelected()
+  return !empty(n) && resolve(n.path.str()) ==# resolve(fnamemodify(a:path, ':p'))
 endfunction
 
 " keep the open tree pointed at the current file, like VSCode's explorer (focus stays in the editor)

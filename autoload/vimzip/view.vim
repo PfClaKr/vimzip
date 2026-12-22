@@ -119,7 +119,9 @@ export def BraceHeads(top: number, known: dict<any>): list<number>
   w:vimzip_heads_more = false
   var start = reltime()
   var l = top - 1
-  while l > 0 && (l % 50 != 0 || reltimefloat(reltime(start)) < 0.02)
+  # (not further up than that: a long JSON list has nothing around it to find, 25000 lines above)
+  var last = max([0, top - 2000])
+  while l > last && (l % 50 != 0 || reltimefloat(reltime(start)) < 0.02)
     var brackets = BracesOf(l, known)
     var i = len(brackets) - 1
     while i >= 0
@@ -146,7 +148,7 @@ export def BraceHeads(top: number, known: dict<any>): list<number>
     l -= 1
   endwhile
   # (out of time: on from here in a moment, what was gone through is known)
-  w:vimzip_heads_more = l > 0
+  w:vimzip_heads_more = l > last
   return heads
 enddef
 # a line's { and } only: the ( and [ of the lines above, thousands of them, need no asking
