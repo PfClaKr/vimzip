@@ -4918,9 +4918,16 @@ function! s:ProblemsUpdate() abort
     call setqflist([], 'r', {'idx': max([1, min([view, getqflist({'size': 0}).size])])})
   endif
 endfunction
+function! s:BarClickable() abort
+  if getcmdwintype() !=# ''
+    call s:Say('Close the command-line window first (Ctrl+c, or :q)', 'WarningMsg')
+    return 0
+  endif
+  return !s:TermPopup()
+endfunction
 function! VimzipProblemsClick(info) abort
   " (not from under a file or branch list: its popup cannot hold the panel, E994)
-  if a:info.button ==# 'l' && !s:TermPopup()
+  if a:info.button ==# 'l' && s:BarClickable()
     call s:Problems()
   endif
   return 0
@@ -6340,7 +6347,7 @@ function! s:GitPanelDone(buf, cmd, status, before) abort
 endfunction
 function! VimzipBranchClick(info) abort
   " (a second click while the list opens: no second list, which vim refused, E861)
-  if a:info.button ==# 'l' && !s:TermPopup()
+  if a:info.button ==# 'l' && s:BarClickable()
     call s:Branches()
   endif
   return 0
