@@ -6296,341 +6296,6 @@ for s:t in ['bold', 'italic', 'strike', 'code', 'link', 'h1', 'h2', 'h3', 'h4', 
 endfor
 unlet s:t
 " the HTML a README has most: what it means in plain text
-let s:md_entities = {'nbsp': ' ', 'amp': '&', 'lt': '<', 'gt': '>', 'quot': '"', 'apos': "'", 'copy': '©',
-      \ 'reg': '®', 'trade': '™', 'mdash': '—', 'ndash': '–', 'hellip': '…', 'middot': '·', 'times': '×',
-      \ 'rarr': '→', 'larr': '←', 'check': '✓'}
-" the start of a very long text, and … (in the preview)
-function! s:MdCap(s, chars) abort
-  return strlen(a:s) <= a:chars ? a:s : strcharpart(a:s, 0, a:chars) . ' …'
-endfunction
-" a line's inline marks: [text without them, [[col, len, type], ...]]
-" (each mark looked for in the next 1 KB, not the rest of the line: a minified file pasted in, 240 KB
-" with a * every few words, took minutes, vim frozen, as the line was copied and searched again for
-" each mark; a paragraph is cut at 20000 letters)
-" a letter right before or after _marked_ text: part of a name, in Korean too (함수_이름_변경)
-function! s:MdInWord(before, after) abort
-  return index([0, 1, 3], charclass(matchstr(a:before, '.$'))) < 0 || index([0, 1, 3], charclass(matchstr(a:after, '^.'))) < 0
-endfunction
-function! s:MdInline(text) abort
-  " (no mark in it, as most lines of prose: as it is, without each mark tried at each place; a long
-  " file's preview took seconds, again as typing paused)
-  if a:text !~# '[`!\[*_<\\~&]' && a:text !~# 'https\=://'
-    return [s:MdCap(a:text, 20000), []]
-  endif
-  " (a picture given as data, data:image/png;base64,...: its name is what is shown)
-  let text = a:text =~# '(data:' ? substitute(a:text, '](\zsdata:[^)]\{64,}\ze)', 'data:…', 'g') : a:text
-  let text = s:MdCap(text, 20000)
-  let out = ''
-  let props = []
-  let p = 0
-  while p < len(text)
-    let t = strpart(text, p, 1024)
-    let m = matchlist(t, '^\(`\+\)\(.\{-}\)\1')
-    if !empty(m)
-      " (`` a`b `` : the blank either side is not part of it)
-      let code = m[2] =~# '^ .* $' ? m[2][1 : -2] : m[2]
-      call add(props, [len(out) + 1, len(code), 'vimzip_md_code'])
-      let out .= code
-      let p += len(m[0])
-      continue
-    endif
-    " (\* is a *: a mark taken as text)
-    let m = matchlist(t, '^\\\([[:punct:]]\)')
-    if !empty(m)
-      let out .= m[1]
-      let p += 2
-      continue
-    endif
-    " HTML: a picture's name, a link, bold, italic, struck out and keys as Markdown has them; other
-    " tags and comments not shown
-    if t[0] ==# '<'
-      let m = matchlist(t, '\c^<img\s\([^>]*\)>')
-      if !empty(m)
-        let alt = matchstr(m[1], '\c\<alt\s*=\s*\%("\zs[^"]*\ze"\|''\zs[^'']*\ze''\)')
-        let label = '▣ ' . (alt !=# '' ? alt : fnamemodify(matchstr(m[1], '\c\<src\s*=\s*["'']\=\zs[^"'' >]*'), ':t'))
-        call add(props, [len(out) + 1, len(label), 'vimzip_md_link'])
-        let out .= label
-        let p += len(m[0])
-        continue
-      endif
-      let m = matchlist(t, '\c^<\(a\|b\|strong\|i\|em\|s\|del\|strike\|kbd\|code\|samp\)\%(\s[^>]*\)\=>\(.\{-}\)</\1>')
-      if !empty(m)
-        let [inner, ip] = s:MdInline(m[2])
-        let tag = tolower(m[1])
-        let type = tag ==# 'a' ? 'link' : tag =~# '^\(b\|strong\)$' ? 'bold' : tag =~# '^\(i\|em\)$' ? 'italic'
-              \ : tag =~# '^\(s\|del\|strike\)$' ? 'strike' : 'code'
-        call add(props, [len(out) + 1, len(inner), 'vimzip_md_' . type])
-        call extend(props, map(ip, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
-        let out .= inner
-        let p += len(m[0])
-        continue
-      endif
-      let m = matchlist(t, '^<\(https\=://[^>]*\)>')
-      if !empty(m)
-        call add(props, [len(out) + 1, len(m[1]), 'vimzip_md_link'])
-        let out .= m[1]
-        let p += len(m[0])
-        continue
-      endif
-      let m = matchstr(t, '^\%(<!--.\{-}-->\|</\=\a[[:alnum:]-]*\%(\s[^>]*\)\=/\=>\)')
-      if m !=# ''
-        let p += len(m)
-        continue
-      endif
-    endif
-    let m = matchlist(t, '^&\(\a\+\|#\d\+\|#x\x\+\);')
-    if !empty(m) && (m[1][0] ==# '#' || has_key(s:md_entities, m[1]))
-      let out .= m[1][0] !=# '#' ? s:md_entities[m[1]]
-            \ : nr2char(m[1][1] ==? 'x' ? str2nr(m[1][2 :], 16) : str2nr(m[1][1 :]))
-      let p += len(m[0])
-      continue
-    endif
-    " (a link's text may be a picture: a README's badges, [![CI](badge.svg)](actions))
-    " (on the whole text: a link's address may be longer than that)
-    let m = t[0] =~# '[![]' ? matchlist(text, '^!\=\[\(\%(!\[[^\]]*\]([^)]*)\|[^\]]\)*\)\](\([^)]*\))', p) : []
-    if !empty(m)
-      if t[0] ==# '!'
-        let [label, lp] = ['▣ ' . (m[1] !=# '' ? m[1] : fnamemodify(m[2], ':t')), []]
-      else
-        let [label, lp] = s:MdInline(m[1])
-      endif
-      call add(props, [len(out) + 1, len(label), 'vimzip_md_link'])
-      call extend(props, map(lp, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
-      let out .= label
-      let p += len(m[0])
-      continue
-    endif
-    " (a web address in the text is a link too, as GitHub has it)
-    let m = matchstr(t, '^https\=://[^ \t<>"]*[^ \t<>".,;:!?)\]'']')
-    if m !=# ''
-      call add(props, [len(out) + 1, len(m), 'vimzip_md_link'])
-      let out .= m
-      let p += len(m)
-      continue
-    endif
-    let m = matchlist(t, '^\(\*\*\|__\)\(\S.\{-}\)\1')
-    if !empty(m) && m[1] ==# '__' && s:MdInWord(out, strpart(t, len(m[0])))
-      let m = []
-    endif
-    if empty(m)
-      let m = matchlist(t, '^\(\~\~\)\(\S.\{-}\)\~\~')
-    endif
-    if !empty(m)
-      let [inner, ip] = s:MdInline(m[2])
-      call add(props, [len(out) + 1, len(inner), m[1] ==# '~~' ? 'vimzip_md_strike' : 'vimzip_md_bold'])
-      call extend(props, map(ip, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
-      let out .= inner
-      let p += len(m[0])
-      continue
-    endif
-    " (* also inside a word, as Markdown has it; _ not: snake_case_names)
-    let m = matchlist(t, '^\(\*\)\(\S.\{-}\S\|\S\)\*')
-    if empty(m)
-      " (up to the first _ no letter follows)
-      let end = t =~# '^_\S' && !s:MdInWord(out, '') ? match(t, '_', 2) : -1
-      while end > 0 && s:MdInWord('', strpart(t, end + 1))
-        let end = match(t, '_', end + 1)
-      endwhile
-      let m = end > 0 ? [strpart(t, 0, end + 1), '_', strpart(t, 1, end - 1)] : []
-    endif
-    if !empty(m)
-      let [inner, ip] = s:MdInline(m[2])
-      call add(props, [len(out) + 1, len(inner), 'vimzip_md_italic'])
-      call extend(props, map(ip, '[v:val[0] + len(out), v:val[1], v:val[2]]'))
-      let out .= inner
-      let p += len(m[0])
-      continue
-    endif
-    " (plain text up to the next possible mark)
-    let n = match(t, '[`!\[*_<\\~&]', 1)
-    let u = match(t, '\<https\=://', 1)
-    let n = n < 0 ? u : u < 0 ? n : min([n, u])
-    let n = n < 0 ? len(t) : n
-    let out .= t[: n - 1]
-    let p += n
-  endwhile
-  return [out, props]
-endfunction
-" does this line end the paragraph before it (or the quote's, inside one)?
-function! s:MdStops(line, quote) abort
-  let l = a:line
-  if a:quote
-    " (a quote goes on while its lines start with as many >)
-    return l !~# '^\s*' . repeat('>', a:quote) . '\%(>\)\@!' || l =~# '^\s*>\+\s*$'
-  endif
-  return l !~# '\S' || l =~# '^\s\{,3}\%(#\{1,6}\%(\s\|$\)\|```\|\~\~\~\|>\|[-*+]\s\|\d\{1,9}[.)]\s\||\|<\%(/\=\%(p\|div\|h[1-6]\|details\|summary\|table\)\>\|!--\)\)'
-        \ || l =~# '^\s\{,3}\([-*_]\)\%(\s*\1\)\{2,}\s*$' && l !~# '^\s\{,3}-\+\s*$'
-        \ || l =~# '^\s*\%([-*+]\|\d\{1,9}[.)]\)\s'
-endfunction
-" the bytes of the start of text that take at most width cells
-function! s:MdFits(text, width) abort
-  let [n, w] = [0, 0]
-  for ch in split(strcharpart(a:text, 0, a:width + 1), '\zs')
-    let w += strwidth(ch)
-    if w > a:width
-      break
-    endif
-    let n += len(ch)
-  endfor
-  return n
-endfunction
-" a paragraph's text in lines of at most width cells (a wide letter takes two), broken at blanks or,
-" in a word longer than the line (or text written without blanks), where the line ends; its marks
-" follow it
-function! s:MdWrap(text, props, width) abort
-  let out = []
-  let [start, n] = [0, len(a:text)]
-  " (in the order they start: each line looks at those from the first not ended yet, not all of
-  " them, thousands in a long paragraph)
-  let props = sort(copy(a:props), {a, b -> a[0] - b[0]})
-  let first = 0
-  while start < n
-    " (what may fit a line, not all the rest: a long paragraph was copied again for each line)
-    let rest = strpart(a:text, start, 4 * a:width + 16)
-    if start + len(rest) >= n && strwidth(rest) <= a:width
-      let end = n
-    else
-      " (a blank just after the width is a place to break too)
-      let b = match(strpart(rest, 0, s:MdFits(rest, a:width + 1)), '.*\zs ')
-      let end = start + (b > 0 ? b : max([s:MdFits(rest, a:width), len(strcharpart(rest, 0, 1))]))
-    endif
-    let lp = []
-    while first < len(props) && props[first][0] - 1 + props[first][1] <= start
-      let first += 1
-    endwhile
-    let k = first
-    while k < len(props) && props[k][0] - 1 < end
-      let [col, length, type] = props[k]
-      let [s0, e0] = [max([col - 1, start]), min([col - 1 + length, end])]
-      if e0 > s0
-        call add(lp, [s0 - start + 1, e0 - s0, type])
-      endif
-      let k += 1
-    endwhile
-    call add(out, [strpart(a:text, start, end - start), lp])
-    let start = end
-    while start < n && a:text[start] ==# ' '
-      let start += 1
-    endwhile
-  endwhile
-  return empty(out) ? [['', []]] : out
-endfunction
-" tabs as the blanks they show (every 4)
-function! s:MdUntab(s) abort
-  if a:s !~# '\t'
-    return a:s
-  endif
-  let out = ''
-  for ch in split(a:s, '\zs')
-    let out .= ch ==# "\t" ? repeat(' ', 4 - strwidth(out) % 4) : ch
-  endfor
-  return out
-endfunction
-" a heading: a blank line before it, the text in the heading's color, a line under the first two levels
-" across the preview (as VSCode draws them)
-function! s:MdHeading(lines, props, raw, level, width) abort
-  let [text, tp] = s:MdInline(trim(a:raw))
-  if !empty(a:lines) && a:lines[-1] !=# ''
-    call add(a:lines, '')
-  endif
-  call add(a:lines, text)
-  call add(a:props, [len(a:lines), 1, max([1, len(text)]), 'vimzip_md_h' . min([a:level, 4])])
-  for p in tp
-    call add(a:props, [len(a:lines)] + p)
-  endfor
-  if a:level <= 2
-    call add(a:lines, repeat(a:level == 1 ? '━' : '─', a:width))
-    call add(a:props, [len(a:lines), 1, len(a:lines[-1]), 'vimzip_md_dim'])
-  endif
-endfunction
-" a table row's cells ( | a | b | or a | b )
-function! s:MdCells(line) abort
-  let s = substitute(substitute(trim(a:line), '^|', '', ''), '\\\@<!|$', '', '')
-  return map(split(s, '\\\@<!|', 1), 'trim(v:val)')
-endfunction
-" a table drawn with lines, fitted to the width: the widest columns made narrower and their text
-" wrapped in them, each column aligned as its :--: says. The preview line each row begins on
-function! s:MdTable(lines, props, rows, aligns, width) abort
-  let cols = max(map(copy(a:rows), 'len(v:val)'))
-  " each cell's parts (<br> breaks one) with their marks
-  let cells = []
-  for r in a:rows
-    let row = []
-    for c in range(cols)
-      call add(row, map(split(get(r, c, ''), '\c<br\s*/\=>', 1), 's:MdInline(trim(v:val))'))
-    endfor
-    call add(cells, row)
-  endfor
-  let widths = repeat([1], cols)
-  for row in cells
-    for c in range(cols)
-      for [text, _] in row[c]
-        let widths[c] = max([widths[c], strwidth(text)])
-      endfor
-    endfor
-  endfor
-  let over = eval(join(widths, '+')) - (a:width - 3 * cols - 1)
-  while over > 0
-    let big = index(widths, max(widths))
-    if widths[big] <= 6
-      break
-    endif
-    let widths[big] -= 1
-    let over -= 1
-  endwhile
-  let wrapped = []
-  for row in cells
-    let wr = []
-    for c in range(cols)
-      let ls = []
-      for [text, tp] in row[c]
-        call extend(ls, s:MdWrap(text, tp, widths[c]))
-      endfor
-      call add(wr, ls)
-    endfor
-    call add(wrapped, wr)
-  endfor
-  " (a line between rows when some take more than one)
-  let tall = len(filter(map(wrapped[1 :], 'max(map(copy(v:val), "len(v:val)"))'), 'v:val > 1'))
-  let Rule = {l, m, r, h -> l . join(map(copy(widths), {_, w -> repeat(h, w + 2)}), m) . r}
-  call add(a:lines, Rule('┌', '┬', '┐', '─'))
-  call add(a:props, [len(a:lines), 1, len(a:lines[-1]), 'vimzip_md_dim'])
-  let starts = []
-  for r in range(len(wrapped))
-    call add(starts, len(a:lines) + 1)
-    for k in range(max(map(copy(wrapped[r]), 'len(v:val)')))
-      let line = '│'
-      let lp = [[1, len('│'), 'vimzip_md_dim']]
-      for c in range(cols)
-        let [text, tp] = get(wrapped[r][c], k, ['', []])
-        let space = max([0, widths[c] - strwidth(text)])
-        let a = get(a:aligns, c, '')
-        let left = a ==# 'r' ? space : a ==# 'c' ? space / 2 : 0
-        let at = len(line) + 1 + left
-        if r == 0 && text !=# ''
-          call add(lp, [at + 1, len(text), 'vimzip_md_bold'])
-        endif
-        for p in tp
-          call add(lp, [at + p[0], p[1], p[2]])
-        endfor
-        let line .= ' ' . repeat(' ', left) . text . repeat(' ', space - left) . ' '
-        call add(lp, [len(line) + 1, len('│'), 'vimzip_md_dim'])
-        let line .= '│'
-      endfor
-      call add(a:lines, line)
-      for p in lp
-        call add(a:props, [len(a:lines)] + p)
-      endfor
-    endfor
-    if r == 0 || tall && r < len(wrapped) - 1
-      call add(a:lines, r == 0 ? Rule('╞', '╪', '╡', '═') : Rule('├', '┼', '┤', '─'))
-      call add(a:props, [len(a:lines), 1, len(a:lines[-1]), 'vimzip_md_dim'])
-    endif
-  endfor
-  call add(a:lines, Rule('└', '┴', '┘', '─'))
-  call add(a:props, [len(a:lines), 1, len(a:lines[-1]), 'vimzip_md_dim'])
-  return starts
-endfunction
 " the pictures of a line that has nothing else ([src, width in pixels or 0] each), else []:
 " ![a](b.png), [![a](b.png)](link), <img src="b.png" width="200">, in <p align="center"> or <a>
 function! s:MdImgLine(t) abort
@@ -6654,237 +6319,19 @@ function! s:MdImgLine(t) abort
   endwhile
   return out
 endfunction
-" the preview's lines, their marks, and for each source line the preview line it begins
-function! s:MdRender(src, ...) abort
-  let [lines, props, map] = [[], [], []]
-  " (fenced code: [language, first line, last line] in the preview, for its colors)
-  let s:md_code = []
-  let [in_code, bullets, alert] = [-2, [], '']
-  let i = 0
-  let n = len(a:src)
-  let width = get(a:, 1, 60)
-  while i < n
-    let t = a:src[i]
-    call add(map, len(lines) + 1)
-    let alert = t =~# '^\s*>' ? alert : ''
-    " an HTML comment, and lines of tags alone (<p align="center">, </div>, <details>): not shown
-    if t =~# '^\s*<!--'
-      while a:src[i] !~# '-->' && i + 1 < n
-        let i += 1
-        call add(map, len(lines) + 1)
-      endwhile
-      let i += 1
-      continue
-    endif
-    if t =~# '^\s*<' && t !~? '<img\s\|^\s*<https\=:' && substitute(t, '<[^>]*>', '', 'g') !~# '\S'
-      let i += 1
-      continue
-    endif
-    " fenced code: in its language's colors on a shaded block across the preview
-    let fence = matchstr(t, '^\s*\zs\(```\+\|\~\~\~\+\)')
-    if fence !=# ''
-      let ind = matchstr(t, '^\s*')
-      let lang = tolower(matchstr(trim(t[stridx(t, fence) + len(fence) :]), '^{\=\.\=\zs[^ {},]*'))
-      let Pad = {s -> s . repeat(' ', width - strwidth(s))}
-      call add(lines, Pad(ind . repeat(' ', max([0, width - len(ind) - strwidth(lang) - 1])) . lang))
-      call add(props, [len(lines), len(ind) + 1, len(lines[-1]) - len(ind), 'vimzip_md_block'])
-      if lang !=# ''
-        call add(props, [len(lines), len(lines[-1]) - len(lang), len(lang), 'vimzip_md_dim'])
-      endif
-      let first = len(lines) + 1
-      let i += 1
-      while i < n && a:src[i] !~# '^\s*' . fence[0] . '\{' . len(fence) . ',}\s*$'
-        call add(map, len(lines) + 1)
-        " (a line longer than the block goes on in the next, the block's shade kept)
-        " (a code line of a minified file: its start)
-        let code = s:MdUntab(s:MdCap(substitute(a:src[i], '^' . ind, '', ''), 2000))
-        let room = max([10, width - len(ind) - 2])
-        while 1
-          let k = strwidth(code) > room ? max([1, s:MdFits(code, room)]) : len(code)
-          call add(lines, Pad(ind . '  ' . strpart(code, 0, k)))
-          call add(props, [len(lines), len(ind) + 1, len(lines[-1]) - len(ind), 'vimzip_md_block'])
-          let code = strpart(code, k)
-          if code ==# ''
-            break
-          endif
-        endwhile
-        let i += 1
-      endwhile
-      call add(s:md_code, [lang, first, len(lines)])
-      if i < n
-        call add(map, len(lines) + 1)
-      endif
-      call add(lines, Pad(ind))
-      call add(props, [len(lines), len(ind) + 1, len(lines[-1]) - len(ind), 'vimzip_md_block'])
-      let i += 1
-      continue
-    endif
-    " a table: columns lined up, drawn with lines
-    if t =~# '|' && i + 1 < n && a:src[i + 1] =~# '|'
-          \ && a:src[i + 1] =~# '^\s*|\=\s*:\=-\+:\=\s*\(|\s*:\=-\+:\=\s*\)*|\=\s*$'
-      let aligns = map(s:MdCells(a:src[i + 1]), 'v:val =~# "^:.*:$" ? "c" : v:val =~# ":$" ? "r" : ""')
-      let rows = [s:MdCells(t)]
-      let j = i + 2
-      while j < n && a:src[j] =~# '|' && a:src[j] =~# '\S'
-        call add(rows, s:MdCells(a:src[j]))
-        let j += 1
-      endwhile
-      let starts = s:MdTable(lines, props, rows, aligns, width)
-      call add(map, starts[0])
-      for k in range(1, len(rows) - 1)
-        call add(map, starts[k])
-      endfor
-      let i = j
-      continue
-    endif
-    " (closing #s only after a blank: # C# keeps its #)
-    let m = matchlist(t, '^\s\{,3}\(#\{1,6}\)\%(\s\+\(.\{-}\)\)\=\%(\s\+#\+\)\=\s*$')
-    let h = matchlist(t, '\c^\s*<h\([1-6]\)\%(\s[^>]*\)\=>\(.\{-}\)</h\1>\s*$')
-    if !empty(m) || !empty(h)
-      call s:MdHeading(lines, props, !empty(m) ? m[2] : h[2], !empty(m) ? len(m[1]) : str2nr(h[1]), width)
-      let bullets = []
-      let i += 1
-      continue
-    endif
-    " (a heading underlined, Title / =====, or with ----- under it: not a rule there)
-    if t =~# '\S' && t !~# '^\%(\s*\%([-*+]\|\d\+[.)]\)\s\|\s*>\|    \|\t\)' && i + 1 < n
-          \ && a:src[i + 1] =~# '^\s\{,3}\%(=\+\|-\+\)\s*$'
-      call s:MdHeading(lines, props, t, a:src[i + 1] =~# '=' ? 1 : 2, width)
-      call add(map, len(lines))
-      let i += 2
-      continue
-    endif
-    if t =~# '^\s\{,3}\([-*_]\)\(\s*\1\)\{2,}\s*$'
-      call add(lines, repeat('─', width))
-      call add(props, [len(lines), 1, len(lines[-1]), 'vimzip_md_dim'])
-      let i += 1
-      continue
-    endif
-    " (a code block indented by four)
-    if t =~# '^\(    \|\t\)' && (empty(lines) || lines[-1] ==# '' || in_code == i - 1)
-      let t = s:MdUntab(s:MdCap(t, 2000))
-      call add(lines, t . repeat(' ', width - strwidth(t)))
-      call add(props, [len(lines), 1, len(lines[-1]), 'vimzip_md_block'])
-      let in_code = i
-      let i += 1
-      continue
-    endif
-    " lists, quotes and paragraphs: the lines after joined into one (a line break in the file is a
-    " space in Markdown; two spaces, \ or <br> at its end break it), then wrapped to the preview's
-    " width, a list item's lines under its first letter
-    if t !~# '\S'
-      call add(lines, '')
-      let i += 1
-      continue
-    endif
-    " a line of pictures alone: drawn, side by side while they fit
-    let imgs = exists('s:md_ctx') ? s:MdImgLine(t) : []
-    if !empty(imgs)
-      let got = filter(map(imgs, 's:MdImage(v:val[0], v:val[1])'), 'has_key(v:val, "cols")')
-      if !empty(got)
-        let [il, ip, pix, ids] = s:MdImageRows(got, width)
-        let base = len(lines)
-        call extend(lines, il)
-        for p in ip
-          call add(props, [base + p[0]] + p[1 :])
-        endfor
-        for it in pix
-          call add(s:md_ctx.pix, extend(it, {'lnum': base + it.lnum}))
-        endfor
-        call extend(s:md_ctx.ids, ids)
-        let i += 1
-        continue
-      endif
-    endif
-    let [lead, next, body, quote] = ['', '', t, 0]
-    let m = matchlist(t, '^\(\s*\)\([-*+]\)\s\+\(\[[ xX]\]\s\+\)\=\(.*\)$')
-    let o = matchlist(t, '^\(\s*\)\(\d\{1,9}[.)]\)\s\+\(.*\)$')
-    let li = !empty(m) ? m : o
-    if !empty(li)
-      " (the nesting by how far the items are in: •, then ◦, then ▪)
-      let depth = strwidth(li[1])
-      while !empty(bullets) && bullets[-1] > depth
-        call remove(bullets, -1)
-      endwhile
-      if empty(bullets) || bullets[-1] < depth
-        call add(bullets, depth)
-      endif
-    elseif t !~# '^\s'
-      let bullets = []
-    endif
-    if !empty(m)
-      let box = m[3] =~? 'x' ? '☑ ' : m[3] !=# '' ? '☐ ' : ''
-      let lead = m[1] . (box !=# '' ? box : ['• ', '◦ ', '▪ '][(len(bullets) - 1) % 3])
-      let body = m[4]
-    elseif !empty(o)
-      let lead = o[1] . o[2] . ' '
-      let body = o[3]
-    else
-      let q = matchlist(t, '^\(\s*>\+\)\s\=\(.*\)$')
-      if !empty(q)
-        let quote = len(substitute(q[1], '[^>]', '', 'g'))
-        let lead = repeat('▎ ', quote)
-        let body = q[2]
-      endif
-    endif
-    " (<summary> of <details>: what opens it)
-    let body = substitute(body, '\c^\s*<summary>', '▸ ', '')
-    let next = quote ? lead : repeat(' ', strwidth(lead))
-    let level = 0
-    let i += 1
-    " (the lines in a list, joined once: a paragraph of 20000 lines was copied whole for each, and
-    " its end searched each time, a minute)
-    let parts = [body]
-    while i < n && !s:MdStops(a:src[i], quote)
-      let c = a:src[i]
-      " (Title / =====: the paragraph was a heading)
-      if !quote && empty(li) && c =~# '^\s\{,3}\%(=\+\|-\+\)\s*$'
-        let level = c =~# '=' ? 1 : 2
-        call add(map, len(lines) + 1)
-        let i += 1
-        break
-      endif
-      let c = quote ? substitute(c, '^\s*>\+\s\=', '', '') : c
-      call add(parts, (parts[-1] =~# '\%(  \|\\\|<br\s*/\=>\)$' ? "\n" : ' ') . substitute(c, '^\s\+', '', ''))
-      call add(map, len(lines) + 1)
-      let i += 1
-    endwhile
-    let body = join(parts, '')
-    if level
-      call s:MdHeading(lines, props, body, level, width)
-      continue
-    endif
-    " (GitHub's notes: > [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION])
-    let a = quote ? matchlist(body, '\c^\[!\(note\|tip\|important\|warning\|caution\)\]\s*') : []
-    if !empty(a)
-      let alert = tolower(a[1])
-      let body = body[len(a[0]) :]
-      let title = {'note': 'ⓘ Note', 'tip': '✓ Tip', 'important': '❢ Important', 'warning': '△ Warning',
-            \ 'caution': '⊘ Caution'}[alert]
-      call add(lines, lead . title)
-      call add(props, [len(lines), 1, len(lines[-1]), 'vimzip_md_' . alert])
-      if body !~# '\S'
-        continue
-      endif
-    endif
-    let body = substitute(body, '\c<br\s*/\=>\s*', "\n", 'g')
-    let first = len(lines) + 1
-    for part in split(body, "\n", 1)
-      let [text, tp] = s:MdInline(trim(substitute(part, '\\$', '', ''), ' ', 2))
-      for [l, lp] in s:MdWrap(text, tp, max([10, width - strwidth(next)]))
-        let pre = len(lines) >= first ? next : lead
-        call add(lines, pre . l)
-        if quote
-          call add(props, [len(lines), 1, len(pre), alert !=# '' ? 'vimzip_md_' . alert : 'vimzip_md_dim'])
-          call add(props, [len(lines), len(pre) + 1, len(l), 'vimzip_md_quote'])
-        endif
-        for p in lp
-          call add(props, [len(lines), len(pre) + p[0], p[1], p[2]])
-        endfor
-      endfor
-    endfor
-  endwhile
-  return [lines, props, map]
+" a line of pictures alone, drawn after that many lines of the preview: [its lines, their marks]
+function! s:MdPictures(t, base) abort
+  let imgs = s:MdImgLine(a:t)
+  let got = empty(imgs) ? [] : filter(map(imgs, 's:MdImage(v:val[0], v:val[1])'), 'has_key(v:val, "cols")')
+  if empty(got)
+    return []
+  endif
+  let [lines, props, pix, ids] = s:MdImageRows(got, s:md_ctx.width)
+  for it in pix
+    call add(s:md_ctx.pix, extend(it, {'lnum': a:base + it.lnum}))
+  endfor
+  call extend(s:md_ctx.ids, ids)
+  return [lines, map(props, '[a:base + v:val[0]] + v:val[1 :]')]
 endfunction
 function! s:MdPreview() abort
   if &filetype !=# 'markdown'
@@ -6950,11 +6397,11 @@ endfunction
 function! s:MdLater(src) abort
   call timer_stop(getbufvar(a:src, 'vimzip_md_timer', -1))
   let cost = getbufvar(a:src, 'vimzip_md_cost', 0.0)
-  if cost > 0.3 && mode() =~# '^[iR]'
+  if cost > 0.1 && mode() =~# '^[iR]'
     call setbufvar(a:src, 'vimzip_md_stale', 1)
     return
   endif
-  let wait = cost > 0.3 ? 300 + min([3000, float2nr(cost * 1500)]) : 300
+  let wait = cost > 0.1 ? 300 + min([3000, float2nr(cost * 1500)]) : 300
   call setbufvar(a:src, 'vimzip_md_timer', timer_start(wait, {-> s:MdUpdate(a:src)}))
 endfunction
 function! s:MdUpdate(src) abort
@@ -6978,12 +6425,11 @@ function! s:MdUpdate(src) abort
   call setbufvar(a:src, 'vimzip_md_stale', 0)
   let [src, first] = s:MdPart(a:src)
   try
-    let [lines, props, map] = s:MdRender(src, width)
+    let [lines, props, map, s:md_code] = vimzip#md#Render(src, width, function('s:MdPictures'))
   finally
     let ctx = s:md_ctx
     unlet s:md_ctx
   endtry
-  call setbufvar(a:src, 'vimzip_md_cost', reltimefloat(reltime(start)))
   let total = getbufinfo(a:src)[0].linecount
   call setbufvar(a:src, 'vimzip_md_part', [first, first + len(src)])
   if len(src) < total
@@ -7002,6 +6448,7 @@ function! s:MdUpdate(src) abort
   endfor
   call setbufvar(pv, '&modifiable', 0)
   call win_execute(pw, 'call s:MdColors(s:md_code)')
+  call setbufvar(a:src, 'vimzip_md_cost', reltimefloat(reltime(start)))
   call setbufvar(a:src, 'vimzip_md_map', map)
   call s:MdFollow(a:src)
   if !empty(ctx.pix) || s:pix_shown
@@ -7024,6 +6471,7 @@ function! s:MdColors(blocks) abort
   let b:vimzip_md_regions = []
   let have = get(b:, 'vimzip_md_syntax', {})
   let b:vimzip_md_syntax = have
+  let at = {}
   for [lang, first, last] in a:blocks
     let ft = get(s:md_langs, lang, lang)
     if ft !~# '^\w\+$' || last < first
@@ -7042,10 +6490,18 @@ function! s:MdColors(blocks) abort
       endif
     endif
     if have[ft]
-      let g = 'VimzipMdCode' . len(b:vimzip_md_regions)
-      execute printf('syntax region %s start=/\%%%dl/ end=/\%%%dl$/ keepend contains=@VimzipMd_%s', g, first, last, ft)
-      call add(b:vimzip_md_regions, g)
+      call add(extend(at, {ft: []}, 'keep')[ft], [first, last + 1])
     endif
+  endfor
+  " (a language's blocks together, looked for at a line's start alone, up to the shaded line after
+  " each: with a region for each, a file with 250 took 2 s to go to its end, each tried at each line)
+  for [ft, lines] in items(at)
+    for k in range(0, len(lines) - 1, 200)
+      let g = 'VimzipMdCode' . len(b:vimzip_md_regions)
+      let [from, to] = map([0, 1], {_, n -> '/\%#=1^\%(' . join(map(lines[k : k + 199], '"\\%" . v:val[n] . "l"'), '\|') . '\)/'})
+      execute printf('syntax region %s start=%s end=%s keepend contains=@VimzipMd_%s', g, from, to, ft)
+      call add(b:vimzip_md_regions, g)
+    endfor
   endfor
 endfunction
 " pictures side by side in rows that fit the width, each row centered: [lines, props, sixels, kitty ids]
