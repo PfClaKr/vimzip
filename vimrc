@@ -4341,9 +4341,12 @@ function! s:Covering(text, col, pat) abort
 endfunction
 " (a link's end without the sentence's punctuation, or a closing bracket it did not open)
 function! s:LinkTrim(url) abort
-  let u = substitute(a:url, '[.,;:!?''"]\+$', '', '')
-  while u =~# ')$' && count(u, ')') > count(u, '(')
-    let u = u[: -2]
+  " (Korean right after it: a particle, https://x.com/a를, or what follows a closing ), not part of
+  " it; a page's own Korean name, /wiki/한글, is)
+  let u = substitute(a:url, '[[:alnum:]/_-]\zs\%(을\|를\|은\|는\|이\|가\|와\|과\|의\|도\|만\|에\|에서\|에는\|로\|으로\|까지\|부터\|이나\|나\|입니다\|이다\)[.,;:!?''"]*$', '', '')
+  let u = substitute(u, '[.,;:!?''"]\+$', '', '')
+  while u =~# ')[^\x00-\x7f]*$' && count(u, ')') > count(u, '(')
+    let u = substitute(u, ')[^\x00-\x7f]*$', '', '')
   endwhile
   return u
 endfunction
@@ -4355,12 +4358,18 @@ function! s:LinkFile(name, lnum, col, dir) abort
   if n !~# '[/.]' || n =~# '^\.\+$'
     return []
   endif
-  let n = s:Home(n)
-  let tries = n =~# '^/' ? [n] : [a:dir . '/' . n, getcwd() . '/' . n]
-  " (git's a/ and b/ in a diff)
-  if n =~# '^[ab]/'
-    call extend(tries, [a:dir . '/' . n[2 :], getcwd() . '/' . n[2 :]])
-  endif
+  " (as it is, then without Korean right after or before it, src/main.c를, and a name=: what counts
+  " as a file name takes them in)
+  let bare = substitute(substitute(n, '[\x21-\x7e]\zs[^\x00-\x7f]\+$', '', ''), '^\%([^=]*=\)\=\%([^\x00-\x7f]\+\ze[\x21-\x7e]\)\=', '', '')
+  let tries = []
+  let names = filter(uniq([n, substitute(n, '[\x21-\x7e]\zs[^\x00-\x7f]\+$', '', ''), bare]), 'v:val =~# "[/.]" && v:val !~# "^\\.\\+$"')
+  for n in map(names, 's:Home(v:val)')
+    let tries += n =~# '^/' ? [n] : [a:dir . '/' . n, getcwd() . '/' . n]
+    " (git's a/ and b/ in a diff)
+    if n =~# '^[ab]/'
+      let tries += [a:dir . '/' . n[2 :], getcwd() . '/' . n[2 :]]
+    endif
+  endfor
   for f in tries
     if filereadable(f) || isdirectory(f)
       return ['file', simplify(fnamemodify(f, ':p')), a:lnum, a:col]
