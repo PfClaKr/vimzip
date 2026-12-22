@@ -1473,6 +1473,23 @@ function! s:TimelineCloseDiff(...) abort
   endfor
 endfunction
 " only side panels left (the last editor window closed): show a file again, or leave vim after :q
+" Space gB: the commits in colors of their own (fugitive's way took 0.4 s: see autoload/vimzip/blame.vim)
+let s:blame_colors = get(g:, 'fugitive_dynamic_colors', 1)
+let g:fugitive_dynamic_colors = 0
+augroup vimzip_blame_colors
+  autocmd!
+  autocmd Syntax fugitiveblame call s:BlameColors()
+  autocmd ColorScheme * if s:blame_colored | call vimzip#blame#Highlight() | endif
+augroup END
+let s:blame_colored = 0
+function! s:BlameColors() abort
+  let flags = get(fugitive#Result(bufnr('')), 'flags', [])
+  " (with --color-lines fugitive colors them itself)
+  if s:blame_colors && index(flags, '--color-lines') < 0 && index(flags, '--no-color-lines') < 0
+    let s:blame_colored = 1
+    call vimzip#blame#Colors()
+  endif
+endfunction
 " Space gB's blame goes with its file: left alone (the file's window closed, or another file opened
 " in it) it scrolled with nothing, and its keys to blame an older version (- s u ~ P) stopped at
 " E1513, fugitive opening that version in the blame window, which it keeps for the blame
