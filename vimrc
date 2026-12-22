@@ -5542,6 +5542,12 @@ for [s:o, s:c] in [['(', ')'], ['[', ']'], ['{', '}']]
   execute 'inoremap <expr> <silent>' s:o '<SID>PairOpen("' . s:o . '")'
   execute 'inoremap <expr> <silent>' s:c '<SID>PairClose("' . s:c . '")'
 endfor
+" (letters that come at once, over a slow SSH line, are put in one by one with this: vim gathered
+" them, and asked for the next key's mapping before they were in the line; b"" became b""")
+augroup vimzip_pairs
+  autocmd!
+  autocmd InsertCharPre * :
+augroup END
 inoremap <expr> <silent> " <SID>PairQuote('"')
 inoremap <expr> <silent> ' <SID>PairQuote("'")
 inoremap <expr> <silent> ` <SID>PairQuote('`')
