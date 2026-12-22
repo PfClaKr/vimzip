@@ -5670,13 +5670,6 @@ augroup vimzip_guides
 augroup END
 
 " brackets colored by depth (VSCode's bracket pair colorization), in the lines in view
-" (a bracket in a string or comment does not count: asked of the syntax only when the line has a
-" quote or comment mark before it, which is 10 times faster)
-function! s:InText(...) abort
-  let [l, c] = a:0 ? a:000 : [line('.'), col('.')]
-  return getline(l)[: c - 2] =~# '["''`#]\|//\|/\*\|--\|^\s*\*'
-        \ && synIDattr(synID(l, c, 0), 'name') =~? 'string\|comment\|character\|regex'
-endfunction
 function! s:Brackets(...) abort
   let w = a:0 ? a:1 : win_getid()
   let b = winbufnr(w)
@@ -5689,10 +5682,12 @@ function! s:Brackets(...) abort
   call win_execute(w, 'call s:BracketsHere()')
 endfunction
 function! s:BracketsClear(w) abort
-  for id in getwinvar(a:w, 'vimzip_brackets', [])
-    silent! call matchdelete(id, a:w)
+  for [_, ids] in values(getwinvar(a:w, 'vimzip_brackets', {}))
+    for id in ids
+      silent! call matchdelete(id, a:w)
+    endfor
   endfor
-  call setwinvar(a:w, 'vimzip_brackets', [])
+  call setwinvar(a:w, 'vimzip_brackets', {})
 endfunction
 " each line's brackets out of strings and comments ([column, bracket]), and the depth where lines
 " start, kept until the text or its syntax changes: scrolling looks only at the lines coming into view
@@ -5707,50 +5702,8 @@ function! s:BracketsKnown() abort
   endif
   return b:vimzip_brackets_known
 endfunction
-function! s:BracketsOf(l, known) abort
-  if !has_key(a:known, a:l)
-    let found = []
-    let t = getline(a:l)
-    if len(t) <= 1000 && t =~# '[()[\]{}]'
-      let at = match(t, '[()[\]{}]')
-      while at >= 0
-        if !s:InText(a:l, at + 1)
-          call add(found, [at + 1, t[at]])
-        endif
-        let at = match(t, '[()[\]{}]', at + 1)
-      endwhile
-    endif
-    let a:known[a:l] = found
-  endif
-  return a:known[a:l]
-endfunction
 " the depth at line "l" from one known a few lines below (scrolled up): back over the lines between,
 " -1 when a bracket closed below nothing there
-function! s:BracketsDepthBack(l, known, depths) abort
-  for below in range(a:l + 1, a:l + 10)
-    if has_key(a:depths, below)
-      let lines = range(a:l, below - 1)
-      let net = 0
-      for l in lines
-        for [_, ch] in s:BracketsOf(l, a:known)
-          let net += ch =~# '[([{]' ? 1 : -1
-        endfor
-      endfor
-      let depth = a:depths[below] - net
-      let d = depth
-      for l in lines
-        for [_, ch] in s:BracketsOf(l, a:known)
-          let d += ch =~# '[([{]' ? 1 : -1
-          if d < 0
-            return -1
-          endif
-        endfor
-      endfor
-      return depth >= 0 ? depth : -1
-    endif
-  endfor
-  return -1
-endfunction
 function! s:BracketsHere() abort
   let [top, bot] = [line('w0'), line('w$')]
   " (nothing changed in view: as it is)
@@ -5759,13 +5712,12 @@ function! s:BracketsHere() abort
     return
   endif
   let w:vimzip_brackets_key = key
-  call s:BracketsClear(win_getid())
   let known = s:BracketsKnown()
   let depths = b:vimzip_brackets_depth
   " the depth at the top of the view: known from before, or from a few lines below
   let depth = get(depths, top, -1)
   if depth < 0
-    let depth = s:BracketsDepthBack(top, known, depths)
+    let depth = vimzip#view#BracketsDepthBack(top, known, depths)
   endif
   if depth < 0
     " else the brackets open around it, searched for
@@ -5784,32 +5736,10 @@ function! s:BracketsHere() abort
     endwhile
     call winrestview(view)
   endif
-  let groups = [[], [], []]
-  for l in range(top, bot)
-    let depths[l] = depth
-    for [col, ch] in has_key(known, l) ? known[l] : s:BracketsOf(l, known)
-      if ch =~# '[([{]'
-        call add(groups[depth % 3], [l, col])
-        let depth += 1
-      else
-        let depth = max([0, depth - 1])
-        call add(groups[depth % 3], [l, col])
-      endif
-    endfor
-  endfor
-  let depths[bot + 1] = depth
-  let ids = []
-  for i in range(3)
-    for n in range(0, len(groups[i]) - 1, 8)
-      call add(ids, matchaddpos('VimzipBracket' . (i + 1), groups[i][n : n + 7], -1))
-    endfor
-  endfor
-  let w:vimzip_brackets = ids
+  call vimzip#view#BracketsPaint(top, bot, depth, known, depths)
 endfunction
 
-" sticky scroll: the lines that open the function, class or block the top of the window is in, kept
-" over it while scrolling (VSCode's); g:vimzip_sticky = 0 turns it off
-let s:sticky = {}
+let [s:sticky, s:sticky_shown] = [{}, {}]
 function! s:StickyHeads(w) abort
   let b = winbufnr(a:w)
   let top = line('w0', a:w)
@@ -5846,28 +5776,16 @@ function! s:StickyHeads(w) abort
   let memo = get(w:, 'vimzip_sticky_memo', [])
   if len(memo) == 4 && memo[0] == b && memo[1] == b:changedtick && abs(memo[2] - top) <= 50
         \ && empty(filter(range(min([top, memo[2]]), max([top, memo[2]]) - 1),
-        \   {_, l -> !empty(filter(copy(s:BracketsOf(l, known)), 'v:val[1] =~# "[{}]"'))}))
+        \   {_, l -> !empty(filter(copy(vimzip#view#BracketsOf(l, known)), 'v:val[1] =~# "[{}]"'))}))
     let heads = copy(memo[3])
   else
-    let skip = 's:InText()'
-    let view = winsaveview()
-    call cursor(top, 1)
-    while len(heads) < 3 && searchpair('{', '', '}', 'bW', skip, 0, 20) > 0
-      let l = line('.')
-      " the head: this line, or the one before when the { stands alone (K&R and Allman alike)
-      if getline(l) =~# '^\s*{' && l > 1
-        let l = prevnonblank(l - 1)
-      endif
-      if l < top && index(heads, l) < 0
-        call insert(heads, l)
-      endif
-      if indent(l) == 0
-        break
-      endif
-    endwhile
-    call winrestview(view)
+    let heads = vimzip#view#BraceHeads(top, known)
   endif
-  let w:vimzip_sticky_memo = [b, b:changedtick, top, copy(heads)]
+  if get(w:, 'vimzip_heads_more', 0)
+    call timer_start(0, {-> s:ViewLater([a:w])})
+  else
+    let w:vimzip_sticky_memo = [b, b:changedtick, top, copy(heads)]
+  endif
   " (only what is out of view: each head line covers one at the top)
   return filter(heads, 'v:val < top + v:key')
 endfunction
@@ -5908,6 +5826,13 @@ function! s:Sticky(...) abort
   let [row, col] = win_screenpos(w)
   let opts = {'line': row, 'col': col, 'minwidth': winwidth(w) - 1, 'maxwidth': winwidth(w) - 1,
         \ 'highlight': 'VimzipSticky', 'zindex': 40, 'wrap': 0}
+  let s:sticky_at = get(s:, 'sticky_at', {})
+  " (the same lines at the same place: nothing to draw)
+  let shown = [id, lines, opts, getbufvar(b, '&syntax'), ts]
+  if id && !empty(popup_getpos(id)) && get(s:sticky_shown, w, []) ==# shown
+    let s:sticky_at[id] = [w, heads]
+    return
+  endif
   if id && !empty(popup_getpos(id))
     call popup_settext(id, lines)
     call popup_setoptions(id, opts)
@@ -5915,7 +5840,8 @@ function! s:Sticky(...) abort
     let id = popup_create(lines, opts)
     let s:sticky[w] = id
   endif
-  let s:sticky_at = filter(get(s:, 'sticky_at', {}), 'index(values(s:sticky), str2nr(v:key)) >= 0')
+  let s:sticky_shown[w] = [id] + shown[1 :]
+  let s:sticky_at = filter(s:sticky_at, 'index(values(s:sticky), str2nr(v:key)) >= 0')
   let s:sticky_at[id] = [w, heads]
   " (colored as the file is; set from inside the popup: setbufvar() on its buffer put vim's hidden
   " window for it above all the others a moment, which scrolled the tree beside to its cursor line)
