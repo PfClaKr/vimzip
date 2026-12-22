@@ -4448,7 +4448,7 @@ endif
 function! s:Refs() abort
   if s:LspHere()
     ALEFindReferences
-  elseif expand('<cword>') =~# '^\w\+$'
+  elseif expand('<cword>') =~# '^\%(\w\|[^\x00-\x7f]\)\+$'
     " the whole word only: calc should not list every calc_add and calc_eval
     let w = expand('<cword>')
     call s:EditWin()
@@ -4534,7 +4534,8 @@ function! s:Rename() abort
     call s:Say('Nothing to rename here: this cannot be changed')
     return
   endif
-  if w !~# '^\h\w*$'
+  " (a name in Korean is one too in Python, Rust and others, and $x in JavaScript)
+  if w !~# '^\%(\h\|\$\|[^\x00-\x7f]\)\k*$' || w !~# '^\k\+$'
     call s:Say('No name under the cursor')
     return
   endif
