@@ -59,6 +59,9 @@ on disk as well (git, another program) is left alone and `Ctrl+s` asks which to 
 - **Links**: `Ctrl+click` (or `gx`) on a link opens it in the browser, on a file name
   (`src/main.c:12:5`, a Python traceback, a diff's `a/` `b/`) opens it at that line, in a file or
   in the terminal; on a name in the code it goes to its definition
+- **Clipboard**: what is copied (`y`, or `Ctrl+c` on a selection, in the terminal panel too after
+  `Ctrl+w N`) also goes to the system's clipboard, over SSH too: by the terminal (OSC 52), and by
+  `wl-copy`, `xclip`, `xsel`, `pbcopy`, `clip.exe` (WSL) or tmux where there is one
 - **Debug**: gdb with breakpoints (`F5`, `F9`, `F10`, `F11`)
 - **Images and PDFs**: open like any file. Pictures are drawn in real pixels in terminals that can
   (sixel: Windows Terminal, Konsole, WezTerm, foot, xterm, GNOME Terminal and Terminator when their

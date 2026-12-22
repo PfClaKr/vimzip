@@ -34,7 +34,6 @@ let g:loaded_2html_plugin = 1
 packadd! comment
 packadd! editorconfig
 packadd! matchit
-packadd osc52
 
 " Python inside brackets indented as black and VSCode do: one step in, and the closing one under
 " the line that opened it (vim's own: two steps in, the closing one with the last line, so Enter in
@@ -492,13 +491,55 @@ augroup vimzip_code
   autocmd Syntax * call s:CodeSyntax()
 augroup END
 
-" clipboard over SSH (OSC 52): yanks also go to the local clipboard
-set clipmethod=osc52
-let g:osc52_disable_paste = 1
+" what is yanked also goes to the system's clipboard: by the terminal (OSC 52, over SSH too), and by
+" the system's own command where there is one
+" (always sent: vim's osc52 plugin did so only in a terminal that says it can, which many that can do
+" not, and nothing was copied there; one that can't ignores it)
+function! s:ClipCopy(reg, type, lines) abort
+  let text = join(a:lines, "\n") . (a:type ==# 'V' ? "\n" : '')
+  if text ==# ''
+    return
+  endif
+  if $TERM !=# 'linux' && len(text) < 8000000
+    call echoraw("\e]52;c;" . base64_encode(str2blob(split(text, "\n", 1))) . "\e\\")
+  endif
+  let cmds = []
+  if $TMUX !=# '' && executable('tmux')
+    " (tmux takes no OSC 52 from a program in it, as it is set up at first, but this)
+    call add(cmds, ['tmux', 'load-buffer', '-w', '-'])
+  endif
+  if executable('clip.exe')
+    call add(cmds, ['clip.exe'])
+  elseif has('mac') && executable('pbcopy')
+    call add(cmds, ['pbcopy'])
+  elseif $WAYLAND_DISPLAY !=# '' && executable('wl-copy')
+    call add(cmds, ['wl-copy'])
+  elseif $DISPLAY !=# '' && executable('xclip')
+    call add(cmds, ['xclip', '-selection', 'clipboard'])
+  elseif $DISPLAY !=# '' && executable('xsel')
+    call add(cmds, ['xsel', '-ib'])
+  endif
+  for cmd in cmds
+    " (clip.exe reads UTF-16: Korean in UTF-8 came out broken)
+    let blob = cmd[0] ==# 'clip.exe' ? 0zFFFE + str2blob(split(text, "\n", 1), {'encoding': 'utf-16le'})
+          \ : str2blob(split(text, "\n", 1))
+    try
+      let job = job_start(cmd, {'stoponexit': '', 'in_mode': 'raw', 'out_io': 'null', 'err_io': 'null'})
+      call ch_sendraw(job, blob)
+      call ch_close_in(job)
+    catch
+    endtry
+  endfor
+endfunction
+let v:clipproviders['vimzip'] = {'available': {-> !has('gui_running')},
+      \ 'copy': {'+': function('s:ClipCopy'), '*': function('s:ClipCopy')}}
+set clipmethod=vimzip
 augroup vimzip_clip
   autocmd!
   autocmd TextYankPost * if v:event.operator ==# 'y' && v:event.regname ==# ''
-        \ && v:clipmethod =~# 'osc52' | call setreg('+', getreg('"'), getregtype('"')) | endif
+        \ && v:clipmethod ==# 'vimzip' | call setreg('+', getreg('"'), getregtype('"')) | endif
+  " (what the terminal can do, asked once: pictures in sixel, see s:Pixels)
+  autocmd VimEnter * if !has('gui_running') | call echoraw("\e[c") | endif
 augroup END
 
 let mapleader = ' '
@@ -4421,12 +4462,8 @@ function! s:LinkOpen(link) abort
     if s:OpenExternal(a:link[1])
       call s:Say('Opened in the browser: ' . a:link[1])
     else
-      " (to the system's clipboard: vim's, else the terminal's own way, OSC 52; and to p)
-      if has('clipboard_working')
-        call setreg('+', a:link[1])
-      else
-        call echoraw("\e]52;c;" . base64_encode(str2blob([a:link[1]])) . "\x07")
-      endif
+      " (to the system's clipboard, and to p)
+      call setreg('+', a:link[1])
       call setreg('"', a:link[1])
       call s:Say('No browser here: the link is copied (' . a:link[1] . ')')
     endif
