@@ -3452,20 +3452,7 @@ function! s:Ruler() abort
     let info = getwininfo(w)[0]
     if empty(hunks) || info.width < 20 | continue | endif
     let [h, n] = [info.height, max([info.height, getbufinfo(b)[0].linecount])]
-    let marks = repeat([''], h)
-    let target = {}
-    for [_, old, start, new] in hunks
-      let kind = old == 0 ? 'Add' : new == 0 ? 'Delete' : 'Change'
-      let start = max([start, 1])
-      for r in range((start - 1) * h / n, (start + max([new, 1]) - 2) * h / n)
-        if r < h && (marks[r] ==# '' || kind ==# 'Change')
-          let marks[r] = kind
-        endif
-        if r < h && !has_key(target, r)
-          let target[r] = start
-        endif
-      endfor
-    endfor
+    let [marks, target] = vimzip#view#RulerMarks(hunks, h, n)
     let text = []
     let mask = []
     for r in range(h)

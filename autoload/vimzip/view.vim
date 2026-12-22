@@ -226,3 +226,26 @@ export def DepthAt(top: number, above: number = 4000): number
   endwhile
   return depth
 enddef
+
+# the overview ruler's rows of h for a file of n lines: each one's kind of change, and the line a
+# click on it goes to (5000 changes, a JSON file formatted, took 0.1 s)
+export def RulerMarks(hunks: list<any>, h: number, n: number): list<any>
+  var marks = repeat([''], h)
+  var target: dict<number> = {}
+  for [_, old, first, new] in hunks
+    var kind = old == 0 ? 'Add' : new == 0 ? 'Delete' : 'Change'
+    var start = max([first, 1])
+    for r in range((start - 1) * h / n, (start + max([new, 1]) - 2) * h / n)
+      if r >= h
+        break
+      endif
+      if marks[r] == '' || kind == 'Change'
+        marks[r] = kind
+      endif
+      if !has_key(target, r)
+        target[r] = start
+      endif
+    endfor
+  endfor
+  return [marks, target]
+enddef
