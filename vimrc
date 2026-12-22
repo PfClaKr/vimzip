@@ -5523,6 +5523,13 @@ function! s:PairClose(ch) abort
   return s:PairsOn() && getline('.')[col('.') - 1] ==# a:ch ? "\<C-g>U\<Right>" : a:ch
 endfunction
 function! s:PairQuote(ch) abort
+  " (a shell's "$(dirname "$0")": the quote after $( opens another string, it does not end the first)
+  if a:ch ==# '"' && &filetype =~# '^\%(sh\|bash\|zsh\)$' && s:PairsOn()
+    let inner = matchlist(strpart(getline('.'), 0, col('.') - 1), '\$(\([^()]*\)$')
+    if !empty(inner) && count(inner[1], '"') % 2 == 0 && getline('.')[col('.') - 1] ==# '"'
+      return "\"\"\<C-g>U\<Left>"
+    endif
+  endif
   return s:PairsOn() && getline('.')[col('.') - 1] ==# a:ch ? "\<C-g>U\<Right>" : s:PairOpen(a:ch)
 endfunction
 function! s:PairBS() abort
