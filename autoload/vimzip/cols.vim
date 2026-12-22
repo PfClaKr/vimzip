@@ -22,17 +22,27 @@ function! vimzip#cols#byte(text, col) abort
   endfor
   return at + a:col - cell
 endfunction
-" a build's problems, in the C and C++ files gcc named (clang ends with "2 errors generated.")
+" a build's problems: rustc and tsc count characters, gcc cells in the C and C++ files it named (clang,
+" which ends with "2 errors generated.", bytes as vim)
 function! vimzip#cols#build(items, lines) abort
-  let c = filter(copy(a:items), 'bufname(v:val.bufnr) =~? "\\.\\%([ch]\\|cc\\|cpp\\|cxx\\|hh\\|hpp\\|hxx\\|inl\\)$"')
-  if empty(c) || !vimzip#cols#gcc($CC !=# '' ? split($CC)[0] : 'cc') || match(a:lines, '^\d\+ \%(warning\|error\)s\= .*\<generated\.') >= 0
-    return
-  endif
+  let gcc = -1
   let texts = {}
-  for i in c
-    if !has_key(texts, i.bufnr)
-      let texts[i.bufnr] = bufloaded(i.bufnr) ? getbufline(i.bufnr, 1, '$') : filereadable(bufname(i.bufnr)) ? readfile(bufname(i.bufnr)) : []
+  for i in a:items
+    let name = bufname(i.bufnr)
+    let chars = name =~? '\.\%(rs\|[jt]sx\=\)$'
+    if i.col < 2 || !(chars || name =~? '\.\%([ch]\|cc\|cpp\|cxx\|hh\|hpp\|hxx\|inl\)$')
+      continue
     endif
-    let i.col = vimzip#cols#byte(get(texts[i.bufnr], i.lnum - 1, ''), i.col)
+    if !chars && gcc < 0
+      let gcc = vimzip#cols#gcc($CC !=# '' ? split($CC)[0] : 'cc')
+            \ && match(a:lines, '^\d\+ \%(warning\|error\)s\= .*\<generated\.') < 0
+    endif
+    if chars || gcc
+      if !has_key(texts, name)
+        let texts[name] = bufloaded(i.bufnr) ? getbufline(i.bufnr, 1, '$') : filereadable(name) ? readfile(name) : []
+      endif
+      let text = get(texts[name], i.lnum - 1, '')
+      let i.col = chars ? max([1, byteidxcomp(text, i.col - 1) + 1]) : vimzip#cols#byte(text, i.col)
+    endif
   endfor
 endfunction
