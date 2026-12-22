@@ -5024,6 +5024,7 @@ function! s:BuildDone(status) abort
   let qf = getqflist({'lines': lines, 'efm': &errorformat}).items
   let &errorformat = efm
   let s:build_problems = map(filter(qf, 'v:val.valid && v:val.bufnr'), 'extend(v:val, {"type": v:val.type ==# "" ? "E" : toupper(v:val.type)})')
+  call vimzip#cols#build(s:build_problems, lines)
   let errors = len(filter(copy(s:build_problems), 'v:val.type ==# "E"'))
   call s:ProblemsUpdate()
   if a:status == 0
