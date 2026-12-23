@@ -1570,6 +1570,26 @@ function! s:Find(query, bang, ...) abort
     \ '--prompt', 'Find> ', '--bind', 'start:reload:' . reload, '--bind', 'change:reload:' . reload]}), a:bang)
 endfunction
 command! -bang -nargs=* Find call s:Find(<q-args>, <bang>0)
+" the project's symbols from its tags (fzf.vim's :Tags with each file's path from the project: its
+" full path was cut off before the file's name; without ctags' names for the nameless,
+" anonymousObject9568768e0105; and without perl)
+function! s:Tags(query, bang) abort
+  let files = map(tagfiles(), 'fnamemodify(v:val, ":p")')
+  if empty(files)
+    " (fzf.vim asked to write a tags file in the project)
+    call s:Say(gutentags#inprogress() == [] ? 'No symbols: they are kept for projects (folders with git)'
+          \ : 'The project''s symbols are still being read: again in a moment', 'WarningMsg')
+    return
+  endif
+  let list = 'LC_ALL=C awk ' . shellescape('/^!/ { next } /^(__anon|[Aa]nonymous[A-Za-z]*)[0-9a-f]+\t/ { next } '
+        \ . '{ i = index($0, "\t"); r = substr($0, i + 1); t = FILENAME; '
+        \ . 'if (substr(r, 1, n) == d) { r = substr(r, n + 1); t = d "tags" } '
+        \ . 'printf "%-24s\t%s\t%s\n", substr($0, 1, i - 1), r, t }')
+        \ . ' n=' . (len(getcwd()) + 1) . ' d=' . shellescape(escape(getcwd(), '\') . '/') . ' ' . join(map(files, 'shellescape(v:val)'))
+  call fzf#vim#tags('', fzf#vim#with_preview({'source': list, 'placeholder': '--tag {2}:{-1}:{3..}',
+        \ 'options': ['--query', a:query, '--prompt', 'Symbol> ']}), a:bang)
+endfunction
+command! -bang -nargs=* Tags call s:Tags(<q-args>, <bang>0)
 " search for the selection / the word under the cursor, as plain text
 function! s:FindText(text) abort
   let text = get(split(a:text, "\n"), 0, '')
