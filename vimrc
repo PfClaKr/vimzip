@@ -3100,7 +3100,8 @@ function! s:QuitAll(bang) abort
 endfunction
 command! -bang VimzipQuitAll call s:QuitAll(<bang>0)
 command! -bang VimzipWriteQuitAll silent! wall | call s:QuitAll(<bang>0)
-command! -bang VimzipQuit call s:Quit(<bang>0)
+" (echo: the command :q stands for stayed on the line below, ":VimzipQuit")
+command! -bang VimzipQuit echo "" | call s:Quit(<bang>0)
 command! -bang VimzipWriteQuit update | call s:Quit(<bang>0)
 nnoremap <silent> <C-w>q :<C-u>VimzipQuit<CR>
 nnoremap <silent> <C-w><C-q> :<C-u>VimzipQuit<CR>
@@ -3131,6 +3132,13 @@ function! s:HidePanel(w) abort
     execute 'buffer' sort(files, {a, b -> b.lastused - a.lastused})[0].bufnr
   endif
 endfunction
+" a terminal closed while in Normal mode (Ctrl+w N, to copy) and opened again: ready to type in, as
+" a new one. It came back in Normal mode, and the first letter typed was lost
+function! s:TermResume() abort
+  if term_getstatus(bufnr('')) =~# 'normal'
+    normal! i
+  endif
+endfunction
 function! s:ToggleTerm() abort
   let t = get(s:, 'term', -1)
   let w = bufwinnr(t)
@@ -3142,10 +3150,11 @@ function! s:ToggleTerm() abort
   call s:EditWin()
   let s:term_from = win_getid()
   if bufexists(t) && term_getstatus(t) =~# 'running'
-    if !s:Split('botright sbuffer ' . t)
+    if !s:Split('silent botright sbuffer ' . t)
       return
     endif
     execute 'resize' s:PanelSize('term')
+    call s:TermResume()
   else
     if !s:Split('botright terminal ++rows=' . s:PanelSize('term') . ' ++kill=hup ++close')
       return
@@ -3181,10 +3190,11 @@ function! s:ToggleAi() abort
   call s:Layout('ai')
   let width = s:PanelWidths('ai').ai
   if bufexists(t) && term_getstatus(t) =~# 'running'
-    if !s:Split('botright vertical sbuffer ' . t)
+    if !s:Split('silent botright vertical sbuffer ' . t)
       call s:Layout()
       return
     endif
+    call s:TermResume()
     execute 'vertical resize' width
   else
     if !s:Split('botright vertical ' . width . 'new')
@@ -5631,10 +5641,17 @@ function! s:Save() abort
     setlocal fileencoding=utf-8
   endif
   try
-    update
+    " (quietly: a new file in a folder that cannot be written: its name, the error, and Press ENTER)
+    if filereadable(expand('%'))
+      update
+    else
+      silent update
+      call s:Say(printf('"%s" %dL written', expand('%:~:.'), line('$')))
+    endif
   catch /E45:/
     call s:NotSaved(bufnr(''))
   catch
+    redraw
     call s:Say(substitute(v:exception, '^Vim(\a\+):', '', ''), 'ErrorMsg')
   endtry
 endfunction
