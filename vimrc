@@ -5047,22 +5047,38 @@ endfunction
 " last build in one list at the bottom (VSCode's Problems panel); it follows new checks while open
 let s:build_problems = []
 function! s:ProblemItems() abort
-  let items = []
+  let [items, once, said] = [[], {}, {}]
   if exists('g:loaded_ale')
     for b in getbufinfo({'buflisted': 1, 'bufloaded': 1})
       for i in ale#engine#GetLoclist(b.bufnr)
-        call add(items, {'bufnr': i.bufnr, 'lnum': i.lnum, 'col': get(i, 'col', 0), 'type': get(i, 'type', 'E'),
-              \ 'text': i.text . (has_key(i, 'code') ? ' [' . i.code . ']' : '')})
+        " (one in a header that is not open: no buffer yet, and the list failed, E92: Buffer -1 not found)
+        let n = i.bufnr > 0 ? i.bufnr : has_key(i, 'filename') ? bufadd(i.filename) : b.bufnr
+        let key = n . ':' . i.lnum . ':' . get(i, 'col', 0) . ':' . i.text
+        if !has_key(once, key)
+          let once[key] = 1
+          if n != b.bufnr
+            let said['In ' . fnamemodify(bufname(n), ':t') . ' line ' . i.lnum . ': ' . i.text] = 1
+          endif
+          call add(items, {'bufnr': n, 'lnum': i.lnum, 'col': get(i, 'col', 0), 'type': get(i, 'type', 'E'),
+                \ 'text': i.text . (has_key(i, 'code') ? ' [' . i.code . ']' : '')})
+        endif
       endfor
     endfor
+    " (once, in the header itself, not at each #include of it too)
+    if !empty(said)
+      call filter(items, '!has_key(said, v:val.text)')
+    endif
   endif
   let seen = {}
   for i in items
-    let seen[i.bufnr . ':' . i.lnum] = 1
+    let key = i.bufnr . ':' . i.lnum
+    let seen[key] = add(get(seen, key, []), [i.col, i.text])
   endfor
-  " (the build's, where the checks did not already say so)
+  " (the build's, where the checks did not already say so: at the same column, or in the same words; by
+  " the line alone, a second error on it was left out)
   for i in s:build_problems
-    if !has_key(seen, get(i, 'bufnr', 0) . ':' . get(i, 'lnum', 0))
+    let [col, text] = [get(i, 'col', 0), trim(get(i, 'text', ''))]
+    if empty(filter(copy(get(seen, get(i, 'bufnr', 0) . ':' . get(i, 'lnum', 0), [])), '!col || !v:val[0] || v:val[0] == col || stridx(v:val[1], text) >= 0'))
       call add(items, i)
     endif
   endfor
