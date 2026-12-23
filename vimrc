@@ -5300,13 +5300,16 @@ function! s:BuildCommand() abort
     return 'zig build'
   elseif filereadable('package.json') && match(readfile('package.json'), '"build"\s*:') >= 0
     return 'npm run build'
+  elseif filereadable('tsconfig.json') && (executable('node_modules/.bin/tsc') || executable('tsc'))
+    " (no build of its own: the types checked, nothing written)
+    return (executable('node_modules/.bin/tsc') ? 'node_modules/.bin/tsc' : 'tsc') . ' --noEmit --pretty false -p .'
   endif
   return ''
 endfunction
 function! s:Build() abort
   let cmd = s:BuildCommand()
   if cmd ==# ''
-    call s:Say('Nothing to build here (CMakeLists.txt, Makefile, Cargo.toml, go.mod, build.zig, package.json), or let g:vimzip_build = ''...''')
+    call s:Say('No build file here (Makefile, CMake, cargo, go, zig, npm): or set g:vimzip_build')
     return
   endif
   call s:QuietWrite('wall')

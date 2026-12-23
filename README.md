@@ -39,9 +39,10 @@ on disk as well (git, another program) is left alone and `Ctrl+s` asks which to 
 - **Find**: files (`Ctrl+p`), text in the project (`Ctrl+Shift+f` / `Space fs`), symbols; replace in
   the project with every change listed to check first (`Ctrl+Shift+h` / `Space fc`)
 - **Code**: errors as you save, go to definition (`gd`, system headers too), completion (`Ctrl+n`
-  while typing), rename everywhere (`Space cr`), format (`Space cf`), quick fixes (`Ctrl+.` /
-  `Space ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status
-  bar), build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, zig or npm; errors join the problems)
+  while typing), rename everywhere (`Space cr`), format (`Space cf`), quick fixes (`Ctrl+.` / `Space
+  ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status bar),
+  build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, zig, npm or tsc; errors join the
+  problems)
 - **Edit**: several places at once: `Ctrl+n` on a word picks it and each `Ctrl+n` more the next one
   (VSCode's `Ctrl+d`), then `c` retypes them all; `Ctrl+/` comments, `Alt+Up` / `Alt+Down` move the
   line or the selection; brackets and quotes close themselves
@@ -61,7 +62,8 @@ on disk as well (git, another program) is left alone and `Ctrl+s` asks which to 
 - **Panels**: terminal (`F4`), outline (`F3`), an AI agent on the right (`Space a`)
 - **Links**: `Ctrl+click` (or `gx`) on a link opens it in the browser, on a file name
   (`src/main.c:12:5`, a Python traceback, a diff's `a/` `b/`) opens it at that line, in a file or
-  in the terminal; on a name in the code it goes to its definition
+  in the terminal; on a name in the code it goes to its definition.
+  `vim src/main.c:12:5` opens the file at that line too
 - **Clipboard**: what is copied (`y`, or `Ctrl+c` on a selection, in the terminal panel too after
   `Ctrl+w N`) also goes to the system's clipboard, over SSH too: by the terminal (OSC 52), and by
   `wl-copy`, `xclip`, `xsel`, `pbcopy`, `clip.exe` (WSL) or tmux where there is one
