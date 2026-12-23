@@ -4,7 +4,7 @@ runtime pack/vimzip/start/ale/autoload/ale/engine.vim
 
 let s:Fix = funcref('ale#engine#FixLocList')
 function! ale#engine#FixLocList(buffer, linter_name, from_other_source, loclist) abort
-  if index(['ruff', 'eslint', 'shellcheck'], a:linter_name) >= 0
+  if index(['ruff', 'eslint', 'shellcheck', 'cargo', 'rustc'], a:linter_name) >= 0
     " (characters)
     let list = map(copy(a:loclist), 'extend({"vcol": 1}, v:val)')
   else

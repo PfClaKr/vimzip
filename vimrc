@@ -1179,7 +1179,7 @@ augroup vimzip_cmake_lsp
 augroup END
 " plain checkers in place of a server that is off, or next to one (s:also); ALE skips missing ones
 let s:checkers = {'c': ['cc'], 'cpp': ['cc'], 'sh': ['shellcheck'], 'python': ['ruff', 'flake8'],
-  \ 'go': ['gofmt', 'govet'], 'lua': ['luacheck'], 'typescript': ['eslint'], 'javascript': ['eslint']}
+  \ 'go': ['gofmt', 'govet'], 'rust': ['cargo', 'rustc'], 'lua': ['luacheck'], 'typescript': ['eslint'], 'javascript': ['eslint']}
 let s:also = {'python': ['ruff'], 'typescript': ['eslint'], 'javascript': ['eslint']}
 let s:lsp_file = expand('~/.config/vimzip/lsp.json')
 let s:lsp_on = {}  " filetype: the ALE linter of its server, while on
@@ -1262,8 +1262,10 @@ function! s:LspOmni(buf) abort
     call setbufvar(a:buf, '&omnifunc', '')
   endif
 endfunction
+let g:ale_rust_ignore_secondary_spans = 1  " (what an error refers to was an error of its own)
 augroup vimzip_lsp
   autocmd!
+  autocmd FileType rust ++once runtime autoload/ale_linters/rust/cargo.vim
   autocmd FileType * call s:LspFor(&filetype) | call s:LspOmni(bufnr(''))
   " (ALE tells a buffer its server started when it is entered again, not quietly: a server that
   " started while the tree or a list was in front printed "No matching autocommands")
