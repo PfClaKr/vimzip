@@ -7,6 +7,21 @@ let s:cache = expand('~/.cache/vimzip')
 for s:d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
   silent! call mkdir(s:cache . '/' . s:d, 'p')
 endfor
+" a home folder that cannot be written (a container's, a full or read-only disk): errors and Press
+" ENTER at every start and file. Kept in vim's own temporary folder then, until vim closes
+if filewritable(s:cache . '/tags') != 2
+  autocmd VimEnter * ++once call timer_start(300, {-> s:Say('~/.cache/vimzip cannot be written: undo history and open tabs are not kept after closing', 'WarningMsg')})
+  let s:cache = fnamemodify(tempname(), ':h') . '/cache'
+  for s:d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
+    silent! call mkdir(s:cache . '/' . s:d, 'p')
+  endfor
+endif
+" $SHELL naming a shell that is not there (a container started with the host's): the file list, search,
+" git and the terminal all failed
+if !executable(&shell) && !executable(matchstr(&shell, '^\S\+'))
+  let &shell = executable('/bin/bash') ? '/bin/bash' : '/bin/sh'
+  let $SHELL = &shell
+endif
 " a cache file named after a path ('/' as '%'), or after a hash of it when that name would be too
 " long for a file name (255 bytes, reached sooner with Korean; room left for a '.tmp')
 function! s:CacheName(path, ext) abort
@@ -7490,7 +7505,7 @@ endfunction
 " when it could not be
 let s:md_jobs = {}
 function! s:MdFetch(url) abort
-  let dir = expand('~/.cache/vimzip/md')
+  let dir = s:cache . '/md'
   let ext = tolower(matchstr(substitute(a:url, '[?#].*$', '', ''), '\c\.\zs\(png\|jpe\=g\|gif\|webp\|bmp\|svg\)$'))
   let file = dir . '/' . sha256(a:url) . (ext !=# '' ? '.' . ext : '')
   if filereadable(file)
@@ -7505,7 +7520,7 @@ function! s:MdFetch(url) abort
 endfunction
 " an SVG made a PNG beside it in the cache: its file, or '' while it is made and when it cannot be
 function! s:MdSvg(file) abort
-  let png = expand('~/.cache/vimzip/md') . '/' . sha256(a:file . getftime(a:file)) . '.png'
+  let png = s:cache . '/md' . '/' . sha256(a:file . getftime(a:file)) . '.png'
   if filereadable(png)
     return png
   endif
