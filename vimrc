@@ -146,6 +146,10 @@ set tagcase=match
 set backspace=indent,eol,start wildmenu wildoptions=pum display=lastline
 set ttimeout ttimeoutlen=50 updatetime=300
 set completeopt=menuone,popup noautocomplete
+" (a long list went down over the status bar and hid the code around the cursor)
+set pumheight=12
+" (what a completion is, beside the list: as the other popups, not in a blue double frame)
+set completepopup=border:round,highlight:Pmenu,borderhighlight:Pmenu,close:off,resize:off
 set undofile
 " vim names an undo file after the whole path: for one longer than a file name may be, every save
 " failed to write it (E828) and the history was lost. Those keep it under a hash of the path.
@@ -1358,8 +1362,7 @@ let g:gitgutter_map_keys = 0
 " Space gp: the hunk in a popup at the cursor
 let g:gitgutter_preview_win_floating = 1
 " (in a frame as the other popups: without one it read as part of the code beside it)
-let g:gitgutter_close_preview_on_escape = 1
-let g:gitgutter_floating_window_options = {'line': 'cursor+1', 'col': 'cursor', 'moved': 'any', 'maxheight': 12, 'title': ' Change ',
+let g:gitgutter_floating_window_options = {'filter': 'VimzipPopupKey', 'filtermode': 'n', 'line': 'cursor+1', 'col': 'cursor', 'moved': 'any', 'maxheight': 12, 'title': ' Change ',
       \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1]}
 
 " ─── git ─────────────────────────────────────────────────────────────────────────────────────────
@@ -1445,6 +1448,25 @@ function! VimzipBlameLast(buf) abort
     endif
   endif
 endfunction
+" the keys of a popup with something to read (K, Space ce, gc, gp): Esc or q closes it, and Ctrl+d,
+" Ctrl+u and the like scroll a long one. (Esc closed only one of them, and q began to record a macro:
+" the next Space gh did gh, Select mode, and what was typed then replaced the code.)
+function! VimzipPopupKey(id, key) abort
+  if index(["\<Esc>", 'q', "\<C-c>"], a:key) >= 0 && (a:key !=# 'q' || reg_recording() ==# '')
+    call popup_close(a:id)
+    return 1
+  endif
+  let pos = popup_getpos(a:id)
+  let steps = {"\<C-d>": pos.core_height / 2, "\<C-u>": -pos.core_height / 2, "\<C-f>": pos.core_height, "\<C-b>": -pos.core_height}
+  if has_key(steps, a:key) && (pos.firstline > 1 || pos.lastline < line('$', a:id))
+    let last = max([1, line('$', a:id) - pos.core_height + 1])
+    call popup_setoptions(a:id, {'firstline': max([1, min([last, pos.firstline + steps[a:key]])])})
+    return 1
+  endif
+  return 0
+endfunction
+let s:popup_keys = {'filter': function('VimzipPopupKey'), 'filtermode': 'n'}
+let g:ale_floating_preview_popup_opts = s:popup_keys
 " commit of the current line in a popup (Space gc)
 function! s:CommitPopup() abort
   " paths as they are, not quoted with octal escapes (Korean and other non-ASCII names)
@@ -1466,8 +1488,8 @@ function! s:CommitPopup() abort
   endif
   " (one at a time: pressed again, a second one was put over the first)
   silent! call popup_close(get(s:, 'commit_popup', -1))
-  let s:commit_popup = popup_atcursor(lines, {'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
-        \ 'padding': [0, 1, 0, 1], 'moved': 'any', 'maxheight': 20})
+  let s:commit_popup = popup_atcursor(lines, extend({'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
+        \ 'padding': [0, 1, 0, 1], 'moved': 'any', 'maxheight': 20}, s:popup_keys))
 endfunction
 " ─── timeline ────────────────────────────────────────────────────────────────────────────────────
 " Timeline under the file tree, like VSCode (Space gt): commits that touched the current file.
@@ -5628,6 +5650,14 @@ function! VimzipProblemsClick(info) abort
   endif
   return 0
 endfunction
+" (what a completion is, beside the list: its lines broken between words)
+function! s:InfoWrap(...) abort
+  let id = popup_findinfo()
+  if id
+    call win_execute(id, 'setlocal linebreak')
+  endif
+endfunction
+autocmd CompleteChanged * call timer_start(0, function('s:InfoWrap'))
 augroup vimzip_problems
   autocmd!
   autocmd User ALELintPost call s:ProblemsUpdate()
@@ -6701,9 +6731,13 @@ function! s:PeekShow(file, lnum, lines) abort
   let shown = a:lines[first - 1 : first + 199]
   let height = min([15, len(shown), &lines - 6])
   let s:peek = {'file': a:file, 'lnum': a:lnum}
-  let id = popup_atcursor(shown, {'title': ' ' . fnamemodify(a:file, ':~:.') . ':' . a:lnum . '  Enter: go there (Ctrl+v beside, Ctrl+x below)  Esc: close ',
+  let title = ' ' . fnamemodify(a:file, ':~:.') . ':' . a:lnum . '  Enter: go there (Ctrl+v beside, Ctrl+x below)  Esc: close '
+  " (as wide as its title, further left for it where the cursor is far to the right: it was cut there)
+  let width = min([max([80, strdisplaywidth(title)]), &columns - 10])
+  let at = screenpos(win_getid(), line('.'), col('.')).col
+  let id = popup_atcursor(shown, {'title': title, 'col': max([1, min([at, &columns - width - 4])]),
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1],
-        \ 'maxheight': height, 'minheight': height, 'minwidth': min([80, &columns - 10]), 'maxwidth': &columns - 10,
+        \ 'maxheight': height, 'minheight': height, 'minwidth': width, 'maxwidth': &columns - 10,
         \ 'scrollbar': 1, 'moved': 'any', 'filter': function('s:PeekKey'), 'filtermode': 'n', 'firstline': 1})
   let ft = getbufvar(s:BufOf(a:file), '&filetype')
   let ft = ft !=# '' ? ft : &filetype
