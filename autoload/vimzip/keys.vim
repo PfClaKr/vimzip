@@ -191,7 +191,9 @@ let s:vim = [
       \   ['gd', 'definition (system headers too)'],
       \   ['gr  K', 'references / documentation'],
       \   [']e  [e', 'next / previous error'],
-      \   [']c  [c', 'next / previous change']]],
+      \   [']c  [c', 'next / previous change'],
+      \   ['zc  zo  za', 'fold a block / open / either'],
+      \   ['zM  zR', 'fold everything / open']]],
       \ ['Registers and macros', [
       \   ['"ay  "ap', 'copy to / paste from register a'],
       \   ['qa ... q', 'record keys into a'],

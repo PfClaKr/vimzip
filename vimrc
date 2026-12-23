@@ -130,7 +130,7 @@ augroup vimzip_long
   autocmd!
   autocmd BufWinEnter * call s:LongLines()
 augroup END
-set fillchars+=vert:│
+set fillchars+=vert:│,fold:\ 
 " windows side by side: scrolling one line redrew the whole window (5x the output, a lagging
 " terminal while a key is held). The vim script asks whether the terminal has left/right margins.
 if get(g:, 'vimzip_decslrm', 0)
@@ -7703,6 +7703,70 @@ for s:m in ['n', 'x', 'i', 't']
   execute s:m . 'noremap <C-h> ' . (s:m ==# 'n' ? '<C-w>h' : '<C-h>')
 endfor
 nnoremap <C-v> <C-v>
+" folding: vim's keys (zc, za, zM...) had nothing to fold in code, "E490: No fold found". The folds are
+" made from the indent when such a key is first pressed, the line above an indented block with it (as
+" VSCode), and again after changes; none are kept up while typing. Folds of one's own (zf) and those
+" of a file with its own way (git's views, a modeline) are left alone.
+" (compiled, all lines at once: 0.3 s for 20,000 lines as an expression for each)
+def s:FoldLevels(): list<string>
+  var levels: list<string> = []
+  var sw = shiftwidth()
+  var next = 0
+  for l in range(line('$'), 1, -1)
+    if getline(l) !~ '\S'
+      add(levels, '-1')
+      continue
+    endif
+    var i = (indent(l) + sw - 1) / sw
+    add(levels, next > i ? '>' .. (i + 1) : string(i))
+    next = i
+  endfor
+  return reverse(levels)
+enddef
+function! VimzipFoldText() abort
+  if &diff
+    return foldtext()
+  endif
+  return substitute(getline(v:foldstart), '\t', repeat(' ', &tabstop), 'g') . ' ⋯ ' . s:Count(v:foldend - v:foldstart, 'line') . ' '
+endfunction
+set foldtext=VimzipFoldText()
+function! s:Fold(key) abort
+  let n = v:count ? v:count : ''
+  if &foldmethod ==# 'manual' && &buftype ==# '' && !&diff && get(w:, 'vimzip_folds', []) !=# [bufnr(''), b:changedtick]
+        \ && (get(w:, 'vimzip_folds', [0])[0] == bufnr('') || empty(filter(range(1, line('$')), 'foldlevel(v:val)')))
+    let view = winsaveview()
+    let [closed, l] = [[], 1]
+    while l <= line('$')
+      if foldclosed(l) > 0
+        call add(closed, l)
+        let l = foldclosedend(l)
+      endif
+      let l += 1
+    endwhile
+    let g:vimzip_fold_levels = s:FoldLevels()
+    setlocal foldlevel=99 foldexpr=g:vimzip_fold_levels[v:lnum-1] foldmethod=expr
+    " (worked out here, then theirs to keep)
+    call foldlevel(1)
+    setlocal foldmethod=manual foldexpr=0
+    unlet g:vimzip_fold_levels
+    for l in reverse(closed)
+      execute 'silent!' l . 'foldclose'
+    endfor
+    let w:vimzip_folds = [bufnr(''), b:changedtick]
+    call winrestview(view)
+  endif
+  if a:key ==# 'zm' && &foldlevel > 20
+    let &l:foldlevel = max(map(range(1, line('$')), 'foldlevel(v:val)'))
+  endif
+  try
+    execute 'normal!' n . a:key
+  catch /E490/
+    call s:Say('Nothing to fold here')
+  endtry
+endfunction
+for s:k in ['zc', 'zC', 'za', 'zA', 'zM', 'zm']
+  execute 'nnoremap <silent>' s:k ':<C-u>call <SID>Fold("' . s:k . '")<CR>'
+endfor
 " ─── debugger ────────────────────────────────────────────────────────────────────────────────────
 " debugger (termdebug): F5 start/continue, F9 breakpoint, F10 over, F11 step
 function! s:Debug() abort
