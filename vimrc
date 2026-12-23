@@ -1961,7 +1961,7 @@ endfunction
 " termdebug, loaded when first used (at start it took 2.7 ms)
 " (gdb given 10 s to start, not 3: on a busy machine, or reading a big program, it took longer and
 " the debugger did not start)
-let g:termdebug_config = {'wide': 1, 'timeout': 1000}
+let g:termdebug_config = {'wide': 1, 'timeout': 1000, 'sign': '●'}
 function! s:TermdebugLoad(cmd) abort
   silent! delcommand Termdebug
   silent! delcommand TermdebugCommand
@@ -2222,7 +2222,8 @@ function! s:Title(w) abort
   let b = winbufnr(a:w)
   let ft = getbufvar(b, '&filetype')
   return ft ==# 'nerdtree' ? 'EXPLORER' : ft ==# 'vimziptimeline' ? 'TIMELINE' : ft ==# 'tagbar' ? 'OUTLINE'
-        \ : b == get(s:, 'build', -1) ? 'BUILD' : getbufvar(b, '&buftype') ==# 'terminal' ? 'TERMINAL'
+        \ : b == get(s:, 'build', -1) ? 'BUILD' : getbufvar(b, '&buftype') ==# 'terminal'
+        \   ? get({'gdb': 'DEBUGGER (gdb)', 'debugged-program': 'PROGRAM'}, bufname(b), 'TERMINAL')
         \ : getbufvar(b, '&buftype') ==# 'quickfix' ? (get(getwininfo(a:w)[0], 'loclist') ? 'LOCATION LIST'
         \   : get(getqflist({'context': 0}), 'context', '') is# 'vimzip_problems'
         \     ? 'PROBLEMS  ' . (getqflist({'size': 0}).size ?? 'none') : 'QUICKFIX')
@@ -7232,14 +7233,46 @@ function! s:Debug() abort
       call s:Say('No room for the debugger: a bigger terminal, or a panel closed', 'WarningMsg')
       return
     endif
-    call feedkeys(':TermdebugCommand ', 'n')
+    if !executable('gdb')
+      call s:Say('The debugger needs gdb (install it with your system''s package manager)', 'WarningMsg')
+      return
+    endif
+    " (the last one debugged here, else the newest program built: it was a bare :TermdebugCommand,
+    " and Enter there was "E471: Argument required")
+    let was = get(s:, 'debugged', {})
+    let program = get(was, getcwd(), s:Built())
+    let run = trim(input('Debug (program and its arguments): ', program, 'file'))
+    redraw
+    if run ==# ''
+      if program ==# ''
+        call s:Say('No program to debug: build one first (Space cb), with debug info (-g)', 'WarningMsg')
+      endif
+      return
+    endif
+    let was[getcwd()] = run
+    let s:debugged = was
+    execute 'TermdebugCommand' run
   endif
+endfunction
+" the newest program in the places builds put them ('' if none)
+function! s:Built() abort
+  let [new, at] = ['', -1]
+  for dir in uniq(sort(['.', expand('%:.:h'), 'build', 'build/bin', 'bin', 'out', 'target/debug', 'zig-out/bin', 'cmake-build-debug']))
+    for f in isdirectory(dir) ? readdir(dir, {n -> n !~# '^\.\|\.\%(so\|o\|dylib\)\%(\.\|$\)' && executable(fnamemodify(dir, ':p') . n)}) : []
+      let f = dir ==# '.' ? './' . f : dir . '/' . f
+      " (a script is executable too, gdb wants a binary: ELF or Mach-O)
+      if getftime(f) > at && !isdirectory(f) && index([0z7F454C46, 0zCFFAEDFE], readblob(f, 0, 4)) >= 0
+        let [new, at] = [f, getftime(f)]
+      endif
+    endfor
+  endfor
+  return fnameescape(new)
 endfunction
 " gdb and the program beside the source when it is wide enough, else under it: in a window split
 " into narrow halves gdb's first answers wrapped, termdebug stopped at "Cannot check if your gdb
-" works" and did not start
+" works" and did not start, and on a screen of 80 columns the source was left a strip of 20
 function! s:DebugLayout() abort
-  let g:termdebug_config.wide = winwidth(0) >= 48
+  let g:termdebug_config.wide = winwidth(0) >= 90 || winwidth(0) >= 48 && winheight(0) < 16
 endfunction
 " breakpoints set before the debugger runs are kept as signs and handed to gdb when it starts;
 " then the program runs right away (stopping at them) and the cursor goes back to the source
@@ -7256,6 +7289,23 @@ function! s:ToggleBreak() abort
   else
     call sign_unplace('vimzip_break', {'buffer': bufnr(''), 'id': placed[0].id})
   endif
+endfunction
+" (kept for the next run, as VSCode's: they went away with gdb)
+function! s:DebugStop() abort
+  let s:breaks = []
+  for b in getbufinfo({'buflisted': 1})
+    for sign in sign_getplaced(b.bufnr, {'group': 'TermDebug'})[0].signs
+      if sign.name =~# '^debugBreakpoint'
+        call add(s:breaks, [b.bufnr, sign.lnum])
+      endif
+    endfor
+  endfor
+endfunction
+function! s:BreaksBack() abort
+  for [b, lnum] in uniq(sort(get(s:, 'breaks', [])))
+    call sign_place(0, 'vimzip_break', 'vimzip_break', b, {'lnum': lnum, 'priority': 120})
+  endfor
+  let s:breaks = []
 endfunction
 function! s:DebugStarted() abort
   " (gdb did not start: termdebug says so and still sends this; the breakpoints stay for the next try)
@@ -7274,12 +7324,18 @@ function! s:DebugStarted() abort
   " source a narrow strip of wrapped lines: the source gets the larger part
   let tree = filter(range(1, winnr('$')), 'getbufvar(winbufnr(v:val), "&filetype") ==# "nerdtree"')
   let room = &columns - (empty(tree) ? 0 : winwidth(tree[0]) + 1)
-  for name in ['gdb', 'debugged-program']
-    let w = bufwinid(bufnr('^' . name . '$'))
-    if w > 0
+  let wins = filter(map(['gdb', 'debugged-program'], 'bufwinid(bufnr("^" . v:val . "$"))'), 'v:val > 0')
+  if g:termdebug_config.wide
+    for w in wins
       call win_execute(w, 'vertical resize ' . max([40, min([90, room * 2 / 5])]))
-    endif
-  endfor
+    endfor
+  elseif len(wins) == 2
+    " (under the source: side by side, a third of the height)
+    let h = max([5, &lines / 3])
+    call win_splitmove(win_id2win(wins[0]), win_id2win(wins[1]), {'vertical': 1, 'rightbelow': 1})
+    call win_execute(wins[0], 'vertical resize ' . (room * 3 / 5))
+    call win_execute(wins[1], 'resize ' . h)
+  endif
   Run
   Source
 endfunction
@@ -7287,6 +7343,8 @@ augroup vimzip_debug
   autocmd!
   autocmd User TermdebugStartPre call s:DebugLayout()
   autocmd User TermdebugStartPost call s:DebugStarted()
+  autocmd User TermdebugStopPre call s:DebugStop()
+  autocmd User TermdebugStopPost call s:BreaksBack()
 augroup END
 nnoremap <silent> <F5> :<C-u>call <SID>Debug()<CR>
 nnoremap <silent> <F9> :<C-u>call <SID>ToggleBreak()<CR>

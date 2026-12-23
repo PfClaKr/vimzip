@@ -92,3 +92,10 @@ call s:Hi('PmenuSel', 'fg', 'menusel')
 call s:Hi('NonText', 'dim')
 call s:Hi('EndOfBuffer', 'dim')
 call s:Hi('SpecialKey', 'dim')
+
+" the debugger's breakpoints as the red dots they are before it runs (they turned into "01" on
+" red), and the line it stopped at in VSCode's dark yellow, the code in its colors (it was black on
+" blue, hard to read)
+hi debugBreakpoint ctermfg=167 ctermbg=NONE guifg=#d75f5f guibg=NONE
+hi debugBreakpointDisabled ctermfg=244 ctermbg=NONE guifg=#848484 guibg=NONE
+hi debugPC ctermfg=NONE ctermbg=58 guifg=NONE guibg=#4b4b18
