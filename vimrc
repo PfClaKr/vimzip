@@ -373,6 +373,26 @@ let $VIMZIP_JOBS = s:jobs
 
 " ─── theme ───────────────────────────────────────────────────────────────────────────────────────
 " theme
+" (TERM=xterm, as docker exec, PuTTY and some SSH clients set it, says 8 colors: the terminals behind
+" it show 256, and with 8 the code had no colors and the status bar no background; tmux the same)
+if &t_Co < 256 && ($TERM ==# 'xterm' || $TMUX !=# '' && $TERM ==# 'screen')
+  set t_Co=256
+endif
+" (Linux's own console takes the same codes and draws the nearest color it has)
+if $TERM ==# 'linux'
+  let &t_AF = "\e[38;5;%dm"
+  let &t_AB = "\e[48;5;%dm"
+  set t_Co=256
+endif
+" (slanted text, the blame, was a bright bar in reverse: vim's stand-in where the terminal's entry
+" has no code for it, and what tmux makes of it under TERM=screen*; there it is upright)
+if $TERM ==# 'linux'
+  let &t_ZH = "\e[3m"
+  let &t_ZR = "\e[23m"
+elseif $TMUX !=# '' && $TERM =~# '^screen'
+  let &t_ZH = "\e[23m"
+  let &t_ZR = "\e[23m"
+endif
 if $COLORTERM =~# 'truecolor\|24bit'
   set termguicolors
 endif
