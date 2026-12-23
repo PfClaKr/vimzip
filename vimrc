@@ -1118,14 +1118,23 @@ function! s:GoDef() abort
     return
   endif
   " (the word as it is, not a pattern: in Lisp *x* and a.b are words, and *x* was not found)
-  if empty(taglist('^\V' . escape(w, '\') . '\$')) && !(c && s:SysTags())
+  let tags = taglist('^\V' . escape(w, '\') . '\$')
+  if empty(tags) && !(c && s:SysTags())
     call s:Say('No definition found: ' . w, 'WarningMsg')
     return
   endif
   try
-    execute 'tjump' w
+    " (quietly with one place to go: "E435: Couldn't find tag, just guessing!" and Press ENTER, for a
+    " definition edited since the tags were made, although it was found)
+    execute (len(tags) == 1 ? 'silent' : '') 'tjump' w
   catch /E426\|E433/
     call s:Say('No definition found: ' . w, 'WarningMsg')
+  catch /E16:\|E434/
+    " (the file is open, but the line the tags have for it is gone: edited since they were made)
+    if !search('\V\%(\<define\s\+\)\zs' . escape(w, '\') . '\>', 'cw') && !search('\V\<' . escape(w, '\') . '\>', 'cw')
+      redraw  " (one line: with the file's own message it was Press ENTER)
+      call s:Say(w . ' is not in ' . expand('%:t') . ' anymore', 'WarningMsg')
+    endif
   endtry
 endfunction
 
@@ -4092,6 +4101,20 @@ function! s:KeepPanel(win, buf) abort
   execute 'buffer' a:buf
 endfunction
 
+" the tree's own buffer shown in the editor (:b 3): NERDTree gave the file its window back and made one
+" more for the tree at the right. One is enough, the cursor in it.
+function! s:OneTree() abort
+  let trees = filter(range(1, winnr('$')), {_, w -> getwinvar(w, '&filetype') ==# 'nerdtree' && winbufnr(w) == bufnr(get(t:, 'NERDTreeBufName', ' '))})
+  if len(trees) > 1 && winnr('$') > len(trees)
+    let first = win_getid(trees[0])
+    for w in reverse(trees[1:])
+      execute 'noautocmd' w . 'close'
+    endfor
+    call win_gotoid(first)
+    call popup_clear()
+  endif
+endfunction
+
 " :e or :e! typed in a side panel, the Markdown preview or the replace list reloaded it: vim emptied
 " it and listed it, a tab named after it (the tree's keys then split the screen into more trees,
 " E36): it leaves the tabs and is drawn again
@@ -4184,6 +4207,7 @@ augroup vimzip
   autocmd BufEnter * if v:vim_did_enter && &buftype ==# '' && isdirectory(expand('<afile>'))
         \ | let s:dirbuf = str2nr(expand('<abuf>')) | call timer_start(0, {-> s:OpenDir(s:dirbuf)}) | endif
   autocmd BufEnter * let s:enter = [win_getid(), bufnr('')] | call timer_start(0, {-> s:KeepPanel(s:enter[0], s:enter[1])})
+  autocmd BufEnter NERD_tree_* call timer_start(0, {-> s:OneTree()})
   autocmd BufEnter * if &buflisted && index(s:panels + ['vimzipmdpreview', 'vimzipreplace'], &filetype) >= 0 | call s:PanelReloaded() | endif
   autocmd VimEnter * call timer_start(5000, function('s:Prune'))
   autocmd VimEnter * call timer_start(3000, function('s:UpdateCheck'))
