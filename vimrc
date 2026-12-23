@@ -1178,6 +1178,8 @@ command! -nargs=* -complete=customlist,VimzipLspComplete Lsp
 let g:gutentags_cache_dir = s:cache . '/tags'
 " index only source files (huge projects also skip test dirs): LLVM 474 MB -> 140 MB of tags
 let g:gutentags_file_list_command = 'vimzip-files'
+" (nor the names ctags makes up for the nameless, which completion then offered: anonymousObjecta4e9f68e0105)
+let g:gutentags_ctags_extra_args = ['--extras=-{anonymous}']
 " gutentags hands a saved file's path to a shell script inside quotes: a ' in the name broke the
 " script (the project's tags stopped updating) and a $ named another file. Those files wait for the
 " next full index (which reads the file list from a file).
@@ -1666,14 +1668,18 @@ let $FZF_DEFAULT_COMMAND = 'rg -j ' . s:jobs . ' --files --hidden --glob "!.git"
 " project search: run rg only while there is a query (fzf.vim's :RG greps every line on an empty one)
 function! s:Find(query, bang, ...) abort
   " a:1: match the text as typed (no regex)
-  let rg = 'rg -j ' . s:jobs . ' --column --line-number --no-heading --color=always --smart-case --hidden --glob "!.git" '
+  " a:2: a name in the code, in its own case (gr on cart listed every Cart too)
+  let name = get(a:, 2, 0)
+  let rg = 'rg -j ' . s:jobs . ' --column --line-number --no-heading --color=always ' . (name ? '--case-sensitive' : '--smart-case') . ' --hidden --glob "!.git" '
   " a query that is no valid regex (foo( or a[i): found as typed, not an error and no results
   let reload = get(a:, 1, 0) ? '[ -z {q} ] || ' . rg . '-F -- {q} || :'
         \ : '[ -z {q} ] || { ' . rg . '-- {q} 2>/dev/null; [ $? -ne 2 ] || ' . rg . '-F -- {q}; } || :'
   call fzf#vim#grep(':', fzf#vim#with_preview({'options': ['--disabled', '--query', a:query,
-    \ '--prompt', 'Find> ', '--bind', 'start:reload:' . reload, '--bind', 'change:reload:' . reload]}), a:bang)
+    \ '--prompt', name ? 'Uses> ' : 'Find> ', '--bind', 'start:reload:' . reload, '--bind', 'change:reload:' . reload]}), a:bang)
 endfunction
 command! -bang -nargs=* Find call s:Find(<q-args>, <bang>0)
+" (fzf.vim's, asking for a File> as the others for theirs, not after the folder in short: /h/u/w/shop/)
+command! -bang -nargs=? -complete=dir Files call fzf#vim#files(<q-args>, fzf#vim#with_preview(<q-args> ==# '' ? {'options': ['--prompt', 'File> ']} : {}), <bang>0)
 " the project's symbols from its tags (fzf.vim's :Tags with each file's path from the project: its
 " full path was cut off before the file's name; without ctags' names for the nameless,
 " anonymousObject9568768e0105; and without perl)
@@ -3270,6 +3276,9 @@ function! s:UseWords(f) abort
     set complete+=FVimzipWords
   endif
 endfunction
+" (not from every window: the file tree's and a panel's words, home and user, stood among the code's;
+" the open files' come all the same)
+set complete-=w
 function! VimzipWords(findstart, base) abort
   if a:findstart
     return match(col('.') > 1 ? getline('.')[: col('.') - 2] : '', '\k*$')
@@ -4750,7 +4759,7 @@ function! s:Refs() abort
     " the whole word only: calc should not list every calc_add and calc_eval
     let w = expand('<cword>')
     call s:EditWin()
-    call s:Find('\b' . w . '\b', 0)
+    call s:Find('\b' . w . '\b', 0, 0, 1)
   else
     call s:FindText(expand('<cword>'))
   endif
