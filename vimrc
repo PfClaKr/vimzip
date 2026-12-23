@@ -202,6 +202,11 @@ function! s:DiskChanged() abort
     let msg = name . ' changed on disk too: not saved by itself (Ctrl+s: keep yours or load that one)'
   elseif v:fcs_reason ==# 'deleted'
     let v:fcs_choice = ''
+    " (once: vim tells of it at every check, and the line covered every other message)
+    if getbufvar(b, 'vimzip_disk_gone', 0)
+      return
+    endif
+    call setbufvar(b, 'vimzip_disk_gone', 1)
     let msg = name . ' was deleted on disk (saving writes it again)'
   else
     let v:fcs_choice = v:fcs_reason =~# '^\(changed\|mode\)$' && !getbufvar(b, '&modified') ? 'reload' : ''
@@ -213,7 +218,7 @@ endfunction
 augroup vimzip_disk
   autocmd!
   autocmd FileChangedShell * call s:DiskChanged()
-  autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed
+  autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed b:vimzip_disk_gone
 augroup END
 " (git's versions of a file other than the index's, a commit shown by :GV, cannot be written: one
 " left open to changes, fugitive's loading of it cut short, said "Not saved: E212" after each edit)
@@ -321,6 +326,19 @@ function! s:TypingDone(left) abort
     endif
   endif
 endfunction
+" the files on screen follow the disk without a key too: a file changed by git or another vim while
+" this one lay idle, in a terminal that does not tell of its focus, was still shown as it had been,
+" and what was typed first was a conflict
+function! s:CheckShown(...) abort
+  if mode(1) =~# '^[nt]$' && state('moasx') ==# ''
+    for b in uniq(sort(tabpagebuflist(), 'n'))
+      if getbufvar(b, '&buftype') ==# '' && bufname(b) !=# '' && bufname(b) !~# '^\a\+://'
+        silent! execute 'checktime' b
+      endif
+    endfor
+  endif
+endfunction
+call timer_start(2000, function('s:CheckShown'), {'repeat': -1})
 augroup vimzip_autosave
   autocmd!
   " ++nested: the write must fire BufWritePost, or linting, git signs and tags never see the save
