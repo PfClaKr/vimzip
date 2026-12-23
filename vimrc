@@ -149,8 +149,8 @@ set completeopt=menuone,popup noautocomplete
 set undofile
 " vim names an undo file after the whole path: for one longer than a file name may be, every save
 " failed to write it (E828) and the history was lost. Those keep it under a hash of the path.
-function! s:LongUndo(event) abort
-  let f = expand('<afile>:p')
+function! s:LongUndo(event, ...) abort
+  let f = a:0 ? a:1 : expand('<afile>:p')
   if &buftype !=# '' || f ==# '' || strlen(f) <= 250
     return
   endif
@@ -158,7 +158,7 @@ function! s:LongUndo(event) abort
   let u = s:cache . '/undo/' . sha256(f)
   if a:event ==# 'read' && filereadable(u)
     silent! execute 'rundo' fnameescape(u)
-  elseif a:event ==# 'write'
+  elseif a:event ==# 'write' && !get(b:, 'vimzip_undo_due', 0)  " (else see s:UndoDue)
     silent! execute 'wundo!' fnameescape(u)
   endif
 endfunction
@@ -172,7 +172,7 @@ augroup vimzip_undo
   autocmd BufWritePost * call s:LongUndo('write')
 augroup END
 let &undodir = s:cache . '/undo'
-" no swap files: changes are saved within a second anyway, and a swap file only gets in the way
+" no swap files: changes are saved within a second or so anyway, and a swap file only gets in the way
 " (the E325 prompt) when a project is open in two vims
 set noswapfile
 " a save writes the file in place, its safety copy in the cache: the project folder itself does not
@@ -217,7 +217,8 @@ augroup vimzip_disk
 augroup END
 " (git's versions of a file other than the index's, a commit shown by :GV, cannot be written: one
 " left open to changes, fugitive's loading of it cut short, said "Not saved: E212" after each edit)
-function! s:AutoSave() abort
+" (one argument: in a pause while typing; two: on leaving insert mode)
+function! s:AutoSave(...) abort
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
         \ && (expand('%') !~# '^fugitive://' || expand('%') =~# '^fugitive://.*//[0-3]/')
         \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !isdirectory(expand('%')) && !s:TooBigToAutoSave()
@@ -233,16 +234,28 @@ function! s:AutoSave() abort
       " (a file with thousands of problems: ALE took seconds after each save, vim frozen meanwhile,
       " 6 s with 20000; such a file is checked again on Ctrl+s, see s:AleMany)
       let lint = get(g:, 'ale_lint_on_save', 1)
-      if s:AleHeavy(bufnr(''))
+      if a:0 == 1 || s:AleHeavy(bufnr(''))
         let g:ale_lint_on_save = 0
       endif
+      " (its undo file is written after leaving insert mode: vim closes the undo step to write it, and
+      " what was typed after it in that line was in none: u left it in the file; and a block's other
+      " lines, Ctrl+v I, are typed by vim after InsertLeave: they took a second u)
+      let undodir = &undodir
+      if mode() =~# '^[iR]' || a:0 > 1
+        set undodir=
+        let b:vimzip_undo_due = 1
+      endif
       silent update
+      let b:vimzip_lint_due = a:0 == 1
     catch
       echohl ErrorMsg
       echomsg (&modified ? 'Not saved: ' : 'Saved, but: ') . substitute(v:exception, '^Vim(\a\+):', '', '')
       echohl None
     finally
       let s:autosaving = 0
+      if exists('undodir')
+        let &undodir = undodir
+      endif
       if exists('lint')
         let g:ale_lint_on_save = lint
       endif
@@ -263,20 +276,60 @@ function! s:TooBigToAutoSave() abort
   return 1
 endfunction
 " the batched save waits while a prompt or the command line is up (:cdo ends at "Press ENTER", and
-" the last file it changed stayed unsaved); typing saves on leaving insert mode instead
+" the last file it changed stayed unsaved), a list of completions, a key of several half typed, or
+" an edit of several places not applied yet. While typing too, after a pause: a connection lost in
+" insert mode took all that was typed since it began. The code is checked on leaving insert mode.
 function! s:SaveLater(...) abort
   if mode() ==# 'n'
     call s:AutoSave()
-  elseif mode() !~# '^[iR]'
+  elseif mode(1) =~# '^\%(i\|R\|Rv\)$' && state('moa') ==# '' && !exists('#vimzip_multi_edit#InsertLeave')
+    " (more than 16 MB, a log: on leaving it, as each save stops the typing, 0.5 s for 60 MB)
+    if line2byte(line('$') + 1) <= 16777216
+      call s:AutoSave(1)
+    endif
+  else
     let s:save_timer = timer_start(500, function('s:SaveLater'))
+  endif
+endfunction
+function! s:UndoDue(...) abort
+  if get(b:, 'vimzip_undo_due', 0) && (!a:0 || mode() !~# '^[iR]')
+    let b:vimzip_undo_due = 0
+    if &undofile && !&modified && filereadable(expand('%:p'))
+      silent! execute 'wundo!' fnameescape(undofile(expand('%:p')))
+    elseif !&undofile && !&modified
+      call s:LongUndo('write', expand('%:p'))
+    endif
+  endif
+endfunction
+function! s:TypingDone(left) abort
+  if get(b:, 'vimzip_undo_due', 0)
+    if a:left
+      call s:UndoDue()
+    else
+      call timer_start(0, function('s:UndoDue'))
+    endif
+  endif
+  if exists('b:vimzip_cmake_due')
+    let file = b:vimzip_cmake_due
+    unlet b:vimzip_cmake_due
+    call timer_start(0, {-> s:CMakeSaved(file)})
+  endif
+  if get(b:, 'vimzip_lint_due', 0)
+    let b:vimzip_lint_due = 0
+    if exists('*ale#Queue') && ale#Var(bufnr(''), 'enabled') && get(g:, 'ale_lint_on_save', 1) && !s:AleHeavy(bufnr(''))
+      call ale#Queue(0, 'lint_file', bufnr(''))
+    endif
   endif
 endfunction
 augroup vimzip_autosave
   autocmd!
   " ++nested: the write must fire BufWritePost, or linting, git signs and tags never see the save
-  autocmd InsertLeave,FocusLost,BufLeave * ++nested call s:AutoSave()
+  autocmd InsertLeave * ++nested call s:AutoSave(0, 1)
+  autocmd FocusLost,BufLeave * ++nested call s:AutoSave()
+  autocmd InsertLeave * call s:TypingDone(0)
+  autocmd BufLeave,VimLeavePre * call s:TypingDone(1)
   " batch quick normal-mode edits (x, dd, ...) into one save, so linters and ctags run once
-  autocmd TextChanged * call timer_stop(get(s:, 'save_timer', -1))
+  autocmd TextChanged,TextChangedI * call timer_stop(get(s:, 'save_timer', -1))
         \ | let s:save_timer = timer_start(1000, function('s:SaveLater'))
   autocmd FocusGained,BufEnter,CursorHold * silent! checktime
 augroup END
@@ -775,6 +828,10 @@ function! s:HeaderEntries(root, json) abort
 endfunction
 " (again for a project vimzip configured, not one with a compile_commands.json of its own)
 function! s:CMakeSaved(file) abort
+  if mode() =~# '^[iR]'  " (saved in a pause while typing, half written: see s:TypingDone)
+    let b:vimzip_cmake_due = a:file
+    return
+  endif
   let root = s:CMakeRoot(a:file)
   let dir = s:CMakeDir(root)
   if root !=# '' && get(g:, 'vimzip_cmake', 1) && filereadable(dir . '/CMakeCache.txt')
