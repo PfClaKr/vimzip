@@ -5328,6 +5328,10 @@ endfunction
 " (and the language server's rename)
 function! VimzipAleInput(message, value, ...) abort
   let s:answer = a:0 ? input(a:message, a:value, a:1) : s:AskOver(a:message, a:value, '')
+  " (the old name again changes nothing: as Esc, not "Renamed in 3 places")
+  if s:answer ==# a:value
+    let s:answer = ''
+  endif
   return s:answer
 endfunction
 " Space cr: rename the symbol at the cursor everywhere (VSCode's F2; vimzip's F2 is the tree): the
