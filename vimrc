@@ -4595,6 +4595,38 @@ nnoremap <silent> <C-LeftMouse> :<C-u>call <SID>CtrlClick()<CR>
 inoremap <silent> <C-LeftMouse> <C-o>:call <SID>CtrlClick()<CR>
 tnoremap <silent> <C-LeftMouse> <C-w>:if <SID>NotInPopup() <Bar> call <SID>CtrlClick() <Bar> endif<CR>
 nnoremap <silent> gx :<C-u>call <SID>OpenAtCursor()<CR>
+" (the selection where it is a link or a file as it is, else what is at the cursor; vim's own stopped
+" at "No program to open this path found")
+xnoremap <silent> gx <Esc>:call <SID>OpenSelected()<CR>
+function! s:OpenSelected() abort
+  let text = trim(s:Selection())
+  let dir = expand('%:p:h')
+  let link = text =~# '\n' ? [] : text =~# '^https\=://' ? ['url', text] : s:LinkFile(text, 0, 0, isdirectory(dir) ? dir : getcwd())
+  if empty(link)
+    call s:OpenAtCursor()
+  else
+    call s:LinkOpen(link)
+  endif
+endfunction
+" vim src/main.c:12:5, or :e with it, as compilers and grep print it: that line of that file (VSCode's
+" code -g; it was a new file of that name), unless there is a file called so
+function! s:AtLine(name) abort
+  let m = matchlist(a:name, '^\(.\{-1,}\):\(\d\+\)\%(:\(\d\+\)\)\=:\=$')
+  if empty(m) || !filereadable(m[1])
+    return
+  endif
+  let b = bufnr('')
+  execute 'keepalt edit' fnameescape(fnamemodify(m[1], ':~:.'))
+  " (the other windows of vim -O and -p start with the first file: closed with its buffer, the next
+  " files had none)
+  for w in win_findbuf(b)
+    call win_execute(w, 'keepalt buffer ' . bufnr(''))
+  endfor
+  execute 'silent! bwipeout!' b
+  call cursor(str2nr(m[2]), max([1, str2nr(m[3])]))
+  silent! normal! zvzz
+endfunction
+autocmd BufNewFile *:[0-9]* ++nested call s:AtLine(expand('<afile>:p'))
 
 " code: vim's gd / gr / K / ]e [e, VSCode's F12, Space c for the rest
 nnoremap <silent> <F12> :<C-u>call <SID>GoDef()<CR>
@@ -4639,6 +4671,7 @@ function! s:Docs() abort
 endfunction
 nnoremap <silent> gr :<C-u>call <SID>Refs()<CR>
 nnoremap <silent> K :<C-u>call <SID>Docs()<CR>
+xnoremap <silent> K <Esc>:call <SID>Docs()<CR>
 nmap ]e <Plug>(ale_next_wrap)
 nmap [e <Plug>(ale_previous_wrap)
 " (on a line without one: a word saying so, not nothing at all)
