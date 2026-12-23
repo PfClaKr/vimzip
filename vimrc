@@ -1804,10 +1804,23 @@ function! s:FastNERDTree() abort
     endfor
   endif
   if exists('g:NERDTreeMenuItem')
-    let ours = {'NERDTreeAddNode': 'VimzipTreeAdd', 'NERDTreeMoveNode': 'VimzipTreeMove', 'NERDTreeCopyNode': 'VimzipTreeCopy'}
+    let ours = {'NERDTreeAddNode': 'VimzipTreeAdd', 'NERDTreeMoveNode': 'VimzipTreeMove', 'NERDTreeCopyNode': 'VimzipTreeCopy',
+          \ 'NERDTreeDeleteNode': 'VimzipTreeDelete', 'NERDTreeCopyPath': 'VimzipTreePath'}
+    " (in plain words: "add a childnode", "list the current node")
+    let names = {'a': '(a) new file or folder', 'm': '(m) rename or move', 'd': '(d) delete', 'c': '(c) copy',
+          \ 'p': '(p) copy its path', 'l': '(l) details (ls -l)', 'C': '(C) permissions (chmod)', 's': '(s) run a command here',
+          \ 'r': '(r) show in the file manager', 'o': '(o) open in the system viewer'}
+    function! g:NERDTreeMenuController._echoPrompt() abort
+      echo 'Type a letter, or j / k and Enter (Esc: cancel)'
+      echo ''
+      for i in range(len(self.menuItems))
+        echo (self.selection == i ? '> ' : '  ') . self.menuItems[i].text
+      endfor
+    endfunction
     for item in g:NERDTreeMenuItem.All()
-      if type(get(item, 'callback', 0)) == v:t_string && has_key(ours, item.callback)
-        let item.callback = ours[item.callback]
+      if type(get(item, 'callback', 0)) == v:t_string && item.callback =~# '^NERDTree'
+        let item.text = get(names, item.shortcut, item.text)
+        let item.callback = get(ours, item.callback, item.callback)
       endif
     endfor
   endif
@@ -1870,6 +1883,61 @@ function! s:TreeMenu(node, prompt, default, Then) abort
   " NERDTree's own action, its path question answered with the full path
   call feedkeys("\<C-u>" . new . "\<CR>", 'ni')
   call a:Then()
+  if add
+    " (a new file opens, as VSCode's, a folder is where the tree's cursor goes: it stayed closed,
+    " the cursor on whatever took the line)
+    if isdirectory(new)
+      let new = substitute(new, '/$', '', '')
+      if !s:TreeAt(new)
+        call s:TreeFind(new)
+      endif
+    elseif filereadable(new)
+      call s:EditWin()
+      execute 'edit' fnameescape(fnamemodify(new, ':~:.'))
+    endif
+  endif
+endfunction
+" (one question, and the file's tab goes with it: NERDTree had a page of text, then a second question)
+function! VimzipTreeDelete() abort
+  let node = g:NERDTreeFileNode.GetSelected()
+  if empty(node)
+    return
+  endif
+  let path = node.path.str()
+  let name = fnamemodify(path, ':~:.')
+  let full = node.path.isDirectory && !node.path.isSymLink && !empty(readdir(path, 1, {'sort': 'none'}))
+  let c = confirm(full ? 'Delete the folder ' . name . ' and everything in it?' : 'Delete ' . name . '?', "&Yes\n&No", 2)
+  redraw
+  if c != 1
+    return
+  endif
+  try
+    call node.delete()
+    call NERDTreeRender()
+  catch /^NERDTree/
+    call s:Say('Not deleted: ' . name, 'ErrorMsg')
+    return
+  endtry
+  let tree = win_getid()
+  for b in getbufinfo({'buflisted': 1})
+    if (b.name ==# path || stridx(b.name, path . '/') == 0) && !b.changed
+      call s:EditWin()
+      call s:BufClose(b.bufnr, '')
+    endif
+  endfor
+  call win_gotoid(tree)
+  redraw
+  call s:Say('Deleted ' . name)
+endfunction
+function! VimzipTreePath() abort
+  let node = g:NERDTreeFileNode.GetSelected()
+  if !empty(node)
+    let path = node.path.str()
+    call setreg('"', path)
+    call s:ClipCopy('"', 'v', [path])
+    redraw
+    call s:Say('Copied ' . path)
+  endif
 endfunction
 function! VimzipTreeAdd() abort
   let node = g:NERDTreeDirNode.GetSelected()
