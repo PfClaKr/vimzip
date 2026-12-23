@@ -4,6 +4,13 @@
 " another word, and the problems' marks were off.
 runtime pack/vimzip/start/ale/autoload/ale/lsp.vim
 
+" the server numbers its own requests to vim from 0 too (pyright: "client/registerCapability" right
+" after starting), and ALE took one with the same number as the answer to its request: the first gd
+" / K / gr after opening a file said "No definitions found", and pyright's problems stayed as they
+" were at first; vim's requests start far from theirs. (Here, not at SourcePost: that does not come
+" for a file read inside another autocommand, which is when this one mostly is.)
+let g:ale_lsp_next_message_id = 1000000
+
 let s:Create = funcref('ale#lsp#CreateMessageData')
 let s:Read = funcref('ale#lsp#ReadMessageData')
 " the file each completion or diagnostics request was about: their answers do not say

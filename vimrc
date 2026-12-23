@@ -794,10 +794,6 @@ autocmd BufWinEnter * if &buftype ==# '' && !exists('b:vimzip_too_large') && lin
 let g:ale_detail_to_floating_preview = 1
 let g:ale_hover_to_floating_preview = 1
 let g:ale_floating_window_border = ['│', '─', '╭', '╮', '╯', '╰', '│', '─']
-" the server numbers its own requests to vim from 0 too (pyright: "client/registerCapability" right
-" after starting), and ALE took one with the same number as the answer to its request: the first gd
-" / K / gr after opening a file said "No definitions found"; vim's requests start far from theirs
-autocmd SourcePost */autoload/ale/lsp.vim let g:ale_lsp_next_message_id = 1000000
 " gd / gr / K waiting for the server (seconds, the first time) when typing or a : command begins:
 " their answer is not wanted any more. It jumped to the definition in the middle of the typing, the
 " rest of which went into the code there
@@ -808,7 +804,9 @@ function! s:LspForget() abort
     endif
   endfor
 endfunction
-autocmd InsertEnter,CmdlineEnter * call s:LspForget()
+" (only one typed: ALE says the problem of a line by running :echom, and K, gd or gr pressed at once
+" after going to a line with a problem did nothing)
+autocmd InsertEnter,CmdlineEnter * if expand('<stack>') =~# '^\%(Insert\|Cmdline\)Enter ' | call s:LspForget() | endif
 
 " system headers: read-only, no linting
 " and none for git's views of a file (fugitive://..., the history window "repo --follow -- x.c"):
@@ -1956,17 +1954,6 @@ def VimzipGitStatusLines(root: string, lines: list<string>, opts: dict<any>): di
   endfor
   return result
 enddef
-function! s:FastGitStatus() abort
-  function! gitstatus#util#ParseGitStatusLines(root, statusLines, opts) abort
-    return VimzipGitStatusLines(a:root, a:statusLines, a:opts)
-  endfunction
-endfunction
-augroup vimzip_gitstatus
-  autocmd!
-  " (its file is usually loaded while this vimrc runs, before these lines)
-  autocmd VimEnter * if exists('*gitstatus#util#ParseGitStatusLines') | call s:FastGitStatus() | endif
-  autocmd SourcePost */autoload/gitstatus/util.vim call s:FastGitStatus()
-augroup END
 let g:NERDTreeStatusline = -1
 let g:tagbar_no_status_line = 1
 let g:tagbar_compact = 2

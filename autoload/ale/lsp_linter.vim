@@ -7,6 +7,12 @@ runtime pack/vimzip/start/ale/autoload/ale/lsp_linter.vim
 let s:Init = funcref('ale#lsp_linter#OnInit')
 function! ale#lsp_linter#OnInit(linter, details, Callback) abort
   if bufexists(a:details.buffer)
+    " (a server started by K, gd or the hover line, before the file's checks: what it says right after
+    " starting, that it is to be asked for problems (pyright), was lost, and none showed)
+    let id = a:details.connection_id
+    call ale#lsp#RegisterCallback(id, function('ale#lsp_linter#HandleLSPResponse'))
+    let map = ale#lsp_linter#GetLSPLinterMap()
+    let map[id] = a:linter
     call s:Init(a:linter, a:details, a:Callback)
   endif
 endfunction
