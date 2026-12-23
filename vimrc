@@ -499,7 +499,7 @@ endfunction
 " :Theme lists themes, :Theme nord switches (keep it with let g:vimzip_theme in ~/.config/vimzip/vimrc)
 function! s:Theme(name) abort
   if empty(a:name)
-    echo join(VimzipThemes(1), '  ')
+    call s:Say('Now ' . get(g:, 'vimzip_theme', 'gray') . '. :Theme <name>: ' . join(VimzipThemes(1), '  '))
   elseif index(VimzipThemes(1), a:name) < 0
     call s:Say('No theme: ' . a:name, 'ErrorMsg')
   else
@@ -7106,6 +7106,10 @@ nnoremap <silent> <C-S-v> :<C-u>call <SID>MdPreview()<CR>
 " git: Space g; ]c / [c move between changes (vim's keys for that in a diff)
 " outside a git repository: one line saying so (Space gd stopped at a press-ENTER error)
 function! s:InGit() abort
+  if !executable('git')
+    call s:Say('git is not installed', 'WarningMsg')
+    return 0
+  endif
   if empty(FugitiveGitDir())
     call s:Say('Not in a git repository', 'WarningMsg')
     return 0

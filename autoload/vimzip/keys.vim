@@ -611,7 +611,12 @@ function! s:LeaderWords() abort
     endfor
   endfor
   " (vim's man page plugin adds Space K)
-  return extend(words, {'K': 'manual page of the word', '?': 'every key and command'})
+  " (one key each: an entry of two keys, 'stage / undo this change', said the same of both)
+  return extend(words, {'K': 'manual page of the word', '?': 'every key and command', 'e': 'file tree',
+        \ 'fb': 'open files', 'fr': 'recent files', 'ga': 'stage this change', 'gu': 'undo this change',
+        \ 'gP': 'push', 'gF': 'pull', 'gd': 'compare with last commit', 'ts': 'new terminal below',
+        \ 'tv': 'new terminal beside', 'mc': 'keep the current change', 'mi': 'keep the incoming change',
+        \ 'mb': 'keep both', 'fS': 'symbol in the project'})
 endfunction
 
 " the Space keys of normal mode that start with prefix: {rest: what it does}
