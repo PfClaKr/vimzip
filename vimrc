@@ -7014,6 +7014,10 @@ function! s:GitAfter(before) abort
   " (a moment later: from a list's or a job's callback vim reads the files again only once it is
   " over, and the checks then saw the old text)
   call timer_start(100, {-> s:GitRecheck()})
+  " (the status window too: it still said "Unpushed (1)" after a push)
+  if exists('*fugitive#DidChange')
+    silent! call fugitive#DidChange()
+  endif
   call s:TreeSync()
   call s:BarRefresh()
   return gone
@@ -7711,6 +7715,27 @@ nnoremap <silent> <leader>gc :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('cal
 nnoremap <silent> <leader>gb :<C-u>call <SID>EditWin()<Bar>let g:vimzip_blame = !g:vimzip_blame <Bar> call <SID>Blame()<CR>
 nnoremap <silent> <leader>gB :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git blame', 2)<CR>
 " the history (GV): in a repository without a commit yet a line says so (a tab held git's "fatal:")
+" the first commit of a project, from the log, blame or timeline: its files as in any other commit
+" (fugitive leaves them out, and it looked as if it had changed nothing); of a big import, the start
+function! s:RootCommit() abort
+  let sha = matchstr(expand('%'), '//\zs\x\{40,}$')
+  if sha ==# '' || search('^parent \x\|^diff --', 'nw')
+    return
+  endif
+  let Git = {args -> FugitiveShellCommand(args) . ' 2>/dev/null'}
+  let lines = systemlist(Git(['-c', 'core.quotepath=false', 'diff-tree', '--root', '--no-commit-id', '-r', '-p', '--no-color', sha]) . ' | head -c 400000 | head -n 5001')
+  if v:shell_error || empty(lines)
+    return
+  endif
+  if len(lines) > 5000 || len(join(lines, "\n")) >= 399999
+    let n = len(systemlist(Git(['diff-tree', '--root', '--no-commit-id', '-r', '--name-only', sha])))
+    let lines = lines[:4999] + ['', printf('... (%s in all: only the start is shown)', s:Count(n, 'file'))]
+  endif
+  setlocal modifiable noreadonly
+  call append('$', (getline('$') ==# '' ? [] : ['']) + lines)
+  setlocal nomodified nomodifiable readonly
+endfunction
+autocmd User FugitiveCommit call s:RootCommit()
 " gb in :GV's log: the commit on the web, as its remote's site shows it (GV's own gb, fugitive's
 " :GBrowse, has nothing here to make the link: a page of errors, with a remote or without)
 function! s:GvBrowse() abort
