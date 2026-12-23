@@ -2269,12 +2269,14 @@ function! s:Title(w) abort
   let b = winbufnr(a:w)
   let ft = getbufvar(b, '&filetype')
   return ft ==# 'nerdtree' ? 'EXPLORER' : ft ==# 'vimziptimeline' ? 'TIMELINE' : ft ==# 'tagbar' ? 'OUTLINE'
-        \ : b == get(s:, 'build', -1) ? 'BUILD' : getbufvar(b, '&buftype') ==# 'terminal'
+        \ : b == get(s:, 'build', -1) ? 'BUILD'
+        \ : b == get(s:, 'git_panel', -1) ? (bufname(b) =~# 'git pull' ? 'GIT PULL' : 'GIT PUSH')
+        \ : getbufvar(b, '&buftype') ==# 'terminal'
         \   ? get({'gdb': 'DEBUGGER (gdb)', 'debugged-program': 'PROGRAM'}, bufname(b), 'TERMINAL')
         \ : getbufvar(b, '&buftype') ==# 'quickfix' ? (get(getwininfo(a:w)[0], 'loclist') ? 'LOCATION LIST'
         \   : get(getqflist({'context': 0}), 'context', '') is# 'vimzip_problems'
         \     ? 'PROBLEMS  ' . (getqflist({'size': 0}).size ?? 'none') : 'QUICKFIX')
-        \ : getbufvar(b, '&buftype') ==# 'help' ? 'HELP' : ft ==# 'man' ? 'MANUAL'
+        \ : bufname(b) ==# '[Replace]' ? 'REPLACE' : getbufvar(b, '&buftype') ==# 'help' ? 'HELP' : ft ==# 'man' ? 'MANUAL'
         \ : ft ==# 'fugitive' ? 'GIT' : ft ==# 'gitcommit' ? 'COMMIT MESSAGE'
         \ : (bufname(b) !=# '' ? fnamemodify(bufname(b), ':t') : '[No Name]') . (getbufvar(b, '&modified') ? ' +' : '')
 endfunction
@@ -6565,7 +6567,11 @@ function! s:GitPanelDone(buf, cmd, status, before) abort
   if a:status == 0
     call s:Say(a:cmd =~# 'pull' ? 'Pulled' : 'Pushed')
   else
-    call s:Say(a:cmd . ' failed: see the panel below', 'WarningMsg')
+    " (what to do next for the two usual ones, else said only among git's lines of hints)
+    let out = bufexists(a:buf) ? join(getbufline(a:buf, 1, '$'), "\n") : ''
+    call s:Say(out =~# 'reconcile divergent branches' ? 'Both sides have new commits: :Git pull --no-rebase merges them, :Git pull --rebase puts yours on top'
+          \ : a:cmd =~# 'push' && out =~# '\[rejected\]' ? 'git push failed: the remote has commits you do not have (Space gF pulls them)'
+          \ : a:cmd . ' failed: see the panel below', 'WarningMsg')
   endif
 endfunction
 function! VimzipBranchClick(info) abort
