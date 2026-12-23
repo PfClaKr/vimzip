@@ -27,3 +27,11 @@ function! ale#handlers#gcc#HandleGCCFormatWithIncludes(buffer, lines) abort
   endfor
   return items
 endfunction
+
+" (without the code shown under each problem: a line of it with two colons, printf("a: %d b: %d"), was
+" one more problem, on line 1)
+let s:Format = funcref('ale#handlers#gcc#HandleGCCFormat')
+function! ale#handlers#gcc#HandleGCCFormat(buffer, lines) abort
+  return s:Format(a:buffer, filter(copy(a:lines),
+        \ 'v:val !~# "^\\s*\\d* | " && v:val =~# ":\\d\\|\\<\\%(error\\|warning\\|note\\): "'))
+endfunction
