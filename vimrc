@@ -402,6 +402,16 @@ function! s:Highlights() abort
   highlight VimzipRulerAdd ctermfg=71 ctermbg=NONE guifg=#5faf5f guibg=NONE
   highlight VimzipRulerChange ctermfg=74 ctermbg=NONE guifg=#5fafd7 guibg=NONE
   highlight VimzipRulerDelete ctermfg=167 ctermbg=NONE guifg=#d75f5f guibg=NONE
+  " git's marks beside the lines, and the lines of a diff, in the same colors (gitgutter took DiffAdd's
+  " and DiffDelete's text colors: all of them gray)
+  highlight! link GitGutterAdd VimzipRulerAdd
+  highlight! link GitGutterChange VimzipRulerChange
+  highlight! link GitGutterDelete VimzipRulerDelete
+  highlight diffAdded ctermfg=71 ctermbg=NONE guifg=#5faf5f guibg=NONE
+  highlight diffChanged ctermfg=74 ctermbg=NONE guifg=#5fafd7 guibg=NONE
+  highlight diffRemoved ctermfg=167 ctermbg=NONE guifg=#d75f5f guibg=NONE
+  highlight GitGutterAddIntraLine ctermfg=NONE ctermbg=22 guifg=NONE guibg=#1f5a2c gui=NONE cterm=NONE
+  highlight GitGutterDeleteIntraLine ctermfg=NONE ctermbg=52 guifg=NONE guibg=#6e2525 gui=NONE cterm=NONE
 endfunction
 autocmd ColorScheme * call s:Highlights()
 " theme files: ~/.config/vimzip/themes/*.vim first, then the bundled ones
@@ -1115,6 +1125,10 @@ endfunction
 let g:gitgutter_map_keys = 0
 " Space gp: the hunk in a popup at the cursor
 let g:gitgutter_preview_win_floating = 1
+" (in a frame as the other popups: without one it read as part of the code beside it)
+let g:gitgutter_close_preview_on_escape = 1
+let g:gitgutter_floating_window_options = {'line': 'cursor+1', 'col': 'cursor', 'moved': 'any', 'maxheight': 12, 'title': ' Change ',
+      \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1]}
 
 " ─── git ─────────────────────────────────────────────────────────────────────────────────────────
 " GitLens-like: blame of the current line shown faintly after its end (Space gb toggles)
@@ -7219,7 +7233,15 @@ endfunction
 nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>DiffToggle()<CR>
 " (in a preview window, a file :pedit or gd's list showed: gitgutter took it for its own preview's
 " window and went back to the one it came from, b:source_window, which it had not set: errors)
-nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<Bar>if &previewwindow<Bar>let b:source_window = winnr()<Bar>endif<CR><Plug>(GitGutterPreviewHunk)
+nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<Bar>if &previewwindow<Bar>let b:source_window = winnr()<Bar>endif<CR><Plug>(GitGutterPreviewHunk):<C-u>call <SID>HunkColors()<CR>
+" (its lines in a diff's colors: a popup's 'filetype', set from outside it, loaded no syntax)
+function! s:HunkColors() abort
+  for id in popup_list()
+    if get(popup_getoptions(id), 'title', '') ==# ' Change '
+      call win_execute(id, 'setlocal syntax=diff')
+    endif
+  endfor
+endfunction
 nmap <silent> <leader>ga :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
 nmap <silent> <leader>gu :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
 nmap <silent> <expr> ]c &diff ? ']c' : '<Plug>(GitGutterNextHunk)'
