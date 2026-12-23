@@ -43,7 +43,9 @@ on disk as well (git, another program) is left alone and `Ctrl+s` asks which to 
   `Space ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status
   bar), build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, zig or npm; errors join the problems)
 - **Edit**: several places at once: `Ctrl+n` on a word picks it and each `Ctrl+n` more the next one
-  (VSCode's `Ctrl+d`), then `c` retypes them all; brackets and quotes close themselves
+  (VSCode's `Ctrl+d`), then `c` retypes them all; `Ctrl+/` comments, `Alt+Up` / `Alt+Down` move the
+  line or the selection; brackets and quotes close themselves
+- **File tree** (`Space e`): `m` on a file or folder: new, rename or move, delete, copy, copy its path
 - **Read**: the word under the cursor marked where else it is, indent guides, brackets colored by
   depth, the function or block you are in kept at the top while scrolling, the definition in a popup
   (`Alt+F12` / `Space cd`), the project's symbols from the language server (`Space fS`), the mouse
@@ -52,9 +54,10 @@ on disk as well (git, another program) is left alone and `Ctrl+s` asks which to 
   language's colors, pictures (also `<img>`, badges and ones on the web, kept in
   `~/.cache/vimzip/md`; SVG with `rsvg-convert` installed), GitHub's `> [!NOTE]` notes and README
   HTML (`<p align>`, `<details>`, `<kbd>`, `<br>`). `let g:vimzip_md_web_images = 0` fetches nothing
-- **Git**: status, line blame, file history, a timeline under the tree, change marks at the window
-  edge, merge conflicts colored with a key for each choice (`Space mc` / `mi` / `mb`), switch branch
-  (`Space go`, or click it in the status bar), push and pull (`Space gP` / `Space gF`)
+- **Git**: status (`Space gs`: `s` stages, `cc` commits), line blame, file history, a timeline under
+  the tree, change marks at the window edge, merge conflicts colored with a key for each choice
+  (`Space mc` / `mi` / `mb`), switch branch (`Space go`, or click it in the status bar), push and
+  pull (`Space gP` / `Space gF`)
 - **Panels**: terminal (`F4`), outline (`F3`), an AI agent on the right (`Space a`)
 - **Links**: `Ctrl+click` (or `gx`) on a link opens it in the browser, on a file name
   (`src/main.c:12:5`, a Python traceback, a diff's `a/` `b/`) opens it at that line, in a file or

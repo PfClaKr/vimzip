@@ -6952,7 +6952,90 @@ function! s:GitRun(cmd, ...) abort
   endif
   call s:Split(a:cmd)
 endfunction
-nnoremap <silent> <leader>gs :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git')<CR>
+" the status window, on its first file (it started on "Head:", where s and = do nothing)
+function! s:GitStatus() abort
+  call s:EditWin()
+  call s:GitRun('Git')
+  if &filetype ==# 'fugitive' && line('.') < 3
+    if !search('^[A-Z?] ', 'W')
+      call s:Say('No changes since the last commit')
+    endif
+  endif
+endfunction
+nnoremap <silent> <leader>gs :<C-u>call <SID>GitStatus()<CR>
+" cc, ca, ce, cw there: what git stopped at with a page of text is asked first, and what was
+" committed is said in one line (git's two stopped at Press ENTER each time)
+function! s:GitCommit(args) abort
+  " (conflicts left: which files, in a line; git's own five lines stopped at Press ENTER)
+  let r = FugitiveExecute(['diff', '--name-only', '--diff-filter=U', '-z'])
+  let left = uniq(sort(split(tr(join(r.stdout, "\1"), "\1\n", "\n\1"), "\1")))
+  let top = FugitiveWorkTree()
+  let open = filter(copy(left), 'filereadable(top . "/" . v:val) && match(readfile(top . "/" . v:val), "^<<<<<<< ") >= 0')
+  if !empty(open)
+    call s:Say('Not committed: conflicts are left in ' . join(open, ', '), 'WarningMsg')
+    return
+  elseif !empty(left)
+    let c = confirm('The conflicts are resolved in ' . join(left, ', ') . '. Stage and commit?', "&Yes\n&No", 1)
+    redraw
+    if c != 1 | return | endif
+    call FugitiveExecute(['add', '--'] + map(left, 'top . "/" . v:val'))
+  endif
+  let staged = FugitiveExecute(['diff', '--cached', '--quiet']).exit_status
+  if a:args ==# '' && staged == 0 && !filereadable(FugitiveGitDir() . '/MERGE_HEAD')
+    let changes = len(filter(copy(FugitiveExecute(['status', '--porcelain']).stdout), 'v:val !=# ""'))
+    if !changes
+      call s:Say('Nothing to commit')
+      return
+    endif
+    let c = confirm('Nothing is staged (s stages a file). Stage ' . (changes > 1 ? 'all ' . changes . ' changes' : 'the change')
+          \ . ' and commit?', "&Yes\n&No", 1)
+    redraw
+    if c != 1 | return | endif
+    let r = FugitiveExecute(['add', '-A'])
+    if r.exit_status
+      call s:Say(get(r.stderr, 0, 'git add failed'), 'ErrorMsg')
+      return
+    endif
+  endif
+  if FugitiveExecute(['var', 'GIT_AUTHOR_IDENT']).exit_status
+    for [key, ask] in [['user.name', 'Your name, for your commits: '], ['user.email', 'Your e-mail, for your commits: ']]
+      if FugitiveExecute(['config', key]).exit_status
+        let answer = trim(input(ask))
+        redraw
+        if answer ==# ''
+          call s:Say('Not committed: git needs a name and an e-mail', 'WarningMsg')
+          return
+        endif
+        call FugitiveExecute(['config', '--global', key, answer])
+      endif
+    endfor
+  endif
+  execute 'Git commit -q' . a:args
+endfunction
+function! s:GitCommitted() abort
+  let r = FugitiveResult()
+  let args = get(r, 'args', [])
+  if get(args, 0, '') !=# 'commit' || index(args, '-q') < 0 || !has_key(r, 'exit_status') || get(r, 'file', '') ==# get(s:, 'committed', '')
+    return
+  endif
+  let s:committed = r.file
+  if r.exit_status
+    " (stopped by a hook: only what the hook printed was shown, "lint ok" even, nothing saying that
+    " there is no commit; git itself says so for an empty message)
+    let out = filter(filereadable(r.file) ? readfile(r.file) : [], 'v:val =~# "\\S"')
+    if match(out, '^Aborting commit') < 0
+      call timer_start(0, {-> s:Say('Not committed' . (empty(out) ? '' : ': ' . trim(out[-1])), 'WarningMsg')})
+    endif
+    return
+  endif
+  call timer_start(0, {-> s:Say('Committed ' . get(FugitiveExecute(['log', '-1', '--format=%h %s']).stdout, 0, ''))})
+endfunction
+augroup vimzip_commit
+  autocmd!
+  autocmd FileType fugitive for [s:k, s:a] in [['cc', ''], ['ca', ' --amend'], ['ce', ' --amend --no-edit'], ['cw', ' --amend --only']]
+        \ | execute 'nnoremap <buffer> <silent> <nowait>' s:k ':<C-u>call <SID>GitCommit(' . string(s:a) . ')<CR>' | endfor
+  autocmd User FugitiveChanged call s:GitCommitted()
+augroup END
 nnoremap <silent> <leader>gc :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('call <SID>CommitPopup()', 1)<CR>
 nnoremap <silent> <leader>gb :<C-u>call <SID>EditWin()<Bar>let g:vimzip_blame = !g:vimzip_blame <Bar> call <SID>Blame()<CR>
 nnoremap <silent> <leader>gB :<C-u>call <SID>EditWin()<Bar>call <SID>GitRun('Git blame', 2)<CR>
