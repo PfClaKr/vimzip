@@ -2136,6 +2136,105 @@ function! s:TreeGitUI() dict abort
   endif
   call call(s:tree_git_ui, [], self)
 endfunction
+" a file or folder of the tree moved, the tabs open on it with it: the same buffers under their new
+" names, their undo, cursor and place among the tabs kept. (NERDTree opened new ones in their place,
+" and for a folder looked for every file right in it: one from a folder further down came up empty
+" under a path that is not there, and saving it made a second file)
+function! s:TreeMoveTo(node, old, new) abort
+  let bufs = filter(getbufinfo(), {_, b -> (b.name ==# a:old || stridx(b.name, a:old . '/') == 0) && getbufvar(b.bufnr, '&buftype') ==# ''})
+  " (not read yet, a tab of the last session: read now, or vim holds the file under its new name for
+  " another one, and refuses to save it)
+  for b in bufs
+    if !b.loaded
+      noautocmd call popup_close(popup_create(b.bufnr, {'hidden': 1}))
+    endif
+  endfor
+  redraw
+  try
+    call a:node.rename(a:new)
+  catch
+    call s:Say('Not moved: ' . (v:exception =~# '^NERDTree' ? fnamemodify(a:old, ':~:.') : v:exception), 'ErrorMsg')
+    return
+  endtry
+  let failed = 0
+  for b in bufs
+    try
+      call s:BufMoved(b, a:new . b.name[strlen(a:old) :])
+    catch
+      let failed += 1
+    endtry
+  endfor
+  let g:NERDTreeOldSortOrder = []
+  call b:NERDTree.root.refresh()
+  call NERDTreeRender()
+  call a:node.putCursorHere(1, 0)
+  call s:BarRefresh()
+  redraw!
+  if failed
+    call s:Say(s:Count(failed, 'open file') . ' kept under the old name', 'WarningMsg')
+  endif
+endfunction
+function! s:BufMoved(b, new) abort
+  let b = a:b.bufnr
+  " (one left on the new name by a file that was there once)
+  let there = bufnr('^' . escape(fnamemodify(a:new, ':p'), '*?[{\\,') . '$')
+  if there > 0 && there != b && !getbufvar(there, '&modified')
+    execute 'silent! bwipeout' there
+  endif
+  if exists('*ale#lsp#CloseDocument')
+    " (the language servers told that the old file is closed, before the name goes)
+    silent! call ale#lsp#CloseDocument(b)
+  endif
+  let cmd = a:b.loaded ? '' : 'noautocmd '
+  let w = get(a:b.windows, 0)
+  let pop = 0
+  if !w
+    noautocmd let pop = popup_create(b, {'hidden': 1})
+    let w = pop
+  endif
+  try
+    call win_execute(w, cmd . 'silent keepalt file ' . fnameescape(a:new))
+    " (vim takes a renamed buffer for one never read from that file, and :w for a mistake, E13,
+    " until it wrote it once. A move changes nothing in the file: its own bytes are put back where vim
+    " wrote others (an encoding it can only read, a last line without an end)
+    let edited = getbufvar(b, '&modified')
+    if !getbufvar(b, 'vimzip_disk_changed', 0) && !getbufvar(b, '&readonly') && filereadable(a:new)
+          \ && !(edited && s:NotInEncoding(b) !=# '')
+      let [fix, enc] = [getbufvar(b, '&fixendofline'), getbufvar(b, '&fileencoding')]
+      let bytes = edited ? 0z : readblob(a:new)
+      call win_execute(w, ['setlocal nofixendofline', 'silent! noautocmd keepjumps write!', 'let &l:fixendofline = ' . fix])
+      if !edited && readblob(a:new) != bytes
+        call writefile(bytes, a:new)
+        call win_execute(w, 'noautocmd setlocal nomodified fileencoding=' . enc)
+        execute 'silent! noautocmd checktime' b
+      endif
+    endif
+    if a:b.loaded
+      if exists('*FugitiveDetect')
+        call win_execute(w, 'silent! call FugitiveDetect(expand("%:p"))')
+      endif
+      if fnamemodify(a:new, ':e') !=# fnamemodify(a:b.name, ':e') || fnamemodify(a:new, ':t') !~# '\.'
+        call win_execute(w, 'filetype detect')
+      endif
+      " (checked under its new name)
+      if exists('*ale#Queue')
+        silent! call ale#Queue(0, 'lint_file', b)
+      endif
+    endif
+  finally
+    if pop
+      call popup_close(pop)
+    endif
+  endtry
+  if !a:b.loaded
+    execute 'silent! noautocmd bunload!' b
+    call setbufvar(b, '&buflisted', a:b.listed)
+  endif
+  " (vim keeps a buffer of the old name)
+  for o in filter(getbufinfo(), {_, x -> x.name ==# a:b.name && x.bufnr != b})
+    execute 'silent! noautocmd bwipeout!' o.bufnr
+  endfor
+endfunction
 " the tree's m menu (add, move / rename, copy): a path typed without its folder is taken in the
 " selected node's folder (calc2.c: renamed where it is, new.c: created in the selected folder), not
 " from the project's root; for a move that was broken input, leaving the tab on the old name. A
@@ -2174,6 +2273,9 @@ function! s:TreeMenu(node, prompt, default, Then) abort
     redraw
     call s:Say(fnamemodify(new, ':~:.') . ' is there already: another name', 'WarningMsg')
   endwhile
+  if a:Then is# function('NERDTreeMoveNode')
+    return s:TreeMoveTo(a:node, old, new)
+  endif
   " NERDTree's own action, its path question answered with the full path
   call feedkeys("\<C-u>" . new . "\<CR>", 'ni')
   call a:Then()
@@ -2194,7 +2296,7 @@ endfunction
 " (one question, and the file's tab goes with it: NERDTree had a page of text, then a second question)
 function! VimzipTreeDelete() abort
   let node = g:NERDTreeFileNode.GetSelected()
-  if empty(node)
+  if empty(node) || s:TreeIsProject(node)
     return
   endif
   let path = node.path.str()
@@ -2239,9 +2341,20 @@ function! VimzipTreeAdd() abort
     call s:TreeMenu(node, 'New file (a folder: end with /): ', node.path.str() . '/', function('NERDTreeAddNode'))
   endif
 endfunction
+" (the tree's top line, the project itself: renamed or deleted under vim's feet, every open file and
+" the tree lost their folder; VSCode has neither)
+function! s:TreeIsProject(node) abort
+  let path = a:node.path.str()
+  if stridx(getcwd() . '/', substitute(path, '/$', '', '') . '/') != 0
+    return 0
+  endif
+  redraw!
+  call s:Say(fnamemodify(path, ':~') . ' is the open project: not from here', 'WarningMsg')
+  return 1
+endfunction
 function! VimzipTreeMove() abort
   let node = g:NERDTreeFileNode.GetSelected()
-  if !empty(node)
+  if !empty(node) && !s:TreeIsProject(node)
     call s:TreeMenu(node, 'Rename or move to: ', node.path.str(), function('NERDTreeMoveNode'))
   endif
 endfunction
@@ -3324,6 +3437,10 @@ function! s:TreeSyncHere() abort
     let node = remove(todo, 0)
     let dir = node.path.str()
     let t = getftime(dir)
+    " (the project's folder moved or deleted from outside: an error at every pause)
+    if t < 0
+      continue
+    endif
     if get(s:tree_mtime, dir, t) != t
       call node.refresh()
       let changed = 1
