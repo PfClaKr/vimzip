@@ -219,9 +219,40 @@ augroup vimzip_disk
   autocmd!
   autocmd FileChangedShell * call s:DiskChanged()
   autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed b:vimzip_disk_gone
+  " (a :w that fails for a character the encoding lacks: vim puts the file back but not its time, and
+  " took it for changed by another program)
+  autocmd BufWritePre * if s:NotInEncoding(str2nr(expand('<abuf>'))) !=# '' && filereadable(expand('<afile>'))
+        \ | let s:time_of = [shellescape(expand('<afile>:p')), shellescape(tempname())]
+        \ | call system('touch -r ' . s:time_of[0] . ' ' . s:time_of[1]) | endif
+  autocmd BufWritePost * if exists('s:time_of') | if &modified
+        \ | call system('touch -r ' . s:time_of[1] . ' ' . s:time_of[0]) | endif
+        \ | call system('rm -f ' . s:time_of[1]) | unlet s:time_of | endif
 augroup END
 " (git's versions of a file other than the index's, a commit shown by :GV, cannot be written: one
 " left open to changes, fugitive's loading of it cut short, said "Not saved: E212" after each edit)
+" the first character that the file's encoding does not have (an emoji typed in a CP949 file), and its
+" line: vim said "E513: conversion failed", then that the file had changed on disk, by its own try, and
+" nothing was saved from then on
+function! s:NotInEncoding(b) abort
+  let [f, t] = [getbufvar(a:b, '&fileencoding'), &encoding]
+  if f =~? '^\%(utf\|ucs\)\|^$' || f ==? t
+    return ''
+  endif
+  let lines = getbufline(a:b, 1, '$')
+  let text = join(lines, "\n")
+  let there = iconv(text, t, f)
+  if there ==# '' || iconv(there, f, t) ==# text
+    return ''
+  endif
+  for l in range(len(lines))
+    for c in iconv(iconv(lines[l], t, f), f, t) ==# lines[l] ? [] : split(lines[l], '\zs')
+      if iconv(iconv(c, t, f), f, t) !=# c
+        return toupper(f) . ' has no ' . c . ' (line ' . (l + 1) . ')'
+      endif
+    endfor
+  endfor
+  return ''
+endfunction
 " (one argument: in a pause while typing; two: on leaving insert mode)
 function! s:AutoSave(...) abort
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
@@ -235,6 +266,15 @@ function! s:AutoSave(...) abort
       if get(b:, 'vimzip_disk_changed', 0)
         return
       endif
+      let bad = s:NotInEncoding(bufnr(''))
+      if bad !=# ''
+        if get(b:, 'vimzip_bad_said', '') !=# bad
+          call s:Say('Not saved: ' . bad . '. Ctrl+s saves the file as UTF-8', 'WarningMsg')
+        endif
+        let b:vimzip_bad_said = bad
+        return
+      endif
+      unlet! b:vimzip_bad_said
       let s:autosaving = 1
       " (a file with thousands of problems: ALE took seconds after each save, vim frozen meanwhile,
       " 6 s with 20000; such a file is checked again on Ctrl+s, see s:AleMany)
@@ -2719,22 +2759,28 @@ function! s:CloseBuf() abort
   call s:BufClose(bufnr(''), '')
 endfunction
 " why a tab cannot close: changes that were not saved, and how to save or drop them
-function! s:NotSaved(b) abort
+function! s:NotSaved(b, ...) abort
+  let drop = a:0 ? a:1 : ':q!'
   let name = bufname(a:b)
   if getbufvar(a:b, '&filetype') =~# '^git\%(commit\|rebase\)$'
     call s:Say('The ' . (getbufvar(a:b, '&filetype') ==# 'gitcommit' ? 'commit message' : 'rebase list')
           \ . ' is not saved: :wq goes on with it, :q! cancels it', 'WarningMsg')
   elseif name ==# ''
-    call s:Say('No write since last change (Ctrl+s to save, :q! to discard)', 'ErrorMsg')
+    call s:Say('No write since last change (Ctrl+s to save, ' . drop . ' to discard)', 'ErrorMsg')
   elseif getbufvar(a:b, '&readonly') || !filewritable(name) && filereadable(name)
-    call s:Say(fnamemodify(name, ':t') . ' is read-only: changes not saved (:w! to save anyway, :q! to discard)', 'ErrorMsg')
+    call s:Say(fnamemodify(name, ':t') . ' is read-only: changes not saved (:w! to save anyway, ' . drop . ' to discard)', 'ErrorMsg')
   else
-    call s:Say(fnamemodify(name, ':t') . ': changes not saved (:w to retry, :q! to discard)', 'ErrorMsg')
+    let bad = s:NotInEncoding(a:b)
+    call s:Say(fnamemodify(name, ':t') . ': changes not saved ('
+          \ . (bad ==# '' ? ':w to retry, ' : bad . ': Ctrl+s saves it as UTF-8, ') . drop . ' to discard)', 'ErrorMsg')
   endif
 endfunction
 " close a tab (buffer): every window showing it shows another tab first, or one empty tab, since
 " :bdelete closes those windows (the same file open in two splits lost one of them)
 function! s:BufClose(b, bang) abort
+  if a:bang ==# '' && a:b == bufnr('') && expand('%') !=# ''
+    call s:AutoSave()
+  endif
   if a:bang ==# '' && getbufvar(a:b, '&modified')
     " (one that cannot be saved: no name, read-only; :bdelete refused it silently, its tab stayed)
     call s:NotSaved(a:b)
@@ -2760,6 +2806,9 @@ function! s:Quit(bang) abort
   if get(s:tl, 'viewing', 0) && (&diff || bufname('') =~# '^fugitive://')
     call s:TimelineCloseDiff()  " :q in a timeline comparison goes back to the file, like q
     return
+  endif
+  if &buftype ==# '' && !a:bang && expand('%') !=# ''
+    call s:AutoSave()  " (changed less than a second ago: "changes not saved" it said)
   endif
   let editwins = len(filter(range(1, winnr('$')), 'getwinvar(v:val, "&buftype") ==# ""'))
   " (or one that cannot stay hidden, a commit message being written: :quit stopped at "E37: No
@@ -2794,6 +2843,28 @@ function! s:Quit(bang) abort
   call s:BufClose(bufnr(''), a:bang ? '!' : '')
   redrawtabline
 endfunction
+" :qa saves what the autosave had not yet, and shows the file that cannot be saved, with one line on
+" how to go on (E37, E162 and Press ENTER it was, whichever file it was about)
+function! s:QuitAll(bang) abort
+  if !a:bang
+    if &buftype ==# '' && expand('%') !=# ''
+      call s:AutoSave()
+    endif
+    let left = filter(getbufinfo({'bufmodified': 1}), 'index(["", "acwrite"], getbufvar(v:val.bufnr, "&buftype")) >= 0')
+    if !empty(left)
+      let b = index(map(copy(left), 'v:val.bufnr'), bufnr('')) >= 0 ? bufnr('') : left[0].bufnr
+      if b != bufnr('')
+        call s:EditWin()
+        execute 'silent! buffer' b
+      endif
+      call s:NotSaved(b, ':qa!')
+      return
+    endif
+  endif
+  execute 'qall' . (a:bang ? '!' : '')
+endfunction
+command! -bang VimzipQuitAll call s:QuitAll(<bang>0)
+command! -bang VimzipWriteQuitAll silent! wall | call s:QuitAll(<bang>0)
 command! -bang VimzipQuit call s:Quit(<bang>0)
 command! -bang VimzipWriteQuit update | call s:Quit(<bang>0)
 nnoremap <silent> <C-w>q :<C-u>VimzipQuit<CR>
@@ -2803,6 +2874,10 @@ nnoremap <silent> ZZ :<C-u>VimzipWriteQuit<CR>
 nnoremap <silent> ZQ :<C-u>VimzipQuit!<CR>
 cnoreabbrev <expr> q getcmdtype() ==# ':' && getcmdline() ==# 'q' ? 'VimzipQuit' : 'q'
 cnoreabbrev <expr> wq getcmdtype() ==# ':' && getcmdline() ==# 'wq' ? 'VimzipWriteQuit' : 'wq'
+for [s:k, s:c] in [['qa', 'VimzipQuitAll'], ['qall', 'VimzipQuitAll'], ['wqa', 'VimzipWriteQuitAll'],
+      \ ['wqall', 'VimzipWriteQuitAll'], ['xa', 'VimzipWriteQuitAll'], ['xall', 'VimzipWriteQuitAll']]
+  execute printf('cnoreabbrev <expr> %s getcmdtype() ==# ":" && getcmdline() ==# "%s" ? "%s" : "%s"', s:k, s:k, s:c, s:k)
+endfor
 cnoreabbrev <expr> x getcmdtype() ==# ':' && getcmdline() ==# 'x' ? 'VimzipWriteQuit' : 'x'
 
 " ─── panels: terminal, AI agent, sizes ───────────────────────────────────────────────────────────
@@ -5169,6 +5244,15 @@ function! s:Save() abort
     if b:changedtick == tick
       return
     endif
+  endif
+  let bad = s:NotInEncoding(bufnr(''))
+  if bad !=# ''
+    let c = confirm(bad . '. Save the file as UTF-8?', "&Yes\n&No", 1)
+    redraw
+    if c != 1
+      return
+    endif
+    setlocal fileencoding=utf-8
   endif
   try
     update
