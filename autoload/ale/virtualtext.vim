@@ -55,4 +55,7 @@ def! ale#virtualtext#SetTexts(buffer: any, loclist: list<any>)
     silent! prop_add(max([1, item.lnum]), 0, {type: group, bufnr: buf, text_padding_left: 0,
       text: ' ' .. prefixes[key] .. tr(item.text, "\n", ' ')})
   endfor
+  if !empty(items)
+    call('g:VimzipBlameLast', [buf])
+  endif
 enddef

@@ -1182,9 +1182,22 @@ function! s:BlameShow(buf, lnum, out, gen) abort
   endfor
   let text = a:out[0] =~# '^0\{40}' ? 'You • Uncommitted changes'
         \ : get(info, 'author', '?') . ', ' . s:Ago(str2nr(get(info, 'author-time', '0'))) . ' • ' . get(info, 'summary', '')
-  call prop_add(a:lnum, 0, {'type': 'vimzip_blame', 'bufnr': a:buf, 'text': text, 'text_align': 'after', 'text_padding_left': 4, 'text_wrap': 'truncate'})
+  call s:BlameText(a:buf, a:lnum, text)
+endfunction
+function! s:BlameText(buf, lnum, text) abort
+  call prop_add(a:lnum, 0, {'type': 'vimzip_blame', 'bufnr': a:buf, 'text': a:text, 'text_align': 'after', 'text_padding_left': 4, 'text_wrap': 'truncate'})
   let s:blame_at = [a:buf, a:lnum, getbufvar(a:buf, 'changedtick')]
+  let s:blame_text = a:text
   call setbufvar(a:buf, 'vimzip_blamed', 1)
+endfunction
+" after the line's problem, also when that came later (they changed places from one check to the next)
+function! VimzipBlameLast(buf) abort
+  if get(get(s:, 'blame_at', []), 0, -1) == a:buf && s:blame_at[2] == getbufvar(a:buf, 'changedtick')
+    let lnum = s:blame_at[1]
+    if prop_remove({'type': 'vimzip_blame', 'bufnr': a:buf, 'all': 1}, lnum)
+      call s:BlameText(a:buf, lnum, s:blame_text)
+    endif
+  endif
 endfunction
 " commit of the current line in a popup (Space gc)
 function! s:CommitPopup() abort
