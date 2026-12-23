@@ -255,6 +255,10 @@ function! s:NotInEncoding(b) abort
 endfunction
 " (one argument: in a pause while typing; two: on leaving insert mode)
 function! s:AutoSave(...) abort
+  if expand('%') ==# ''
+    call s:KeepUnnamed(bufnr(''))
+    return
+  endif
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
         \ && (expand('%') !~# '^fugitive://' || expand('%') =~# '^fugitive://.*//[0-3]/')
         \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !isdirectory(expand('%')) && !s:TooBigToAutoSave()
@@ -366,6 +370,85 @@ function! s:TypingDone(left) abort
     endif
   endif
 endfunction
+" a new file without a name cannot be saved: a copy of its text in the cache meanwhile, gone once it is
+" saved, closed or vim quits. With the terminal closed or the machine down it is back as Untitled the
+" next time vim starts in that folder.
+let s:unnamed = {}
+function! s:KeepUnnamed(b) abort
+  if getbufvar(a:b, '&buftype') !=# '' || !getbufvar(a:b, '&buflisted') || a:b == bufnr('') && line2byte(line('$') + 1) > 16777216
+    return
+  endif
+  let lines = getbufline(a:b, 1, '$')
+  if !getbufvar(a:b, '&modified') || lines ==# ['']
+    call s:DropUnnamed(a:b)
+    return
+  endif
+  let f = get(s:unnamed, a:b, s:UnnamedDir() . '/' . getpid() . '-' . a:b)
+  if getbufvar(a:b, 'vimzip_kept_tick', -1) == getbufvar(a:b, 'changedtick') && has_key(s:unnamed, a:b)
+    return
+  endif
+  try
+    call mkdir(fnamemodify(f, ':h'), 'p', 0700)
+    " (aside first: one cut short while written would take the copy before it too)
+    call writefile(lines, f . '.tmp')
+    call rename(f . '.tmp', f)
+    let s:unnamed[a:b] = f
+    call setbufvar(a:b, 'vimzip_kept_tick', getbufvar(a:b, 'changedtick'))
+  catch
+  endtry
+endfunction
+function! s:DropUnnamed(b) abort
+  if has_key(s:unnamed, a:b)
+    let f = remove(s:unnamed, a:b)
+    call delete(f)
+    call delete(fnamemodify(f, ':h'), 'd')  " (the folder with the last one)
+  endif
+endfunction
+function! s:UnnamedDir() abort
+  return s:cache . '/unsaved/' . s:CacheName(getcwd(-1), '')
+endfunction
+" whether the vim that left a file behind is gone (this one has its number, in a container)
+function! s:Dead(pid) abort
+  return a:pid == getpid() || s:FirstLine('/proc/' . a:pid . '/cmdline') !~# 'vim'
+endfunction
+" (one of a vim still running is that vim's)
+function! s:BackUnnamed() abort
+  let back = []
+  for f in glob(escape(s:UnnamedDir(), '[]*?{}\') . '/*', 1, 1)
+    " (process-buffer, or process-buffer.process for one being taken over)
+    let pid = matchlist(f, '/\(\d\+\)-\d\+\%(\.\(\d\+\)\)\=$')
+    let pid = empty(pid) ? 0 : str2nr(pid[2] ==# '' ? pid[1] : pid[2])
+    if !pid || !s:Dead(pid)
+      continue
+    endif
+    let mine = substitute(f, '\.\d\+$', '', '') . '.' . getpid()
+    if rename(f, mine)
+      continue
+    endif
+    let b = bufadd('')
+    call bufload(b)
+    call setbufvar(b, '&buflisted', 1)
+    " (as it is from the start: u does not take it away)
+    call setbufvar(b, '&undolevels', -1)
+    call setbufline(b, 1, readfile(mine))
+    call setbufvar(b, '&undolevels', -123456)
+    call s:KeepUnnamed(b)
+    if has_key(s:unnamed, b)
+      call delete(mine)
+    endif
+    call add(back, b)
+  endfor
+  if !empty(back)
+    if expand('%') ==# '' && &buftype ==# '' && !&modified && line2byte(2) < 2
+      let empty = bufnr('')
+      execute 'buffer' back[0]
+      execute 'silent! bwipeout' empty
+    endif
+    let n = len(back)
+    call timer_start(0, {-> s:Say(n > 1 ? n . ' files without a name are back, as vim was cut off with them'
+          \ : 'The file without a name is back, as vim was cut off with it')})
+  endif
+endfunction
 " the files on screen follow the disk without a key too: a file changed by git or another vim while
 " this one lay idle, in a terminal that does not tell of its focus, was still shown as it had been,
 " and what was typed first was a conflict
@@ -386,6 +469,9 @@ augroup vimzip_autosave
   autocmd FocusLost,BufLeave * ++nested call s:AutoSave()
   autocmd InsertLeave * call s:TypingDone(0)
   autocmd BufLeave,VimLeavePre * call s:TypingDone(1)
+  autocmd BufFilePost,BufWritePost,BufDelete,BufWipeout * call s:DropUnnamed(str2nr(expand('<abuf>')))
+  autocmd ExitPre * let s:exiting = 1
+  autocmd VimLeave * if exists('s:exiting') && !v:dying | call map(keys(s:unnamed), 's:DropUnnamed(v:val)') | endif
   " batch quick normal-mode edits (x, dd, ...) into one save, so linters and ctags run once
   autocmd TextChanged,TextChangedI * call timer_stop(get(s:, 'save_timer', -1))
         \ | let s:save_timer = timer_start(1000, function('s:SaveLater'))
@@ -3419,32 +3505,90 @@ function! s:SessionFile() abort
 endfunction
 set sessionoptions=buffers,curdir,folds,tabpages,winsize
 
+" the open files as they come and go: vim killed (out of memory, the machine down) writes no session,
+" and the project opened empty. Taken when there is one, from a vim not running anymore.
+function! s:OpenFiles(...) abort
+  if !exists('s:session') || !empty(getcmdwintype())
+    return
+  endif
+  let lines = []
+  for b in getbufinfo({'buflisted': 1})
+    if b.name !=# '' && b.name !~# '^\a\+://' && getbufvar(b.bufnr, '&buftype') ==# ''
+      call add(lines, 'badd +' . max([empty(b.windows) ? b.lnum : line('.', b.windows[0]), 1]) . ' ' . fnameescape(b.name))
+    endif
+  endfor
+  let here = bufnr('')
+  if bufname(here) !=# '' && bufname(here) !~# '^\a\+://' && getbufvar(here, '&buftype') ==# ''
+    let s:open_here = 'edit ' . fnameescape(fnamemodify(bufname(here), ':p'))
+  endif
+  if !exists('s:open_here')
+    return
+  endif
+  let lines = ['cd ' . fnameescape(getcwd(-1))] + lines + [s:open_here]
+  if lines !=# get(s:, 'open_was', [])
+    let s:open_was = lines
+    silent! call writefile(lines, s:session . '.' . getpid() . '.open')
+  endif
+endfunction
+function! s:LoadSession() abort
+  " (each vim has its own: the last one cut off counts, not one still running in the same folder)
+  let cut = filter(glob(escape(s:session, '[]*?{}\') . '.*.open', 1, 1), {_, f -> s:Dead(str2nr(matchstr(f, '\d\+\ze\.open$')))})
+  call sort(cut, {a, b -> getftime(b) - getftime(a)})
+  if !empty(cut) && getftime(cut[0]) >= getftime(s:session)
+    let empty = bufnr('')
+    execute 'silent! source' fnameescape(cut[0])
+    if bufname(empty) ==# '' && !getbufvar(empty, '&modified') && empty(win_findbuf(empty))
+      execute 'silent! bwipeout' empty
+    endif
+  elseif filereadable(s:session)
+    execute 'silent! source' fnameescape(s:session)
+  else
+    let none = 1
+  endif
+  call map(cut, 'delete(v:val)')
+  if exists('none')
+    return 0
+  endif
+  call s:DropGone()
+  return 1
+endfunction
+augroup vimzip_open
+  autocmd!
+  autocmd BufWinEnter,BufDelete,BufWritePost,CursorHold * call timer_stop(get(s:, 'open_timer', -1))
+        \ | let s:open_timer = timer_start(500, function('s:OpenFiles'))
+augroup END
 function! s:Start() abort
   if argc() > 1
     call s:StartMany()
     return
   endif
   if argc() != 1 || !isdirectory(argv(0))
+    " (not over what came in on a pipe, vim -)
+    if !argc() && expand('%') ==# '' && !&modified && line2byte(2) < 2
+      call s:BackUnnamed()
+    endif
     return
   endif
   let dirbuf = bufnr('')
   execute 'cd' fnameescape(argv(0))
   silent! argdelete *
   let s:session = s:SessionFile()
-  if filereadable(s:session)
+  if filereadable(s:session) || !empty(glob(escape(s:session, '[]*?{}\') . '.*.open', 1))
     " (lightline worked out its colors again after a session loaded: 7 ms, for colors that had not
     " changed)
     silent! autocmd! lightline SessionLoadPost
     " (and tagbar loaded all of itself, 3 ms, to bring back an outline the session never has)
     silent! autocmd! TagbarSession
-    execute 'silent! source' fnameescape(s:session)
-    call s:DropGone()
+    if !s:LoadSession()
+      enew
+    endif
   else
     enew
   endif
   if bufexists(dirbuf) && bufnr('') != dirbuf
     execute 'silent! bwipeout' dirbuf
   endif
+  call s:BackUnnamed()
   NERDTree
   wincmd p
   call s:Layout()
@@ -3498,6 +3642,13 @@ endfunction
 " (s:SessionSave, not s:Save: Ctrl+s's function took that name and sessions stopped being saved)
 function! s:SessionSave() abort
   if !exists('s:session') | return | endif
+  " (a vim with no file opened since its start keeps the session of the one before, or of another
+  " vim in the same folder)
+  call s:OpenFiles()
+  if !exists('s:open_here')
+    call delete(s:session . '.' . getpid() . '.open')
+    return
+  endif
   " in every tab page (:tabnew): another one's terminal came back as an empty buffer
   let here = tabpagenr()
   for t in range(1, tabpagenr('$'))
@@ -3537,6 +3688,9 @@ function! s:SessionSave() abort
   let tmp = s:session . '.tmp'
   execute 'mksession!' fnameescape(tmp)
   call rename(tmp, s:session)
+  call timer_stop(get(s:, 'open_timer', -1))
+  call delete(s:session . '.' . getpid() . '.open')
+  unlet! s:open_was
 endfunction
 
 " a path typed or listed with ~ or $HOME (a variable) at its start: only that replaced (expand()
@@ -3564,10 +3718,8 @@ function! s:OpenProject(dir) abort
   silent! ALEStopAllLSPs
   execute 'cd' fnameescape(dir)
   let s:session = s:SessionFile()
-  if filereadable(s:session)
-    execute 'silent! source' fnameescape(s:session)
-    call s:DropGone()
-  endif
+  unlet! s:open_here
+  call s:LoadSession()
   execute 'NERDTree' s:TreeArg(getcwd())
   wincmd p
   unlet! s:words_file
@@ -3833,8 +3985,8 @@ function! s:Prune(...) abort
         \      ['words/*.txt', 90, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t:r'), 'isdirectory')}],
         \      ['systags/*.tags', 90, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t:r'), 'filereadable')}],
         \      ['tags/*-tags', 90, {f -> 1}],
-        \      ['words/*.tmp', 1, {f -> 0}], ['tags/*.temp', 1, {f -> 0}], ['sessions/*.tmp', 1, {f -> 0}],
-        \      ['backup/*', 7, {f -> 0}],
+        \      ['words/*.tmp', 1, {f -> 0}], ['tags/*.temp', 1, {f -> 0}], ['sessions/*.tmp', 1, {f -> 0}], ['sessions/*.open', 90, {f -> 1}],
+        \      ['backup/*', 7, {f -> 0}], ['unsaved/*', 365, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t'), 'isdirectory')}],
         \      ['md/*', 30, {f -> 0}],
         \      ['cmake/*', 90, {f -> Hashed(f) || s:Unmangled(fnamemodify(f, ':t'), 'isdirectory')}]]
   for [pat, days, Exists] in rules
