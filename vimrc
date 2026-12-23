@@ -5697,6 +5697,27 @@ nnoremap <silent> <C-.> :<C-u>call <SID>CodeAction()<CR>
 nnoremap <silent> <leader>cp :<C-u>call <SID>Problems(1)<CR>
 nnoremap <silent> <leader>cb :<C-u>call <SID>Build()<CR>
 nnoremap <silent> <C-S-b> :<C-u>call <SID>Build()<CR>
+" Ctrl+/ comments the line or the selection, Alt+Up / Down moves it (vim has nothing on these keys;
+" most terminals send Ctrl+_ for Ctrl+/)
+for s:k in ['<C-/>', '<C-_>']
+  execute 'nmap <silent>' s:k 'gcc'
+  execute 'xmap <silent>' s:k 'gc'
+  execute 'imap <silent>' s:k '<C-o>gcc'
+endfor
+function! s:MoveLines(first, last, by) abort
+  let to = a:by < 0 ? a:first - 2 : a:last + 1
+  if &modifiable && to >= 0 && to <= line('$')
+    let c = col('.')
+    execute a:first . ',' . a:last . 'move' to
+    call cursor(line('.'), c)
+  endif
+endfunction
+nnoremap <silent> <M-Up> :<C-u>call <SID>MoveLines(line('.'), line('.'), -1)<CR>
+nnoremap <silent> <M-Down> :<C-u>call <SID>MoveLines(line('.'), line('.'), 1)<CR>
+inoremap <silent> <M-Up> <Cmd>call <SID>MoveLines(line('.'), line('.'), -1)<CR>
+inoremap <silent> <M-Down> <Cmd>call <SID>MoveLines(line('.'), line('.'), 1)<CR>
+xnoremap <silent> <M-Up> :<C-u>call <SID>MoveLines(line("'<"), line("'>"), -1)<CR>gv
+xnoremap <silent> <M-Down> :<C-u>call <SID>MoveLines(line("'<"), line("'>"), 1)<CR>gv
 nnoremap <silent> <leader>fc :<C-u>call <SID>Replace(expand('<cword>'))<CR>
 xnoremap <silent> <leader>fc <Esc>:call <SID>Replace(<SID>Selection())<CR>
 nnoremap <silent> <C-S-h> :<C-u>call <SID>Replace(expand('<cword>'))<CR>
