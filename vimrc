@@ -4664,6 +4664,49 @@ function! s:Split(cmd) abort
     return 0
   endtry
 endfunction
+" a question with a likely answer in it, shown selected as in VSCode: a letter typed takes its place
+" (it went after it: "price" over "price" asked for "priceprice"), Enter takes it, an arrow edits it
+function! s:AskOver(prompt, text, cancel) abort
+  if a:text ==# '' || strdisplaywidth(a:prompt . a:text) > &columns - 12
+    return inputdialog(a:prompt, a:text, a:cancel)
+  endif
+  redraw
+  echo a:prompt
+  echohl Visual
+  echon a:text
+  echohl None
+  let k = "\<Ignore>"
+  try
+    while index(["\<Ignore>", "\<CursorHold>", "\<FocusGained>", "\<FocusLost>"], k) >= 0
+      let k = getcharstr(-1, {'cursor': 'msg'})
+    endwhile
+  catch /^Vim:Interrupt$/
+    let k = "\<Esc>"
+  endtry
+  redraw
+  if k ==# "\<Esc>" || k ==# "\<C-c>"
+    echo ''
+    return a:cancel
+  elseif k ==# "\<CR>" || k ==# "\<NL>"
+    return a:text
+  elseif index(["\<BS>", "\<C-h>", "\<Del>", "\<C-u>", "\<C-w>"], k) >= 0
+    return inputdialog(a:prompt, '', a:cancel)
+  elseif k =~# '^[^[:cntrl:]]' && k[0] !=# "\x80"
+    return inputdialog(a:prompt, k, a:cancel)
+  endif
+  " (a paste, Ctrl+r: over it too)
+  call feedkeys(k, 'it')
+  return inputdialog(a:prompt, k ==# "\<PasteStart>" || k ==# "\<C-r>" ? '' : a:text, a:cancel)
+endfunction
+" (and the language server's rename)
+function! s:AleInput() abort
+  function! ale#util#Input(message, value, ...) abort
+    let s:answer = a:0 ? input(a:message, a:value, a:1) : s:AskOver(a:message, a:value, '')
+    return s:answer
+  endfunction
+endfunction
+autocmd SourcePost */autoload/ale/util.vim call s:AleInput()
+autocmd VimEnter * if exists('*ale#util#Input') | call s:AleInput() | endif
 " Space cr: rename the symbol at the cursor everywhere (VSCode's F2; vimzip's F2 is the tree): the
 " language server's rename, or without one the word in this file
 function! s:Rename() abort
@@ -4679,10 +4722,16 @@ function! s:Rename() abort
     return
   endif
   if s:LspHere()
+    let s:answer = 'x'
     ALERename
+    if s:answer ==# ''
+      " (Esc: not "New name cannot be empty!")
+      redraw
+      echo ''
+    endif
     return
   endif
-  let new = inputdialog('Rename ' . w . ' in this file (no language server: :Lsp) to: ', w, '')
+  let new = s:AskOver('Rename ' . w . ' in this file (no language server: :Lsp) to: ', w, '')
   if new ==# '' || new ==# w
     return
   endif
@@ -5484,11 +5533,11 @@ function! s:Replace(text) abort
   " (inputdialog(): Esc gives its third argument, telling a cancel from an empty answer)
   " (a selection of several lines: its first, as Space fs does; all of them found nothing, the line
   " ends shown as spaces in the question)
-  let find = inputdialog('Replace in the project: ', get(split(a:text, "\n"), 0, ''), "\x01")
+  let find = s:AskOver('Replace in the project: ', get(split(a:text, "\n"), 0, ''), "\x01")
   if find ==# "\x01" || find ==# ''
     return
   endif
-  let with = inputdialog('Replace "' . find . '" with: ', find, "\x01")
+  let with = s:AskOver('Replace "' . find . '" with: ', find, "\x01")
   if with ==# "\x01"
     return
   endif
