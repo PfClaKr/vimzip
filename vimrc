@@ -5063,8 +5063,17 @@ endfunction
 function! s:ProblemsShown() abort
   return get(getqflist({'context': 0}), 'context', '') is# 'vimzip_problems'
 endfunction
-function! s:Problems() abort
+" a:1: into the list (Space cp; again there: closed); a click on the bar leaves the cursor in the file
+function! s:Problems(...) abort
+  if a:0 && s:ProblemsShown() && win_getid() == getqflist({'winid': 0}).winid
+    cclose
+    return
+  endif
   let items = s:ProblemItems()
+  if empty(items) && !(s:ProblemsShown() && getqflist({'winid': 0}).winid)
+    call s:Say('No problems in the open files')
+    return
+  endif
   if s:ProblemsShown()
     call setqflist([], 'r', {'items': items, 'title': 'Problems'})
   else
@@ -5072,11 +5081,14 @@ function! s:Problems() abort
   endif
   call s:EditWin()
   let from = win_getid()
-  if !s:Split('botright copen ' . max([6, min([12, len(items) + 1])]))
+  " (quietly: vim says where a list opened again is, and with our line after it stopped at Press ENTER)
+  if !s:Split('silent botright copen ' . max([6, min([12, len(items) + 1])]))
     return
   endif
-  call win_gotoid(from)
-  call s:Say(empty(items) ? 'No problems have been found in the open files' : '')
+  if !a:0 || empty(items)
+    call win_gotoid(from)
+  endif
+  call s:Say(empty(items) ? 'No problems in the open files' : '')
 endfunction
 function! s:ProblemsUpdate() abort
   if s:ProblemsShown() && getqflist({'winid': 0}).winid
@@ -5671,7 +5683,7 @@ nnoremap <silent> <leader>cr :<C-u>call <SID>Rename()<CR>
 nnoremap <silent> <leader>cf :<C-u>call <SID>Format(0)<CR>
 nnoremap <silent> <leader>ca :<C-u>call <SID>CodeAction()<CR>
 nnoremap <silent> <C-.> :<C-u>call <SID>CodeAction()<CR>
-nnoremap <silent> <leader>cp :<C-u>call <SID>Problems()<CR>
+nnoremap <silent> <leader>cp :<C-u>call <SID>Problems(1)<CR>
 nnoremap <silent> <leader>cb :<C-u>call <SID>Build()<CR>
 nnoremap <silent> <C-S-b> :<C-u>call <SID>Build()<CR>
 nnoremap <silent> <leader>fc :<C-u>call <SID>Replace(expand('<cword>'))<CR>
