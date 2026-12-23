@@ -1990,6 +1990,7 @@ let g:lightline = {
   \ 'component_expand': {'buffers': 'lightline#bufferline#buffers'},
   \ 'component_type': {'buffers': 'tabsel'}}
 let g:lightline#bufferline#clickable = 1
+let g:lightline#bufferline#unnamed = 'Untitled'
 let g:lightline#bufferline#min_buffer_count = 1
 let g:lightline.component_raw = {'buffers': 1}
 " clicking a tab opens that file: Vim's tabline has no click handlers for buffers (only Neovim),
@@ -2223,9 +2224,41 @@ function! s:Title(w) abort
   return ft ==# 'nerdtree' ? 'EXPLORER' : ft ==# 'vimziptimeline' ? 'TIMELINE' : ft ==# 'tagbar' ? 'OUTLINE'
         \ : b == get(s:, 'build', -1) ? 'BUILD' : getbufvar(b, '&buftype') ==# 'terminal' ? 'TERMINAL'
         \ : getbufvar(b, '&buftype') ==# 'quickfix' ? (get(getwininfo(a:w)[0], 'loclist') ? 'LOCATION LIST'
-        \   : get(getqflist({'context': 0}), 'context', '') is# 'vimzip_problems' ? 'PROBLEMS' : 'QUICKFIX')
+        \   : get(getqflist({'context': 0}), 'context', '') is# 'vimzip_problems'
+        \     ? 'PROBLEMS  ' . (getqflist({'size': 0}).size ?? 'none') : 'QUICKFIX')
         \ : getbufvar(b, '&buftype') ==# 'help' ? 'HELP' : ft ==# 'man' ? 'MANUAL'
+        \ : ft ==# 'fugitive' ? 'GIT' : ft ==# 'gitcommit' ? 'COMMIT MESSAGE'
         \ : (bufname(b) !=# '' ? fnamemodify(bufname(b), ':t') : '[No Name]') . (getbufvar(b, '&modified') ? ' +' : '')
+endfunction
+" the keys of a panel whose keys are its own (git's), after its title
+let s:title_keys = {'fugitive': ['s stage', 'u unstage', '= diff', 'cc commit', 'X discard', 'Enter open', 'q close'],
+      \ 'gitcommit': [':wq commit', ':q! cancel']}
+" that title over the window with id u, as wide as it: over it may be several windows (the tree and
+" a file), so this is the part above window w; no key is cut at an edge between two of them
+function! s:TitleOver(w, u) abort
+  let [row, first] = win_screenpos(a:u)
+  let [above, col] = win_screenpos(a:w)
+  let edges = []
+  for n in range(1, winnr('$'))
+    let [r, c] = win_screenpos(n)
+    if r < row && c + winwidth(n) > first && r + winheight(n) >= above + winheight(a:w)
+      call add(edges, c + winwidth(n))
+    endif
+  endfor
+  let line = ' ' . s:Title(a:u) . ' '
+  for key in s:title_keys[getbufvar(winbufnr(a:u), '&filetype')]
+    let at = first + len(line) + 2
+    for e in sort(copy(edges), 'n')
+      if at <= e && e <= at + len(key)
+        let at = e + 2
+      endif
+    endfor
+    if at + len(key) > first + winwidth(a:u)
+      break
+    endif
+    let line .= repeat(' ', at - first - len(line)) . key
+  endfor
+  return strpart(line, max([0, col - first]), winwidth(a:w))
 endfunction
 function! s:Esc(text) abort
   return substitute(a:text, '%', '%%', 'g')
@@ -2256,13 +2289,15 @@ function! s:AtBottom(w) abort
   endfor
   return 1
 endfunction
-" the window that starts right under this one's status line, in the same column
+" the window that starts right under this one's status line, in the same column (or, with its
+" keys in the title, around it)
 function! s:Below(w) abort
   let [row, col] = win_screenpos(a:w)
   let [below, top] = [0, &lines]
   for n in range(1, winnr('$'))
     let [r, c] = win_screenpos(n)
-    if c == col && r > row && r < top
+    if r > row && r < top && (c == col || c < col && col < c + winwidth(n)
+          \ && has_key(s:title_keys, getbufvar(winbufnr(n), '&filetype')))
       let [below, top] = [win_getid(n), r]
     endif
   endfor
@@ -2274,6 +2309,9 @@ function! VimzipStatus() abort
   if !s:AtBottom(w)
     " a title row is the header of the window below it, like VSCode's panel headers on top
     let below = s:Below(w)
+    if below && has_key(s:title_keys, getbufvar(winbufnr(below), '&filetype'))
+      return '%#VimzipTitle#' . s:Esc(s:TitleOver(w, below))
+    endif
     return '%#VimzipTitle# ' . (below ? s:Esc(s:Title(below)) : '')
   endif
   " this window's columns of the bar
@@ -6951,7 +6989,7 @@ function! s:Welcome() abort
   call writefile([], mark)
   let rows = [['Ctrl+p', 'open a file by name'], ['Ctrl+Shift+f', 'find text in the project (Space fs)'],
         \ ['Space e', 'the file tree'], ['F4', 'a terminal'], ['Ctrl+s', 'save (files save themselves too)'],
-        \ [':q', 'close the tab (the last one quits vim)'], ['', ''],
+        \ [':q', 'close the tab (the last one: quit)'], ['', ''],
         \ ['Space ?  F1', 'every key and command'], ['Space, wait', 'a menu of the keys that follow it']]
   let lines = ['Welcome to vimzip, a VSCode-like vim', ''] + map(copy(rows), 'v:val[0] ==# "" ? "" : printf("  %-13s %s", v:val[0], v:val[1])')
   let id = popup_create(lines + ['', 'any key to start'], {'border': [], 'padding': [1, 3, 1, 3], 'zindex': 250,
