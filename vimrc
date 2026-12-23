@@ -4601,7 +4601,15 @@ function! s:Docs() abort
     ALEHover
   elseif exists(':Man') == 2
     " (on a blank, :Man stopped at "E471: Argument required", on a { at "E219: Missing {")
-    if expand('<cword>') =~# '^[[:alnum:]_][[:alnum:]_.:-]*$'
+    let w = expand('<cword>')
+    if w !~# '^[[:alnum:]_][[:alnum:]_.:-]*$'
+      return
+    endif
+    " (none: said in a line. A server's Ubuntu has a man that only says its pages were left out,
+    " shown as if it were the page)
+    if get(systemlist('man -w ' . shellescape(w) . ' 2>/dev/null'), 0, '') !~# '^/'
+      call s:Say('No documentation for ' . w . ': no language server (:Lsp) or man page', 'WarningMsg')
+    else
       call s:Split('Man ' . expand('<cword>'))
     endif
   else
@@ -5375,8 +5383,11 @@ function! s:MultiShow() abort
   silent! call matchdelete(s:multi.match, s:multi.win)
   let s:multi.match = matchaddpos('VimzipMulti', map(copy(s:multi.pos), '[v:val[0], v:val[1], len(s:multi.text)]'), 20)
   let n = len(s:multi.pos)
-  let msg = printf('%d selected   Ctrl+n next  Ctrl+p back  Ctrl+a all   c change  i/a type before/after  d delete  Esc stop', n)
-  call s:Say(msg)
+  " (one line: with "All 1 are picked" a line of its own, a word there once stopped at Press ENTER)
+  let all = get(s:multi, 'all', 0)
+  let s:multi.all = 0
+  call s:Say((all ? 'All ' . n . ' selected   Ctrl+p back   ' : n . ' selected   Ctrl+n next  Ctrl+p back  Ctrl+a all   ')
+        \ . 'c change  i/a type before/after  d delete  Esc stop')
 endfunction
 " not picked yet, nor overlapping one picked (aa twice in aaa: one change would undo the other)
 function! s:MultiFree(p) abort
@@ -5400,7 +5411,7 @@ function! s:MultiNext() abort
     endif
   endfor
   call cursor(last[0], last[1])
-  call s:Say('All ' . n . ' are picked')
+  let s:multi.all = 1
 endfunction
 function! s:MultiAdd(visual) abort
   if &buftype !=# '' || !&modifiable
