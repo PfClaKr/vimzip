@@ -2500,7 +2500,8 @@ function! s:Title(w) abort
         \   ? get({'gdb': 'DEBUGGER (gdb)', 'debugged-program': 'PROGRAM'}, bufname(b), 'TERMINAL')
         \ : getbufvar(b, '&buftype') ==# 'quickfix' ? (get(getwininfo(a:w)[0], 'loclist') ? 'LOCATION LIST'
         \   : get(getqflist({'context': 0}), 'context', '') is# 'vimzip_problems'
-        \     ? 'PROBLEMS  ' . (getqflist({'size': 0}).size ?? 'none') : 'QUICKFIX')
+        \     ? 'PROBLEMS  ' . (getqflist({'size': 0}).size ?? 'none')
+        \   : get(getqflist({'context': 0}), 'context', '') is# 'vimzip_uses' ? getqflist({'title': 0}).title : 'QUICKFIX')
         \ : bufname(b) ==# '[Replace]' ? 'REPLACE' : getbufvar(b, '&buftype') ==# 'help' ? 'HELP' : ft ==# 'man' ? 'MANUAL'
         \ : ft ==# 'fugitive' ? 'GIT' : ft ==# 'gitcommit' ? 'COMMIT MESSAGE'
         \ : (bufname(b) !=# '' ? fnamemodify(bufname(b), ':t') : '[No Name]') . (getbufvar(b, '&modified') ? ' +' : '')
@@ -5012,6 +5013,7 @@ endif
 " (vim's own gr would start overwriting text) and the man page in a split
 function! s:Refs() abort
   if s:LspHere()
+    let s:uses_of = expand('<cword>')
     ALEFindReferences
   elseif expand('<cword>') =~# '^\%(\w\|[^\x00-\x7f]\)\+$'
     " the whole word only: calc should not list every calc_add and calc_eval
@@ -5021,6 +5023,32 @@ function! s:Refs() abort
   else
     call s:FindText(expand('<cword>'))
   endif
+endfunction
+" (the answer of the language server: autoload/ale/references.vim)
+function! VimzipUses(items) abort
+  if empty(a:items)
+    call s:Say('No uses found')
+    return
+  endif
+  let texts = {}
+  for i in a:items
+    let i.bufnr = bufadd(remove(i, 'filename'))
+    if !has_key(texts, i.bufnr)
+      let f = fnamemodify(bufname(i.bufnr), ':p')
+      let texts[i.bufnr] = bufloaded(i.bufnr) ? getbufline(i.bufnr, 1, '$') : filereadable(f) ? readfile(f) : []
+    endif
+    let i.text = trim(get(texts[i.bufnr], i.lnum - 1, ''))
+  endfor
+  let n = len(a:items)
+  call setqflist([], ' ', {'items': a:items, 'context': 'vimzip_uses',
+        \ 'title': 'USES' . (get(s:, 'uses_of', '') !=# '' ? ' OF ' . s:uses_of : '') . '  ' . n})
+  " (an answer that came once typing had started takes no window from it)
+  if mode() !=# 'n'
+    call s:Say(s:Count(n, 'use') . ' found: :copen')
+    return
+  endif
+  call s:EditWin()
+  call s:Split('silent botright copen ' . max([6, min([12, n + 1])]))
 endfunction
 function! s:Docs() abort
   if s:LspHere()
@@ -5134,14 +5162,10 @@ function! s:AskOver(prompt, text, cancel) abort
   return inputdialog(a:prompt, k ==# "\<PasteStart>" || k ==# "\<C-r>" ? '' : a:text, a:cancel)
 endfunction
 " (and the language server's rename)
-function! s:AleInput() abort
-  function! ale#util#Input(message, value, ...) abort
-    let s:answer = a:0 ? input(a:message, a:value, a:1) : s:AskOver(a:message, a:value, '')
-    return s:answer
-  endfunction
+function! VimzipAleInput(message, value, ...) abort
+  let s:answer = a:0 ? input(a:message, a:value, a:1) : s:AskOver(a:message, a:value, '')
+  return s:answer
 endfunction
-autocmd SourcePost */autoload/ale/util.vim call s:AleInput()
-autocmd VimEnter * if exists('*ale#util#Input') | call s:AleInput() | endif
 " Space cr: rename the symbol at the cursor everywhere (VSCode's F2; vimzip's F2 is the tree): the
 " language server's rename, or without one the word in this file
 function! s:Rename() abort
@@ -5253,6 +5277,44 @@ function! s:FormatWanted(prog) abort
   endfor
   return 0
 endfunction
+" a buffer's text made these lines, only those that differ written: with every line written again the
+" cursor stayed at its line number, by then another line's, as did the marks. On a line that did
+" change, it goes to the same letter, by how many come before it.
+function! VimzipSetLines(buf, new) abort
+  let old = getbufline(a:buf, 1, '$')
+  let [at, c] = [a:buf == bufnr('') ? line('.') : 0, col('.')]
+  let to = []
+  for h in reverse(diff(old, a:new, {'output': 'indices'}))
+    let [f, t] = [h.from_idx, h.to_idx]
+    let n = min([h.from_count, h.to_count])
+    if at > f && at <= f + h.from_count && h.to_count
+      let left = strchars(substitute(join(f + 1 == at ? [] : old[f : at - 2], '') . strpart(old[at - 1], 0, c - 1), '\s\+', '', 'g'))
+      let to = [h.to_count - 1, len(a:new[t + h.to_count - 1])]
+      for i in range(h.to_count)
+        let letters = split(a:new[t + i], '\S\zs')  " (each with the blanks before it)
+        if left < len(letters) - (a:new[t + i] =~# '\s$')
+          let to = [i, len(join(letters[: left], '')) - len(matchstr(letters[left], '\S$'))]
+          break
+        endif
+        let left -= len(letters) - (a:new[t + i] =~# '\s$')
+      endfor
+      let to = [to[0] + f + 1, max([0, to[1]]) + 1]
+    elseif !empty(to) && f < at
+      let to[0] += h.to_count - h.from_count
+    endif
+    if n
+      call setbufline(a:buf, f + 1, a:new[t : t + n - 1])
+    endif
+    if h.to_count > n
+      call appendbufline(a:buf, f + n, a:new[t + n : t + h.to_count - 1])
+    elseif h.from_count > n
+      silent call deletebufline(a:buf, f + n + 1, f + h.from_count)
+    endif
+  endfor
+  if !empty(to)
+    call cursor(to)
+  endif
+endfunction
 function! s:Format(saving) abort
   if &buftype !=# '' || !&modifiable || exists('b:vimzip_view')
     return
@@ -5307,12 +5369,7 @@ function! s:Format(saving) abort
     if !a:saving | call s:Say('Formatted (' . prog . '): no change') | endif
     return
   endif
-  let view = winsaveview()
-  call setline(1, out)
-  if line('$') > len(out)
-    silent execute 'keepjumps' (len(out) + 1) . ',$delete _'
-  endif
-  call winrestview(view)
+  call VimzipSetLines(bufnr(''), out)
   if !a:saving | call s:Say('Formatted (' . prog . ')') | endif
 endfunction
 function! s:JqKeepsNumbers(exe) abort

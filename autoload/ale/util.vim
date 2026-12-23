@@ -2,6 +2,11 @@
 " a file's problems are sorted three times for each result, and with 650 of them that was 0.2 s
 runtime pack/vimzip/start/ale/autoload/ale/util.vim
 
+" (its questions asked as vimzip's: the old name there, typed over)
+function! ale#util#Input(...) abort
+  return call('VimzipAleInput', a:000)
+endfunction
+
 def! ale#util#LocItemCompare(left: dict<any>, right: dict<any>): number
   if left.bufnr != right.bufnr
     return left.bufnr < right.bufnr ? -1 : 1
@@ -31,3 +36,15 @@ def! ale#util#LocItemCompareWithText(left: dict<any>, right: dict<any>): number
   endif
   return left.text <# right.text ? -1 : 1
 enddef
+
+" only the lines that differ (a formatted file, a rename): see VimzipSetLines
+let s:SetAll = funcref('ale#util#SetBufferContents')
+function! ale#util#SetBufferContents(buffer, lines) abort
+  let old = bufloaded(a:buffer) ? getbufline(a:buffer, 1, '$') : []
+  if empty(old) || empty(a:lines)
+    return s:SetAll(a:buffer, a:lines)
+  endif
+  let new = getbufvar(a:buffer, '&fileformat') is# 'dos' ? map(copy(a:lines), 'substitute(v:val, ''\r\+$'', '''', '''')') : a:lines
+  call VimzipSetLines(a:buffer, new)
+  return new
+endfunction
