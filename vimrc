@@ -8341,7 +8341,7 @@ endfunction
 nnoremap <silent> <leader>gd :<C-u>call <SID>EditWin()<Bar>call <SID>DiffToggle()<CR>
 " (in a preview window, a file :pedit or gd's list showed: gitgutter took it for its own preview's
 " window and went back to the one it came from, b:source_window, which it had not set: errors)
-nmap <silent> <leader>gp :<C-u>call <SID>EditWin()<Bar>if &previewwindow<Bar>let b:source_window = winnr()<Bar>endif<CR><Plug>(GitGutterPreviewHunk):<C-u>call <SID>HunkColors()<CR>
+nnoremap <silent> <leader>gp :<C-u>call <SID>HunkPreview()<CR>
 " (its lines in a diff's colors: a popup's 'filetype', set from outside it, loaded no syntax)
 function! s:HunkColors() abort
   for id in popup_list()
@@ -8350,11 +8350,19 @@ function! s:HunkColors() abort
     endif
   endfor
 endfunction
+function! s:HunkPreview() abort
+  call s:EditWin()
+  if &previewwindow
+    let b:source_window = winnr()
+  endif
+  call s:GitRun('GitGutterPreviewHunk', 1)
+  call s:HunkColors()
+endfunction
 " (a commit's version of a file has its changes marked too, but cannot be changed: E684 and E21)
 function! s:Hunk(command) abort
   call s:EditWin()
   if &modifiable
-    execute a:command
+    call s:GitRun(a:command, 1)
   else
     call s:Say('This version is as it was committed: Space ga and Space gu work in the file itself')
   endif
