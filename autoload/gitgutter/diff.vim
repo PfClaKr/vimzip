@@ -74,3 +74,27 @@ function! s:Renamed(bufnr, lines) abort
     endif
   endfor
 endfunction
+
+" a change as text for the buffer and the preview (gitgutter#hunk#undo() below sets the flag): git has
+" the file's own bytes. CP949 ones were put into the buffer as they are and it could not be saved any
+" more, the first line of a file with a BOM got a second one
+let s:HunkDiff = funcref('gitgutter#diff#hunk_diff')
+function! gitgutter#diff#hunk_diff(bufnr, full_diff, ...) abort
+  let text = call(s:HunkDiff, [a:bufnr, a:full_diff] + a:000)
+  if !get(g:, 'vimzip_hunk_text', 0)
+    return text
+  endif
+  let enc = getbufvar(a:bufnr, '&fileencoding')
+  if enc !=# '' && enc !=# &encoding
+    let text = join(map(split(text, "\n", 1), 'iconv(v:val, enc, &encoding)'), "\n")
+  endif
+  if getbufvar(a:bufnr, '&bomb')
+    let text = substitute(text, "\\n[-+]\\zs\uFEFF", '', 'g')
+  endif
+  " (to be undone: "\ No newline at end of file" is no line of the text, one more was deleted or put in)
+  if g:vimzip_hunk_text == 2 && text =~# "\n\\\\ "
+    let g:vimzip_hunk_eol = text !~# "\n-[^\n]*\n\\\\ "
+    let text = substitute(text, "\n\\\\ [^\n]*", '', 'g')
+  endif
+  return text
+endfunction
