@@ -5572,6 +5572,7 @@ function! s:Rename() abort
   endif
   if s:LspHere()
     let s:answer = 'x'
+    let g:vimzip_renamed = w
     ALERename
     if s:answer ==# ''
       " (Esc: not "New name cannot be empty!")
