@@ -2348,11 +2348,16 @@ function! s:FastNERDTree() abort
     " started, and a flash at each folder opened)
     function! nerdtree#echo(msg) abort
       if a:msg ==# ''
+        " (after its "Please wait..." though: O and r stopped at Press ENTER each time)
+        if get(s:, 'nerdtree_waits', 0)
+          redraw
+        endif
         echo ''
       else
         redraw
         echomsg 'NERDTree: ' . a:msg
       endif
+      let s:nerdtree_waits = a:msg =~# '\.\.\.$'
     endfunction
   endif
   if exists('*nerdtree#slash') && exists('g:NERDTreePath') && !exists('s:nerdtree_str')
