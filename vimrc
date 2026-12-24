@@ -6964,10 +6964,13 @@ function! s:PairJoin(at) abort
   call cursor(line('.'), a:at + 1)
 endfunction
 function! s:PairQuote(ch) abort
-  " (a shell's "$(dirname "$0")": the quote after $( opens another string, it does not end the first)
-  if a:ch ==# '"' && &filetype =~# '^\%(sh\|bash\|zsh\)$' && s:PairsOn()
-    let inner = matchlist(strpart(getline('.'), 0, col('.') - 1), '\$(\([^()]*\)$')
-    if !empty(inner) && count(inner[1], '"') % 2 == 0 && getline('.')[col('.') - 1] ==# '"'
+  " (a shell's "$(dirname "$0")": the quote after $( opens another string, it does not end the first;
+  " so do Ruby's "#{a["b"]}", Kotlin's "${a["b"]}", Swift's "\(a["b"])", PHP's "{$a["b"]}")
+  if a:ch ==# '"' && s:PairsOn() && getline('.')[col('.') - 1] ==# '"'
+    let inner = matchlist(strpart(getline('.'), 0, col('.') - 1), &filetype =~# '^\%(sh\|bash\|zsh\)$' ? '\$(\([^()]*\)$'
+          \ : &filetype =~# '^\%(ruby\|elixir\|kotlin\|dart\|groovy\|crystal\)$' ? '[#$]{\([^{}]*\)$'
+          \ : &filetype ==# 'swift' ? '\\(\([^()]*\)$' : &filetype ==# 'php' ? '{\$\([^{}]*\)$' : '$.')
+    if !empty(inner) && count(inner[1], '"') % 2 == 0
       call add(s:closers, s:PairPlace('"', line('.'), len(getline('.')) - col('.') + 1))
       return "\"\"\<C-g>U\<Left>"
     endif
