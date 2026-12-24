@@ -51,6 +51,21 @@ let g:loaded_2html_plugin = 1
 " may be one of theirs (-c, +cmd, -S), nor the tree when a folder is opened. (Which wait is set at the
 " end, after ~/.config/vimzip/vimrc: one turned off there stays off.)
 let s:later = []
+" (an error as the file opens, an autocmd of the vimrc's or a plugin's, makes vim pass over VimEnter:
+" none of these plugins came, nor the rest of what vimzip does then. It is sent after all)
+function! s:Entered(...) abort
+  if a:0 && (!v:vim_did_enter || mode() =~# '^r')
+    call timer_start(50, function('s:Entered'))  " (still at that error's Press ENTER)
+  elseif a:0 && !exists('s:entered')
+    doautocmd <nomodeline> VimEnter
+  elseif !a:0
+    let s:entered = 1
+  endif
+endfunction
+if !v:vim_did_enter
+  autocmd VimEnter * call s:Entered()
+  call timer_start(0, function('s:Entered'))
+endif
 function! s:Later() abort
   if empty(s:later)
     return
@@ -2926,7 +2941,8 @@ function! s:BarLayout() abort
   endfor
   let e = s:EditorWin()
   let b = e ? winbufnr(e) : bufnr('')
-  let [name, group] = get(s:modes, mode(), [toupper(mode()), 'Normal'])
+  " (r: Press ENTER, where a check that ends meanwhile draws the bar: it said R, also afterwards)
+  let [name, group] = get(s:modes, mode() ==# 'r' ? 'n' : mode(), [toupper(mode()), 'Normal'])
   let placed = [[1, s:BarCells(1, ' ' . name . ' ', joins), 'VimzipMode' . group]]
   let x = len(placed[0][1]) + 3
   for item in [s:Head(b), VimzipProblems(b)]
