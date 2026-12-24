@@ -3932,10 +3932,22 @@ function! s:NewTerm(vert) abort
   if index(s:panels, &filetype) >= 0
     call s:EditWin()  " (beside the editor, not splitting the tree or the outline)
   endif
+  let [from, height] = [win_getid(), &buftype ==# 'terminal' ? winheight(0) : 0]
   if !s:Split((a:vert ? 'vertical ' : '') . 'terminal ++kill=hup ++close')
     return
   endif
   call s:TermKeys()
+  if height && !a:vert
+    " below another terminal: as high as that one, the rows from the editor while it has some (it was
+    " half of it, 4 rows, and the next one 1)
+    setlocal winfixheight
+    call win_execute(from, 'setlocal winfixheight | resize ' . height)
+    let files = filter(range(1, winnr('$')), 'getwinvar(v:val, "&buftype") ==# ""')
+    let spare = max(map(files, 'winheight(v:val)')) - 6
+    if spare > 0 && winheight(0) < height
+      execute 'resize' min([height, winheight(0) + spare])
+    endif
+  endif
 endfunction
 
 " paste like VSCode's terminal: copy with Ctrl+w N (or a mouse drag) then y / Ctrl+C,
