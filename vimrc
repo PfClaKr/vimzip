@@ -1559,6 +1559,10 @@ function! s:LspSet(id, ...) abort
   endfor
   echo lang[1] . ': ' . (state ==# 'missing' ? 'stays off when a language server is installed' : server . (on ? ' on' : ' off'))
 endfunction
+" (q closes these too, as the other panels: vim's own menus know only Esc and x)
+function! s:PopupMenuKey(id, key) abort
+  return popup_filter_menu(a:id, a:key ==# 'q' ? "\<Esc>" : a:key)
+endfunction
 function! s:LspMenu(...) abort
   let lines = []
   for lang in s:servers
@@ -1566,7 +1570,7 @@ function! s:LspMenu(...) abort
     call add(lines, printf('%s %-14s %s', state ==# 'on' ? '●' : state ==# 'off' ? '○' : ' ', lang[1],
           \ state ==# 'on' ? server : state ==# 'off' ? server . ' (off)' : 'not installed: ' . server))
   endfor
-  let id = popup_menu(lines, {'title': ' Language servers  Enter: on/off  Esc: close ', 'callback': function('s:LspPicked'),
+  let id = popup_menu(lines, {'title': ' Language servers  Enter: on/off  Esc: close ', 'filter': function('s:PopupMenuKey'), 'callback': function('s:LspPicked'),
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1]})
   call win_execute(id, 'call cursor(' . get(a:, 1, 1) . ', 1)')
 endfunction
@@ -2272,7 +2276,9 @@ let g:fzf_action = {'ctrl-v': 'vsplit', 'ctrl-x': 'split'}
 let g:fzf_layout = {'window': {'width': 0.9, 'height': 0.8}}
 " scrolling the preview (the file on the right) like vim: Ctrl+d / Ctrl+u half a page, Ctrl+f / Ctrl+b
 " a page, Shift+Up / Down a line (the mouse wheel over it works too)
-let $FZF_DEFAULT_OPTS = trim($FZF_DEFAULT_OPTS . ' --bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up'
+" (Tab marks a result and goes on to the next, upwards: fzf's goes down, from the first, at the
+" bottom, nowhere, and a second Tab took the mark off again; before the user's own options, which win)
+let $FZF_DEFAULT_OPTS = trim('--bind=tab:toggle-out ' . $FZF_DEFAULT_OPTS . ' --bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up'
       \ . ',ctrl-f:preview-page-down,ctrl-b:preview-page-up,shift-down:preview-down,shift-up:preview-up')
 let g:NERDTreeGitStatusConcealBrackets = 1
 let g:NERDTreeGitStatusShowIgnored = 1
@@ -6050,7 +6056,7 @@ function! s:CodeActionMenu() abort
     return
   endif
   let titles = map(copy(items), {i, v -> printf('%d  %s', i + 1, get(v[2], 'title', get(v[2], 'description', '?')))})
-  call popup_menu(titles, {'title': ' Quick fix  Enter: apply  Esc: close ', 'callback': function('s:CodeActionPicked'),
+  call popup_menu(titles, {'title': ' Quick fix  Enter: apply  Esc: close ', 'filter': function('s:PopupMenuKey'), 'callback': function('s:CodeActionPicked'),
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1],
         \ 'pos': 'topleft', 'line': 'cursor+1', 'col': 'cursor', 'maxwidth': &columns - 4})
 endfunction
