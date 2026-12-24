@@ -2113,9 +2113,13 @@ function! s:Find(query, bang, ...) abort
   " a:2: a name in the code, in its own case (gr on cart listed every Cart too)
   let name = get(a:, 2, 0)
   let rg = 'rg -j ' . s:jobs . ' --column --line-number --no-heading --color=always ' . (name ? '--case-sensitive' : '--smart-case') . ' --hidden --glob "!.git" '
-  " a query that is no valid regex (foo( or a[i): found as typed, not an error and no results
-  let reload = get(a:, 1, 0) ? '[ -z {q} ] || ' . rg . '-F -- {q} || :'
-        \ : '[ -z {q} ] || { ' . rg . '-- {q} 2>/dev/null; [ $? -ne 2 ] || ' . rg . '-F -- {q}; } || :'
+  " a query that is no valid regex (foo( or a[i), or that finds nothing as one ($name, call(1, 2)):
+  " found as typed. (rg's 2 is also a folder it may not read, with all the rest found.) By sh, as fzf
+  " runs it in the user's own shell: fish knows no { }, and nothing was found.
+  let reload = 'sh -c ''[ -n "$1" ] || exit 0; ' . (get(a:, 1, 0) ? ''
+        \ : rg . '-- "$1" 2>/dev/null; case $? in 0) exit;; 1) case $1 in *[!A-Za-z0-9_]*);; *) exit;; esac;; '
+        \ . '*) rg -q -- "$1" /dev/null 2>/dev/null; [ $? = 2 ] || exit 0;; esac; ')
+        \ . rg . '-F -- "$1" 2>/dev/null; :'' sh {q}'
   call fzf#vim#grep(':', fzf#vim#with_preview({'options': ['--disabled', '--query', a:query,
     \ '--prompt', name ? 'Uses> ' : 'Find> ', '--bind', 'start:reload:' . reload, '--bind', 'change:reload:' . reload]}), a:bang)
 endfunction
@@ -2133,11 +2137,17 @@ function! s:Tags(query, bang) abort
           \ : 'The project''s symbols are still being read: again in a moment', 'WarningMsg')
     return
   endif
+  " (in a folder of the project: the others' from there, ../web/app.js)
+  let git = finddir('.git', getcwd() . ';') ?? findfile('.git', getcwd() . ';')
+  let root = git ==# '' ? '' : fnamemodify(git, ':p:s?/$??:h')
+  let up = root !=# '' && stridx(getcwd(), root . '/') == 0 ? repeat('../', len(split(getcwd()[len(root) :], '/'))) : ''
   let list = 'LC_ALL=C awk ' . shellescape('/^!/ { next } /^(__anon|[Aa]nonymous[A-Za-z]*)[0-9a-f]+\t/ { next } '
         \ . '{ i = index($0, "\t"); r = substr($0, i + 1); t = FILENAME; '
         \ . 'if (substr(r, 1, n) == d) { r = substr(r, n + 1); t = d "tags" } '
+        \ . 'else if (m && substr(r, 1, m) == e) { r = u substr(r, m + 1); t = d "tags" } '
         \ . 'printf "%-24s\t%s\t%s\n", substr($0, 1, i - 1), r, t }')
-        \ . ' n=' . (len(getcwd()) + 1) . ' d=' . shellescape(escape(getcwd(), '\') . '/') . ' ' . join(map(files, 'shellescape(v:val)'))
+        \ . ' n=' . (len(getcwd()) + 1) . ' d=' . shellescape(escape(getcwd(), '\') . '/')
+        \ . ' m=' . (up ==# '' ? 0 : len(root) + 1) . ' e=' . shellescape(escape(root, '\') . '/') . ' u=' . up . ' ' . join(map(files, 'shellescape(v:val)'))
   call fzf#vim#tags('', fzf#vim#with_preview({'source': list, 'placeholder': '--tag {2}:{-1}:{3..}',
         \ 'options': ['--query', a:query, '--prompt', 'Symbol> ']}), a:bang)
 endfunction
