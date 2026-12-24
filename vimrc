@@ -2880,9 +2880,8 @@ function! s:BarJoins() abort
     let j = c + winwidth(n)
     if !s:AtBottom(win_getid(n)) || j > &columns
       " not on the bottom edge (any more): back to the global value
-      if getwinvar(n, 'vimzip_fcs', '') !=# ''
+      if getwinvar(n, '&fillchars') !=# &g:fillchars
         call setwinvar(n, '&fillchars', '')
-        call setwinvar(n, 'vimzip_fcs', '')
       endif
       continue
     endif
@@ -2892,11 +2891,13 @@ function! s:BarJoins() abort
         let ch = cells[j - x]
       endif
     endfor
-    let ch = ch =~# '^[,\\ ]\=$\|[[:cntrl:]]' || strwidth(ch) != 1 ? ' ' : ch
+    " (a comma as its code: the option's own separator; "Ln 1  Col 1" read there)
+    let ch = ch ==# ',' ? '\x2c' : ch ==# '\' ? '\x5c' : ch =~# '^$\|[[:cntrl:]]' || strwidth(ch) != 1 ? ' ' : ch
     let fcs = substitute(&g:fillchars, ',\=stl\(nc\)\=:[^,]*', '', 'g') . ',stl:' . ch . ',stlnc:' . ch
-    if getwinvar(n, 'vimzip_fcs', '') !=# fcs
+    " (the option itself: opening a file brings back the one its last window had, and the bar read
+    " "S aces: 4" beside a diff)
+    if getwinvar(n, '&fillchars') !=# fcs
       call setwinvar(n, '&fillchars', fcs)
-      call setwinvar(n, 'vimzip_fcs', fcs)
     endif
   endfor
 endfunction
