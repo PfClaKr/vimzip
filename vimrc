@@ -1066,6 +1066,14 @@ function! s:CMakeConfigure(root, dir) abort
   let s:cmake[a:root] = {'cmake': 1, 'at': localtime(), 'job': job_start(cmd, {'in_io': 'null', 'out_io': 'file', 'out_name': log,
         \ 'err_io': 'out', 'env': s:CMakeEnv(), 'exit_cb': {_, status -> s:CMakeDone(a:root, a:dir, status)}})}
 endfunction
+" whether the file is this project's: one in a project inside it (a git repository of its own) took the
+" outer one's flags when that was done last, unless the outer one builds it too
+function! s:CMakeOwns(root, dir, file) abort
+  let own = executable('cmake') ? s:CMakeRoot(a:file) : ''
+  let json = a:dir . '/compile_commands.json'
+  return own ==# '' || own ==# a:root
+        \ || filereadable(json) && match(readfile(json), '\V"' . escape(a:file, '\') . '"') >= 0
+endfunction
 function! s:CMakeDone(root, dir, status) abort
   if has_key(get(s:cmake, a:root, {}), 'again')
     unlet s:cmake[a:root].again
@@ -1107,6 +1115,7 @@ function! s:CMakeDone(root, dir, status) abort
   let again = []
   for b in getbufinfo({'bufloaded': 1})
     if getbufvar(b.bufnr, '&filetype') =~# '^\(c\|cpp\|objc\|objcpp\|cuda\)$' && stridx(b.name, a:root . '/') == 0
+          \ && s:CMakeOwns(a:root, a:dir, b.name)
       call s:CMakeUse(b.bufnr, a:dir)
       call add(again, b.bufnr)
     endif
