@@ -1981,6 +1981,8 @@ endfunction
 " Space gB: the commits in colors of their own (fugitive's way took 0.4 s: see autoload/vimzip/blame.vim)
 let s:blame_colors = get(g:, 'fugitive_dynamic_colors', 1)
 let g:fugitive_dynamic_colors = 0
+" (:Git diff and :Git status wrote the name 한글.txt as "\355\225\234...", and :Ggrep led to no file)
+let g:fugitive_git_executable = ['git', '-c', 'core.quotepath=false']
 augroup vimzip_blame_colors
   autocmd!
   autocmd Syntax fugitiveblame call s:BlameColors()
