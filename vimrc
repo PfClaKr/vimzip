@@ -8017,6 +8017,11 @@ function! s:GitLog(cmd) abort
     call s:Say('No commits yet: the history starts with the first one (Space gs, then cc)')
     return
   endif
+  " (in the log itself, a git screen or an unnamed file: "vimzip --graph is untracked")
+  if a:cmd !=# 'GV' && (&buftype !=# '' || expand('%') ==# '')
+    call s:Say('No file here to show the history of')
+    return
+  endif
   " (gv.vim reads git's log with :read !, where a # or ! in the file's name stands for another file
   " or command: E194, and a tab left empty; the timeline lists the same commits)
   if a:cmd !=# 'GV' && expand('%') =~# '[#!]'
