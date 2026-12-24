@@ -393,7 +393,8 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
       endif
       var first = len(lines) + 1
       i += 1
-      var close = '^\s*' .. fence[0] .. '\{' .. len(fence) .. ',}\s*$'
+      # (in [ ]: a ~ alone is the last :s text to vim, E33, or a block of ~~~ that never closed)
+      var close = '^\s*[' .. fence[0] .. ']\{' .. len(fence) .. ',}\s*$'
       while i < n && src[i] !~ close
         add(map, len(lines) + 1)
         # (a line longer than the block goes on in the next, the block's shade kept)
