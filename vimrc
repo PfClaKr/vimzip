@@ -46,6 +46,37 @@ let g:loaded_netrwPlugin = 1
 " vim's plugins no one here uses (vimball archives, :GLVS, LogiPat, :TOhtml): not loaded at start
 let [g:loaded_vimballPlugin, g:loaded_getscriptPlugin, g:loaded_logiPat, g:loaded_rrhelper] = [1, 1, 1, 1]
 let g:loaded_2html_plugin = 1
+" the plugins the first screen has no use for are read right after it is drawn, before any key is
+" (see s:Later): a third of the time until the file showed. Not where a command on the command line
+" may be one of theirs (-c, +cmd, -S), nor the tree when a folder is opened. (Which wait is set at the
+" end, after ~/.config/vimzip/vimrc: one turned off there stays off.)
+let s:later = []
+function! s:Later() abort
+  if empty(s:later)
+    return
+  endif
+  call s:EmptyHints()
+  redraw
+  for [guard, _] in s:later
+    execute 'unlet! g:' . guard
+  endfor
+  for file in uniq(map(copy(s:later), 'v:val[1]'))
+    execute 'runtime!' file
+  endfor
+  let s:later = []
+  call s:FastNERDTree()
+  if exists('s:session')
+    " (see s:Start)
+    silent! autocmd! TagbarSession
+  endif
+  " (what they do as a file opens)
+  silent! doautocmd <nomodeline> fzf_buffers BufWinEnter
+  for b in getbufinfo({'bufloaded': 1})
+    if exists('g:loaded_ale')
+      call ale#events#ReadOrEnterEvent(b.bufnr)
+    endif
+  endfor
+endfunction
 packadd! comment
 packadd! editorconfig
 packadd! matchit
@@ -2665,7 +2696,7 @@ let s:languages = {'c': 'C', 'cpp': 'C++', 'python': 'Python', 'sh': 'Shell Scri
   \ 'vimzipimage': 'Image', 'vimzippdf': 'PDF'}
 function! VimzipProblems(...) abort
   let b = a:0 ? a:1 : bufnr('')
-  if getbufvar(b, '&buftype') !=# '' || !exists('g:loaded_ale') | return '' | endif
+  if getbufvar(b, '&buftype') !=# '' || !exists('g:loaded_ale') && string(s:later) !~# 'ale\.vim' | return '' | endif
   let c = ale#statusline#Count(b)
   let e = c.error + c.style_error
   return printf('E %d  W %d', e, c.total - e)
@@ -4399,6 +4430,7 @@ augroup vimzip
   autocmd VimEnter * call s:FastNERDTree()
   autocmd VimEnter * ++nested call s:Start()
   autocmd VimEnter * let s:bar_on = 1 | call s:BarRefresh()
+  autocmd VimEnter * call s:Later()
   autocmd VimEnter * call timer_start(0, {-> s:Started()})
   autocmd VimEnter * call timer_start(0, {-> s:GitGutterOn()})
   autocmd VimEnter,BufWritePost * if !s:lite | call s:Words() | endif
@@ -8288,3 +8320,12 @@ function! s:Info() abort
 endfunction
 command! -bar VimzipInfo call s:Info()
 call s:Highlights()
+if !v:vim_did_enter && has('ttyin') && has('ttyout') && match(v:argv[1 :], '^\%(+\D\|-[cSsqteEvy]\)') < 0
+  let s:later = filter([['loaded_ale_dont_use_this_in_other_plugins_please', 'plugin/ale.vim'], ['loaded_fzf', 'plugin/fzf.vim'],
+        \ ['loaded_fzf_vim', 'plugin/fzf.vim'], ['loaded_gv', 'plugin/gv.vim'], ['loaded_nerd_tree', 'plugin/NERD_tree.vim'],
+        \ ['loaded_tagbar', 'plugin/tagbar.vim'], ['loaded_gitgutter', 'plugin/gitgutter.vim']],
+        \ '!exists("g:" . v:val[0]) && !(v:val[0] ==# "loaded_nerd_tree" && match(map(argv(), "isdirectory(v:val)"), 1) >= 0)')
+  for s:p in s:later
+    let g:[s:p[0]] = 1
+  endfor
+endif
