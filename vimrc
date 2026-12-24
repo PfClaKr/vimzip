@@ -6895,6 +6895,8 @@ function! s:PairsOn() abort
   " (not in Replace mode, R: each letter there takes the place of one, Backspace gives it back)
   return get(g:, 'vimzip_autopairs', 1) && &buftype ==# '' && !&paste && mode() ==# 'i'
 endfunction
+let s:in_regex = '\%(^\|[(\[{=,:!&|?;]\|\<return\)\s*/\*\@!\%(\\.\|\[\%(\\.\|[^]\\]\)*\]\|[^/\\[]\)*'
+      \ . '\%(\[\%(\\.\|[^]\\]\)*\)\?$'
 function! s:PairOpen(ch) abort
   let line = getline('.')
   let next = line[col('.') - 1]
@@ -6909,6 +6911,10 @@ function! s:PairOpen(ch) abort
   let prefix = &filetype ==# 'python' ? word =~? '^\%([fburt]\|[rb][fbr]\|[fb]r\)$'
         \ : &filetype =~# '^\%(c\|cpp\)$' && word =~# '^\%(L\|u\|U\|u8\)$'
   if a:ch =~# '[''"`]' && prev =~# '\k\|[''"`\\]' && (!prefix || count(strpart(line, 0, col('.') - 1), a:ch) % 2)
+    return a:ch
+  endif
+  " (in JavaScript's /["'(]/ they have no partner: "] was left after it, and went to the next line)
+  if &filetype =~# '^\%(java\|type\)script' && strpart(line, 0, col('.') - 1) =~# s:in_regex
     return a:ch
   endif
   call add(s:closers, s:PairPlace(s:pairs[a:ch], line('.'), len(line) - col('.') + 1))
