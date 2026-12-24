@@ -8327,8 +8327,17 @@ function! s:HunkColors() abort
     endif
   endfor
 endfunction
-nmap <silent> <leader>ga :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterStageHunk)
-nmap <silent> <leader>gu :<C-u>call <SID>EditWin()<CR><Plug>(GitGutterUndoHunk)
+" (a commit's version of a file has its changes marked too, but cannot be changed: E684 and E21)
+function! s:Hunk(command) abort
+  call s:EditWin()
+  if &modifiable
+    execute a:command
+  else
+    call s:Say('This version is as it was committed: Space ga and Space gu work in the file itself')
+  endif
+endfunction
+nnoremap <silent> <leader>ga :<C-u>call <SID>Hunk('GitGutterStageHunk')<CR>
+nnoremap <silent> <leader>gu :<C-u>call <SID>Hunk('GitGutterUndoHunk')<CR>
 nmap <silent> <expr> ]c &diff ? ']c' : '<Plug>(GitGutterNextHunk)'
 nmap <silent> <expr> [c &diff ? '[c' : '<Plug>(GitGutterPrevHunk)'
 
