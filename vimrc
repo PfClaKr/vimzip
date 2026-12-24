@@ -1262,13 +1262,14 @@ endfunction
 " compiler looks (its list asked once)
 function! s:IncludeFile(name) abort
   " (the folders the build gives this file, CMake's included: headers deeper in the project)
-  let args = exists('g:loaded_ale') ? split(ale#c#GetCFlags(bufnr(''), [])) : []
+  " (cut as the shell does: a folder with a space in its name was two)
+  let args = exists('g:loaded_ale') ? map(ale#c#ShellSplit(ale#c#GetCFlags(bufnr(''), [])), 'vimzip#cmake#bare(v:val)') : []
   let flags = []
   for i in range(len(args))
     let d = matchstr(args[i], '^-\%(I\|isystem\|iquote\)\zs.*')
     let d = d ==# '' && args[i] =~# '^-\%(I\|isystem\|iquote\)$' ? get(args, i + 1, '') : d
     if d !=# ''
-      call add(flags, substitute(d, '^[''"]\(.*\)[''"]$', '\1', ''))
+      call add(flags, d)
     endif
   endfor
   let dirs = [expand('%:p:h')] + flags + [expand('%:p:h:h') . '/include', getcwd(), getcwd() . '/include']
