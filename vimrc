@@ -269,6 +269,8 @@ augroup vimzip_undo
   autocmd BufWritePost * call s:LongUndo('write')
 augroup END
 let &undodir = s:cache . '/undo'
+" (its own is in ~/.vim, which need not exist: :mkview and :GitGutterFold stopped at E739)
+let &viewdir = s:cache . '/view'
 " no swap files: changes are saved within a second or so anyway, and a swap file only gets in the way
 " (the E325 prompt) when a project is open in two vims
 set noswapfile
