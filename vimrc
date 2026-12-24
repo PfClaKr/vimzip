@@ -130,9 +130,22 @@ function! s:DetectIndent() abort
     return
   endif
   let [tabs, spaces, steps, prev] = [0, 0, {}, 0]
-  for l in getline(1, 1000)
-    if l =~# '^\s*$'
+  " (the text of a long comment on top is not indented as code is)
+  let comments = &comments =~# '/\*'
+  let [inside, seen] = [0, 0]
+  for l in getline(1, 5000)
+    if inside
+      let inside = stridx(l, '*/') < 0
       continue
+    elseif l =~# '^\s*$' || comments && l =~# '^\s*//'
+      continue
+    elseif comments && l =~# '^\s*/\*' && stridx(l, '*/') < 0
+      let inside = 1
+      continue
+    endif
+    let seen += 1
+    if seen > 1000
+      break
     endif
     let lead = matchstr(l, '^[ \t]*')
     if lead[0] ==# "\t"
@@ -172,6 +185,9 @@ augroup vimzip_indent
         \ | setlocal indentexpr=vimzip#indent#Script() indentkeys+=0=</,0=/>,0=> | endif
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
   autocmd BufReadPost * call s:DetectIndent()
+  autocmd BufNewFile * if &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$' | call vimzip#indent#ClangWidth() | endif
+  autocmd FileType c,cpp,cuda,objc,objcpp if &cindent && &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#C()
+        \ | let b:undo_indent = get(b:, 'undo_indent', 'setl cin<') . ' | setl inde< cino< | unlet! b:vimzip_cstyle' | endif
   " a file opened again starts where it was left (vim's defaults.vim does this, which -u skips);
   " not a commit message, which is new each time
   autocmd BufReadPost * if line("'\"") > 1 && line("'\"") <= line('$') && &filetype !~# '^git\(commit\|rebase\)$'

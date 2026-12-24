@@ -468,3 +468,169 @@ export def Cmake(): number
     + (getline(c_command) =~? '^\s*\%(block\|if\|macro\|foreach\|else\|elseif\|while\|function\)\s*(' ? shiftwidth() : 0)
     - (line =~? '^\s*\%(end\%(block\|if\|foreach\|macro\|while\|function\)\|else\|elseif\)\>' ? shiftwidth() : 0)])
 enddef
+
+# C and C++: vim indents what is in a namespace, and public: and case by a step; most code does not,
+# and each new line in it was off. As the file does it, or else as its .clang-format says, for a file
+# with no 'cinoptions' set. (When the first line is indented, and again when the step is another.)
+export def Cstyle()
+  var was = get(b:, 'vimzip_cstyle', [0, ''])
+  if was[0] == shiftwidth() || &l:cinoptions !=# was[1]
+    return
+  endif
+  &l:cinoptions = ''
+  var lines = getline(1, 3000)
+  var step = shiftwidth()
+  var Width = (l: string): number => strdisplaywidth(matchstr(l, '^\s*'))
+  # votes: what the file does, and how often
+  var votes: dict<dict<number>> = {N: {}, g: {}, ':': {}, '(': {}, W: {}, '+': {}, i: {}}
+  var Vote = (what: string, n: number) => {
+    votes[what][n] = get(votes[what], n, 0) + 1
+  }
+  var scope = -1  # the column of the last class
+  var end = len(lines)
+  for i in range(end)
+    var l = lines[i]
+    if l !~ '\S' || l =~ '^\s*\%(//\|/\*\|\*\|#\)'
+      continue
+    endif
+    var next = i + 1
+    while next < end && next < i + 20 && lines[next] =~ '^\s*\%($\|//\|/\*\|\*\|#\)'
+      next += 1
+    endwhile
+    if next >= end
+      break
+    endif
+    if l =~# '^\s*\%(inline\s\+\)\?namespace\>[^;=()]*{\?\s*\%(//.*\)\?$'
+      if l !~ '{' && lines[next] =~ '^\s*{\s*$'
+        next += 1
+        while next < end && lines[next] =~ '^\s*\%($\|//\|/\*\|\*\|#\)'
+          next += 1
+        endwhile
+      endif
+      if next < end && lines[next] !~ '^\s*}'
+        Vote('N', Width(lines[next]) > Width(l) ? 1 : 0)
+      endif
+    elseif l =~# '^\s*\%(template\s*<.*>\s*\)\?\%(class\|struct\)\>[^;]*$'
+      scope = Width(l)
+    elseif scope >= 0 && l =~# '^\s*\%(public\|protected\|private\)\s*:\%([^:]\|$\)' && Width(l) >= scope && Width(l) - scope <= 8
+      Vote('g', Width(l) - scope)
+    elseif l =~# '^\s*switch\s*(.*{\s*$' && lines[next] =~# '^\s*\%(case\>\|default\>\)'
+      Vote(':', Width(lines[next]) - Width(l))
+    elseif l =~ '[^=!<>]=$' && lines[next] !~ '^\s*{'
+      Vote('+', Width(lines[next]) - Width(l))
+    elseif l =~ '^\s*\S.*(.*)$' && lines[next] =~ '^\s*:\s*\w' && next == i + 1 && l !~ '?'
+      Vote('i', Width(lines[next]) - Width(l))
+    elseif l =~ '[(,]\s*$' && l =~ '(' && l !~ '["'']'
+      if l =~ '($'
+        if lines[next] !~ '^\s*)'
+          Vote('W', Width(lines[next]) - Width(l))
+        endif
+      else
+        # the bracket it stops in
+        var text = l
+        while text =~ '([^()]*)'
+          text = substitute(text, '([^()]*)', (m) => repeat('x', strlen(m[0])), 'g')
+        endwhile
+        if text =~ '('
+          Vote('(', Width(lines[next]) == strdisplaywidth(strpart(text, 0, strridx(text, '(') + 1)) ? 1 : 0)
+        endif
+      endif
+    endif
+  endfor
+  var Most = (what: string): string => {
+    var best = ''
+    for [n, count] in items(votes[what])
+      if best ==# '' || count > votes[what][best]
+        best = n
+      endif
+    endfor
+    return best
+  }
+  var style = ClangFormat()
+  var does = {}
+  for what in keys(votes)
+    does[what] = Most(what) !=# '' ? Most(what) : get(style, what, '')
+  endfor
+  var options = []
+  if does.N ==# '0'
+    add(options, 'N-s')
+  endif
+  if does.g !=# '' && str2nr(does.g) != step
+    extend(options, ['g' .. does.g, 'h' .. max([0, step - str2nr(does.g)])])
+  endif
+  if does[':'] ==# '0'
+    extend(options, [':0', 'l1'])
+  endif
+  if does['('] ==# '1'
+    extend(options, ['(0', 'u0', 'W' .. (does.W !=# '' && str2nr(does.W) > 0 ? does.W : 2 * step), 'j1'])
+  elseif str2nr(does.W) == step
+    extend(options, ['(' .. does.W, 'u' .. does.W, 'U1', 'j1'])
+  endif
+  for [what, usual] in [['+', step], ['i', step]]
+    if does[what] !=# '' && str2nr(does[what]) >= 0 && str2nr(does[what]) <= 8 && str2nr(does[what]) != usual
+      add(options, what .. does[what])
+    endif
+  endfor
+  &l:cinoptions = join(options, ',')
+  b:vimzip_cstyle = [step, &l:cinoptions]
+enddef
+
+# a new file's step, in a project with a .clang-format (and no .editorconfig, which says it too)
+export def ClangWidth()
+  var style = ClangFormat()
+  if !empty(style) && findfile('.editorconfig', expand('%:p:h') .. ';') ==# ''
+    &l:shiftwidth = str2nr(style.step)
+    &l:softtabstop = &l:shiftwidth
+    &l:expandtab = style.tabs ==# ''
+  endif
+enddef
+
+# the same of the project's .clang-format
+def ClangFormat(): dict<string>
+  var file = findfile('.clang-format', expand('%:p:h') .. ';')
+  if file ==# ''
+    file = findfile('_clang-format', expand('%:p:h') .. ';')
+  endif
+  if file ==# '' || !filereadable(file)
+    return {}
+  endif
+  var has: dict<string> = {}
+  for l in readfile(file, '', 500)
+    var m = matchlist(l, '^\s*\(BasedOnStyle\|NamespaceIndentation\|AccessModifierOffset\|IndentCaseLabels\|AlignAfterOpenBracket\|ContinuationIndentWidth\|ConstructorInitializerIndentWidth\|IndentWidth\|UseTab\)\s*:\s*[''"]\?\([-[:alnum:]]\+\)')
+    if !empty(m) && !has_key(has, m[1])
+      has[m[1]] = tolower(m[2])
+    endif
+  endfor
+  var base = get(has, 'BasedOnStyle', 'llvm')
+  var google = base ==# 'google' || base ==# 'chromium'
+  var step = str2nr(get(has, 'IndentWidth', base ==# 'webkit' || base ==# 'microsoft' ? '4' : '2'))
+  var offset = str2nr(get(has, 'AccessModifierOffset', google ? '-1' : base ==# 'webkit' ? '-4' : '-2'))
+  return {
+    step: string(step),
+    tabs: get(has, 'UseTab', 'never') =~# '^\%(never\|false\)$' ? '' : '1',
+    N: get(has, 'NamespaceIndentation', 'none') ==# 'none' ? '0' : '1',
+    g: string(max([0, step + offset])),
+    ':': get(has, 'IndentCaseLabels', google || base ==# 'mozilla' ? 'true' : 'false') ==# 'true' ? string(step) : '0',
+    '(': get(has, 'AlignAfterOpenBracket', base ==# 'webkit' ? 'dontalign' : 'align') =~# '^\%(align\|true\)$' ? '1' : '0',
+    W: get(has, 'ContinuationIndentWidth', '4'),
+    '+': get(has, 'ContinuationIndentWidth', '4'),
+    i: get(has, 'ConstructorInitializerIndentWidth', '4'),
+  }
+enddef
+
+# a line of a macro alone (Q_OBJECT, X_NAMESPACE_BEGIN) or of a template<...> ends there: vim took the next line for the rest
+# of it, one step in, and with gg=G all after
+export def C(): number
+  Cstyle()
+  var p = prevnonblank(v:lnum - 1)
+  if p > 0 && getline(p) =~# '^\s*template\s*<.*>\s*$' && getline(v:lnum) =~# '^\s*\%(\a\|$\)'
+    return indent(p)
+  elseif p > 0 && getline(p) =~# '^\s*[A-Z][A-Z0-9]*_[A-Z0-9_]*\%(([^()]*)\)\?\s*\%(//.*\)\?$'
+        && getline(v:lnum) !~# '^\s*\%([]{}).,:?&|#<>=*/+-]\|\%(public\|protected\|private\|case\|default\)\>\)'
+    var q = prevnonblank(p - 1)
+    if q == 0 || getline(q) =~ '\%([;{}>"/]\|[^:]:\)\s*$' || q < p - 1 || getline(q) =~ '^\s*\%(#\|//\)'
+      return indent(p)
+    endif
+  endif
+  return cindent(v:lnum)
+enddef
