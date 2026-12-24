@@ -39,7 +39,7 @@ on disk as well (git, another program) is left alone and `Ctrl+s` asks which to 
 - **Find**: files (`Ctrl+p`), text in the project (`Ctrl+Shift+f` / `Space fs`), symbols; replace in
   the project with every change listed to check first (`Ctrl+Shift+h` / `Space fc`)
 - **Code**: errors as you save, go to definition (`gd`, system headers too), completion (`Ctrl+n`
-  while typing), rename everywhere (`Space cr`), format (`Space cf`), quick fixes (`Ctrl+.` / `Space
+  while typing), rename everywhere (`Space cr`), format the file or the selection (`Space cf`), quick fixes (`Ctrl+.` / `Space
   ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status bar),
   build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, zig, npm or tsc; errors join the
   problems)

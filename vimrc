@@ -5628,7 +5628,11 @@ endfor
 function! s:Formatter() abort
   let file = expand('%:p')
   let dir = expand('%:p:h')
-  for prog in get(s:formatters, &filetype, [])
+  " (the one the project has settings for before the others: with ruff and black both installed, a
+  " project of black's was formatted by ruff, to other line lengths, and not at all when saved)
+  let progs = get(s:formatters, &filetype, [])
+  let own = len(progs) > 1 ? filter(copy(progs), 's:FormatAsked(v:val)') : []
+  for prog in own + progs
     " (a project's own prettier first)
     let exe = prog ==# 'prettier' ? findfile('node_modules/.bin/prettier', dir . ';') : ''
     let exe = exe !=# '' ? fnamemodify(exe, ':p') : exepath(prog)
@@ -5658,9 +5662,10 @@ function! s:FormatWanted(prog) abort
   if want isnot# 'auto' || a:prog ==# ''
     return a:prog !=# '' && want is# 1
   endif
-  if a:prog ==# 'gofmt' || a:prog ==# 'zig'
-    return 1
-  endif
+  return a:prog ==# 'gofmt' || a:prog ==# 'zig' || s:FormatAsked(a:prog)
+endfunction
+" (the project has that formatter's settings)
+function! s:FormatAsked(prog) abort
   let dir = expand('%:p:h')
   let files = {'clang-format': ['.clang-format', '_clang-format'],
         \ 'rustfmt': ['rustfmt.toml', '.rustfmt.toml'], 'stylua': ['stylua.toml', '.stylua.toml'],
@@ -5723,7 +5728,8 @@ function! VimzipSetLines(buf, new) abort
     call cursor(to)
   endif
 endfunction
-function! s:Format(saving) abort
+" a:1, a:2: only these lines (Space cf on a selection)
+function! s:Format(saving, ...) abort
   if &buftype !=# '' || !&modifiable || exists('b:vimzip_view')
     return
   endif
@@ -5741,7 +5747,7 @@ function! s:Format(saving) abort
       return
     endif
     let view = winsaveview()
-    silent keepjumps normal! gg=G
+    execute 'silent keepjumps normal!' (a:0 ? a:1 . 'GV' . a:2 . 'G=' : 'gg=G')
     call winrestview(view)
     call s:Say('Reindented' . (has_key(s:formatters, &filetype) ? ' (to format: install ' . join(s:formatters[&filetype], ' or ') . ')' : ''))
     return
@@ -5754,6 +5760,18 @@ function! s:Format(saving) abort
   endif
   let err = tempname()
   let lines = getline(1, '$')
+  if a:0
+    let before = strlen(join(lines[: a:1 - 1], "\n")) - strlen(lines[a:1 - 1])
+    let upto = strlen(join(lines[: a:2 - 1], "\n"))
+    let range = {'clang-format': ['--lines=' . a:1 . ':' . a:2],
+          \ 'ruff': ['--range=' . a:1 . '-' . (a:2 + 1)], 'black': ['--line-ranges=' . a:1 . '-' . a:2],
+          \ 'prettier': ['--range-start', strchars(strpart(join(lines, "\n"), 0, before)), '--range-end', strchars(strpart(join(lines, "\n"), 0, upto))]}
+    if !has_key(range, prog)
+      call s:Say(prog . ' formats whole files only: Space cf without a selection', 'WarningMsg')
+      return
+    endif
+    call extend(cmd, range[prog], prog ==# 'ruff' ? 2 : 1)
+  endif
   let out = systemlist(join(map(copy(cmd), 'shellescape(v:val)')) . ' 2>' . shellescape(err), lines)
   if v:shell_error
     let msg = filter(readfile(err), 'v:val =~# "\\S"')
@@ -6640,6 +6658,7 @@ endfunction
 
 nnoremap <silent> <leader>cr :<C-u>call <SID>Rename()<CR>
 nnoremap <silent> <leader>cf :<C-u>call <SID>Format(0)<CR>
+xnoremap <silent> <leader>cf :<C-u>call <SID>Format(0, line("'<"), line("'>"))<CR>
 nnoremap <silent> <leader>ca :<C-u>call <SID>CodeAction()<CR>
 nnoremap <silent> <C-.> :<C-u>call <SID>CodeAction()<CR>
 nnoremap <silent> <leader>cp :<C-u>call <SID>Problems(1)<CR>

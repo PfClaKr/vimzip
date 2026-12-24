@@ -76,7 +76,7 @@ let s:vimzip = [
       \   ['Alt+Up  Alt+Down', 'move the line or selection'],
       \   ['Space ce', 'error on this line in full'],
       \   ['Space cr', 'rename everywhere (VSCode F2)'],
-      \   ['Space cf', 'format the file'],
+      \   ['Space cf', 'format the file, or the selected lines'],
       \   ['', '(and on save: .clang-format...)'],
       \   ['Space ca  Ctrl+.', 'quick fix for this place'],
       \   ['Space cd  Alt+F12', 'peek the definition'],
