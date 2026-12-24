@@ -29,9 +29,10 @@ function! ale#handlers#gcc#HandleGCCFormatWithIncludes(buffer, lines) abort
 endfunction
 
 " (without the code shown under each problem: a line of it with two colons, printf("a: %d b: %d"), was
-" one more problem, on line 1)
+" one more problem, on line 1; nor the compiler's warnings about its own options, which have no line:
+" -march=native's "invalid feature combination" stood on line 1 of every file)
 let s:Format = funcref('ale#handlers#gcc#HandleGCCFormat')
 function! ale#handlers#gcc#HandleGCCFormat(buffer, lines) abort
   return s:Format(a:buffer, filter(copy(a:lines),
-        \ 'v:val !~# "^\\s*\\d* | " && v:val =~# ":\\d\\|\\<\\%(error\\|warning\\|note\\): "'))
+        \ 'v:val !~# "^\\s*\\d* | \\|^\\%([^: ]\\+: \\)\\=warning: " && v:val =~# ":\\d\\|\\<\\%(error\\|warning\\|note\\): "'))
 endfunction
