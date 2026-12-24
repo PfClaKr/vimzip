@@ -6072,11 +6072,10 @@ function! s:BuildCommand() abort
   if get(g:, 'vimzip_build', '') !=# ''
     return g:vimzip_build
   endif
-  let made = filter(glob('build*/CMakeCache.txt', 0, 1) + glob('cmake-build-*/CMakeCache.txt', 0, 1), 'filereadable(v:val)')
-  if !empty(made)
-    return 'cmake --build ' . shellescape(fnamemodify(made[0], ':h')) . ' -j'
-  elseif filereadable('CMakeLists.txt')
-    return 'cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && cmake --build build -j'
+  let s:build_top = getcwd()
+  let cmake = vimzip#cmake#command('.', s:jobs)
+  if cmake !=# ''
+    return cmake
   elseif filereadable('Makefile') || filereadable('makefile') || filereadable('GNUmakefile')
     return 'make -j' . s:jobs
   elseif filereadable('Cargo.toml')
@@ -6090,6 +6089,13 @@ function! s:BuildCommand() abort
   elseif filereadable('tsconfig.json') && (executable('node_modules/.bin/tsc') || executable('tsc'))
     " (no build of its own: the types checked, nothing written)
     return (executable('node_modules/.bin/tsc') ? 'node_modules/.bin/tsc' : 'tsc') . ' --noEmit --pretty false -p .'
+  endif
+  " (vim started in a folder of the project, src/: its CMake build)
+  let e = s:EditorWin()
+  let root = e && getbufvar(winbufnr(e), '&buftype') ==# '' ? s:CMakeRoot(fnamemodify(bufname(winbufnr(e)), ':p')) : ''
+  if root !=# '' && stridx(getcwd() . '/', root . '/') == 0
+    let s:build_top = root
+    return vimzip#cmake#command(root, s:jobs)
   endif
   return ''
 endfunction
@@ -6140,8 +6146,8 @@ function! s:BuildDone(status) abort
   " TypeScript's file(line,col))
   let &errorformat = '%f:%l:%c: %trror: %m,%f:%l:%c: fatal %trror: %m,%f:%l:%c: %tarning: %m,'
         \ . '%f:%l:%c: %trror[%*[^]]]: %m,%f:%l:%c: %tarning[%*[^]]]: %m,'
-        \ . '%-G%f:%l:%c: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,' . &errorformat
-  let qf = getqflist({'lines': lines, 'efm': &errorformat}).items
+        \ . '%-G%f:%l:%c: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat
+  let qf = getqflist({'lines': vimzip#cmake#errors(lines, get(s:, 'build_top', getcwd())) + lines, 'efm': &errorformat}).items
   let &errorformat = efm
   let s:build_problems = map(filter(qf, 'v:val.valid && v:val.bufnr'), 'extend(v:val, {"type": v:val.type ==# "" ? "E" : toupper(v:val.type)})')
   call vimzip#cols#build(s:build_problems, lines)
@@ -8254,14 +8260,17 @@ endfunction
 " the newest program in the places builds put them ('' if none)
 function! s:Built() abort
   let [new, at] = ['', -1]
+  let below = vimzip#cmake#programs('.')
   for dir in uniq(sort(['.', expand('%:.:h'), 'build', 'build/bin', 'bin', 'out', 'target/debug', 'zig-out/bin', 'cmake-build-debug']))
     for f in isdirectory(dir) ? readdir(dir, {n -> n !~# '^\.\|\.\%(so\|o\|dylib\)\%(\.\|$\)' && executable(fnamemodify(dir, ':p') . n)}) : []
-      let f = dir ==# '.' ? './' . f : dir . '/' . f
-      " (a script is executable too, gdb wants a binary: ELF or Mach-O)
-      if getftime(f) > at && !isdirectory(f) && index([0z7F454C46, 0zCFFAEDFE], readblob(f, 0, 4)) >= 0
-        let [new, at] = [f, getftime(f)]
-      endif
+      call add(below, dir ==# '.' ? './' . f : dir . '/' . f)
     endfor
+  endfor
+  for f in below
+    " (a script is executable too, gdb wants a binary: ELF or Mach-O)
+    if getftime(f) > at && !isdirectory(f) && index([0z7F454C46, 0zCFFAEDFE], readblob(f, 0, 4)) >= 0
+      let [new, at] = [f, getftime(f)]
+    endif
   endfor
   return fnameescape(new)
 endfunction
