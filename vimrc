@@ -6768,28 +6768,69 @@ function! s:PairOpen(ch) abort
   let word = matchstr(strpart(line, 0, col('.') - 1), '\<\k\+$')
   let prefix = &filetype ==# 'python' ? word =~? '^\%([fburt]\|[rb][fbr]\|[fb]r\)$'
         \ : &filetype =~# '^\%(c\|cpp\)$' && word =~# '^\%(L\|u\|U\|u8\)$'
-  if a:ch =~# '[''"`]' && prev =~# '\k\|[''"`\\]' && !prefix
+  if a:ch =~# '[''"`]' && prev =~# '\k\|[''"`\\]' && (!prefix || count(strpart(line, 0, col('.') - 1), a:ch) % 2)
     return a:ch
   endif
+  call add(s:closers, s:PairPlace(s:pairs[a:ch], line('.'), len(line) - col('.') + 1))
   return a:ch . s:pairs[a:ch] . "\<C-g>U\<Left>"
 endfunction
+" the closing ones put in since Insert mode began, by how much text is after them: this stays the same
+" while one types before them
+let s:closers = []
+function! s:PairPlace(ch, lnum, after) abort
+  return a:ch . ' ' . (line('$') - a:lnum) . ' ' . a:after
+endfunction
+" whether the cursor is before the ch that ends what is being typed: one put in by itself, or else one
+" that has its partner in the line. (Any other was stepped over as well: "a", typed before "b" went into
+" the "b", and a missing ) could not be typed before another)
+function! s:PairAt(ch) abort
+  let line = getline('.')
+  let c = col('.')
+  if line[c - 1] !=# a:ch
+    return 0
+  elseif index(s:closers, s:PairPlace(a:ch, line('.'), len(line) - c)) >= 0
+    return 1
+  elseif has_key(s:pairs, a:ch)
+    return count(strpart(line, 0, c - 1), a:ch) % 2 && count(line, a:ch) % 2 == 0
+  endif
+  return count(line, a:ch) == count(line, a:ch ==# ')' ? '(' : a:ch ==# ']' ? '[' : '{')
+endfunction
 function! s:PairClose(ch) abort
-  return s:PairsOn() && getline('.')[col('.') - 1] ==# a:ch ? "\<C-g>U\<Right>" : a:ch
+  if s:PairsOn() && s:PairAt(a:ch)
+    return "\<C-g>U\<Right>"
+  endif
+  " (the end of a block typed as without pairs, {, lines, }: the } put in on the next line is this one)
+  " (or after a comment's leader, " * ")
+  let [line, next] = [getline('.'), getline(line('.') + 1)]
+  let at = stridx(next, a:ch)
+  if s:PairsOn() && at >= 0 && (line =~# '^\s*$' || line ==# strpart(next, 0, at))
+        \ && index(s:closers, s:PairPlace(a:ch, line('.') + 1, len(next) - at - 1)) >= 0
+    return "\<Cmd>call " . expand('<SID>') . 'PairJoin(' . at . ")\<CR>" . a:ch
+  endif
+  return a:ch
+endfunction
+function! s:PairJoin(at) abort
+  let next = getline(line('.') + 1)
+  call deletebufline('', line('.') + 1)
+  call setline('.', strpart(next, 0, a:at) . strpart(next, a:at + 1))
+  call cursor(line('.'), a:at + 1)
 endfunction
 function! s:PairQuote(ch) abort
   " (a shell's "$(dirname "$0")": the quote after $( opens another string, it does not end the first)
   if a:ch ==# '"' && &filetype =~# '^\%(sh\|bash\|zsh\)$' && s:PairsOn()
     let inner = matchlist(strpart(getline('.'), 0, col('.') - 1), '\$(\([^()]*\)$')
     if !empty(inner) && count(inner[1], '"') % 2 == 0 && getline('.')[col('.') - 1] ==# '"'
+      call add(s:closers, s:PairPlace('"', line('.'), len(getline('.')) - col('.') + 1))
       return "\"\"\<C-g>U\<Left>"
     endif
   endif
-  return s:PairsOn() && getline('.')[col('.') - 1] ==# a:ch ? "\<C-g>U\<Right>" : s:PairOpen(a:ch)
+  return s:PairsOn() && s:PairAt(a:ch) ? "\<C-g>U\<Right>" : s:PairOpen(a:ch)
 endfunction
 function! s:PairBS() abort
   let line = getline('.')
   let c = col('.')
-  return s:PairsOn() && c > 1 && get(s:pairs, line[c - 2], '-') ==# line[c - 1] ? "\<BS>\<Del>" : "\<BS>"
+  return s:PairsOn() && c > 1 && get(s:pairs, line[c - 2], '-') ==# line[c - 1] && s:PairAt(line[c - 1])
+        \ ? "\<BS>\<Del>" : "\<BS>"
 endfunction
 function! s:PairCR() abort
   if pumvisible()
@@ -6797,7 +6838,42 @@ function! s:PairCR() abort
   endif
   let line = getline('.')
   let c = col('.')
-  return s:PairsOn() && c > 1 && line[c - 2 : c - 1] =~# '^\%({}\|\[\]\|()\)$' ? "\<CR>\<C-o>O" : "\<CR>"
+  " (not <CR><C-o>O, which starts another change: "." and a count repeated only what came after it)
+  return s:PairsOn() && c > 1 && line[c - 2 : c - 1] =~# '^\%({}\|\[\]\|()\)$'
+        \ ? "\<Del>\<CR>\<Cmd>call " . expand('<SID>') . "PairBlock('" . line[c - 1] . "')\<CR>" : "\<CR>"
+endfunction
+" after Enter in {}: the } to a line of its own below, both lines indented as vim does it
+function! s:PairBlock(ch) abort
+  let [l, c] = [line('.'), col('.')]
+  let line = getline(l)
+  let before = strpart(line, 0, c - 1)
+  let blank = before =~# '^\s*$'
+  call setline(l, before . a:ch . strpart(line, c - 1))
+  if blank
+    call s:Indent(l, a:ch . strpart(line, c - 1), 0)
+  endif
+  call append(l - 1, before)
+  " (Enter took the blanks after the cursor away)
+  call add(s:closers, s:PairPlace(a:ch, l + 1, len(line) - c + 1))
+  if blank
+    call s:Indent(l, '', 1)
+  endif
+  call cursor(l, len(getline(l)) + 1)
+endfunction
+function! s:Indent(l, text, inner) abort
+  let n = indent(prevnonblank(a:l - 1))
+  if &indentexpr !=# ''
+    call cursor(a:l, 1)
+    let v:lnum = a:l
+    silent! let n = eval(&indentexpr) < 0 ? n : eval(&indentexpr)
+  elseif &lisp
+    let n = lispindent(a:l)
+  elseif &cindent
+    let n = cindent(a:l)
+  elseif &smartindent && a:inner && getline(prevnonblank(a:l - 1)) =~# '{$'
+    let n += shiftwidth()
+  endif
+  call setline(a:l, (&expandtab ? repeat(' ', n) : repeat("\t", n / &tabstop) . repeat(' ', n % &tabstop)) . a:text)
 endfunction
 for [s:o, s:c] in [['(', ')'], ['[', ']'], ['{', '}']]
   execute 'inoremap <expr> <silent>' s:o '<SID>PairOpen("' . s:o . '")'
@@ -6808,11 +6884,13 @@ endfor
 augroup vimzip_pairs
   autocmd!
   autocmd InsertCharPre * :
+  autocmd InsertEnter * let s:closers = []
 augroup END
 inoremap <expr> <silent> " <SID>PairQuote('"')
 inoremap <expr> <silent> ' <SID>PairQuote("'")
 inoremap <expr> <silent> ` <SID>PairQuote('`')
 inoremap <expr> <silent> <BS> <SID>PairBS()
+inoremap <expr> <silent> <C-h> <SID>PairBS()
 inoremap <expr> <silent> <CR> <SID>PairCR()
 
 " the word under the cursor marked where else it is in view (VSCode's occurrence highlight), once
@@ -8290,7 +8368,9 @@ for s:m in ['n', 'x', 'i', 't']
   execute s:m . 'noremap <C-f> <C-f>'
   execute s:m . 'noremap <C-e> <C-e>'
   execute s:m . 'noremap <C-b> <C-b>'
-  execute s:m . 'noremap <C-h> ' . (s:m ==# 'n' ? '<C-w>h' : '<C-h>')
+  if s:m !=# 'i'
+    execute s:m . 'noremap <C-h> ' . (s:m ==# 'n' ? '<C-w>h' : '<C-h>')
+  endif
 endfor
 nnoremap <C-v> <C-v>
 " folding: vim's keys (zc, za, zM...) had nothing to fold in code, "E490: No fold found". The folds are
