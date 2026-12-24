@@ -5573,6 +5573,7 @@ function! s:Say(msg, ...) abort
   execute 'echohl' (a:0 ? a:1 : 'None')
   echo msg
   echohl None
+  let g:vimzip_said = [bufnr('')] + getpos('.')[1 : 2] + [msg, reltime(), a:0 ? a:1 : 'None']  " (see autoload/ale/cursor.vim)
 endfunction
 " a terminal in a popup is open (a file or branch list)
 function! s:TermPopup() abort

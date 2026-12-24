@@ -3,6 +3,13 @@
 " "g:gitgutter_diff_base (...^) is invalid", twice, and Press ENTER. With nothing there, then.
 runtime pack/vimzip/start/vim-gitgutter/autoload/gitgutter/utility.vim
 
+" ("Cursor is not in a hunk" stays until the cursor moves, as what vimzip says: see autoload/ale/cursor.vim)
+let s:Warn = funcref('gitgutter#utility#warn')
+function! gitgutter#utility#warn(message) abort
+  call s:Warn(a:message)
+  let g:vimzip_said = [bufnr('')] + getpos('.')[1 : 2] + [a:message, reltime(), 'WarningMsg']
+endfunction
+
 let s:Base = funcref('gitgutter#utility#get_diff_base')
 let s:bases = {}
 function! gitgutter#utility#get_diff_base(bufnr) abort
