@@ -7458,13 +7458,18 @@ function! s:Branches() abort
   call filter(rows, 'v:val !~# "^refs/remotes/[^\t]*/HEAD\t"')
   call map(rows, 'substitute(v:val, "^refs/\\%(heads\\|remotes\\)/", "", "")')
   call map(rows, '(split(v:val, "\t")[0] ==# current ? "* " : "  ") . v:val')
-  call fzf#run(fzf#wrap({'source': rows, 'sink*': function('s:BranchPicked'),
+  call fzf#run(fzf#wrap({'source': rows, 'sink*': function('s:BranchPicked', [rows]),
         \ 'options': ['--prompt', 'Branch> ', '--delimiter', "\t", '--tabstop', '2', '--print-query',
         \   '--bind', 'enter:accept-or-print-query',
         \   '--header', 'Enter switch (a new name typed: a new branch)   on ' . current]}))
 endfunction
-function! s:BranchPicked(lines) abort
+function! s:BranchPicked(rows, lines) abort
   let [query, picked] = [trim(get(a:lines, 0, '')), get(a:lines, 1, '')]
+  " (a name and its Enter arriving at once, over a slow ssh: fzf gave the branch at the cursor from
+  " before the name was looked for, and switched to it)
+  if query =~# '^[^ ''^!$|]\+$' && picked !~? '\V' . join(split(query, '\zs'), '\.\{-}')
+    let picked = get(matchfuzzy(copy(a:rows), query, {'text_cb': {r -> split(r[2 :], "\t")[0]}}), 0, '')
+  endif
   let git = 'git -C ' . shellescape(getcwd())
   " (changes typed just now saved first: the files are read again from the new branch)
   call s:QuietWrite('wall')
