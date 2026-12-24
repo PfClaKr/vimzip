@@ -8168,6 +8168,17 @@ inoremap <silent> <F1> <C-o>:call vimzip#keys#show()<CR>
 " look for one; quicker than vim's second to wait
 set timeoutlen=800
 nnoremap <silent> <leader> :<C-u>call vimzip#keys#menu()<CR>
+" the keys under Space with a selection too: Space cp there was vim's Space (right), c (retype the
+" selection) and a typed p, the selected lines gone, and saved so. (Made when something is selected first)
+function! s:VisualKeys() abort
+  let sid = str2nr(matchstr(expand('<SID>'), '\d\+'))
+  for m in filter(maplist(), 'v:val.sid == sid && v:val.mode =~# "n" && v:val.lhs =~# "^<Space>." && !v:val.buffer')
+    if empty(maparg(m.lhs, 'x'))
+      execute 'xmap <silent>' m.lhs '<Esc>' . m.lhs
+    endif
+  endfor
+endfunction
+execute "autocmd ModeChanged *:[vV\x16]* ++once call s:VisualKeys()"
 
 " the first start: what to try first and where the keys are, once (the first key typed closes it
 " and does its job)
