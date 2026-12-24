@@ -1029,6 +1029,9 @@ endfunction
 " whether the project changed since CMake last read it (looked at once a session: git pull, another
 " editor; what is saved here is s:CMakeSaved's), any of the files it is made of: a folder's own
 " CMakeLists.txt that came with git pull went unnoticed
+function! s:CMakeSettings(dir) abort
+  return filereadable(a:dir . '/vimzip-settings.cmake') ? readfile(a:dir . '/vimzip-settings.cmake') : []
+endfunction
 function! s:CMakeStale(root, dir) abort
   if has_key(s:cmake, a:root) && has_key(s:cmake[a:root], 'cmake')
     return 0
@@ -1042,6 +1045,10 @@ function! s:CMakeStale(root, dir) abort
       return 1
     endif
   endfor
+  " (the project's own build folder configured another way since)
+  if vimzip#cmake#settings(a:root) !=# s:CMakeSettings(a:dir)
+    return 1
+  endif
   let s:cmake[a:root] = {'cmake': 1}
   return 0
 endfunction
@@ -1070,12 +1077,16 @@ function! s:CMakeConfigure(root, dir) abort
   call mkdir(a:dir, 'p')
   call vimzip#cmake#ask(a:dir)
   " (one that never came to its end starts over: what it had found and not found was kept)
-  if !filereadable(a:dir . '/vimzip-made')
+  " (nor does one whose settings changed: another compiler)
+  let settings = vimzip#cmake#settings(a:root)
+  if !filereadable(a:dir . '/vimzip-made') || settings !=# s:CMakeSettings(a:dir)
     call delete(a:dir . '/CMakeCache.txt')
+    call delete(a:dir . '/CMakeFiles', 'rf')
   endif
   let gen = filereadable(a:dir . '/CMakeCache.txt') ? '' : vimzip#cmake#generator()
   let log = a:dir . '/vimzip-cmake.log'
-  let cmd = (s:lite ? ['nice', '-n', '10'] : []) + ['cmake', '-S', a:root, '-B', a:dir] + (gen ==# '' ? [] : ['-G', gen])
+  call writefile(settings, a:dir . '/vimzip-settings.cmake')
+  let cmd = (s:lite ? ['nice', '-n', '10'] : []) + ['cmake', '-C', a:dir . '/vimzip-settings.cmake', '-S', a:root, '-B', a:dir] + (gen ==# '' ? [] : ['-G', gen])
         \ + ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON', '-Wno-dev']
   let s:cmake[a:root] = {'cmake': 1, 'at': localtime(), 'job': job_start(cmd, {'in_io': 'null', 'out_io': 'file', 'out_name': log,
         \ 'err_io': 'out', 'env': s:CMakeEnv(), 'exit_cb': {_, status -> s:CMakeDone(a:root, a:dir, status)}})}

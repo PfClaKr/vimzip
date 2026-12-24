@@ -75,7 +75,30 @@ function! vimzip#cmake#builds(top) abort
   endfor
   call sort(caches, {a, b -> getftime(b) - getftime(a)})
   let dirs = map(caches, 'fnamemodify(v:val, ":h")')
-  return filter(copy(dirs), 'fnamemodify(v:val, ":t") ==# "build"') + filter(copy(dirs), 'fnamemodify(v:val, ":t") !=# "build"')
+  let own = filereadable(in . 'CMakeCache.txt') ? [a:top] : []  " (cmake . in the project itself)
+  return filter(copy(dirs), 'fnamemodify(v:val, ":t") ==# "build"') + filter(copy(dirs), 'fnamemodify(v:val, ":t") !=# "build"') + own
+endfunction
+" what the project's own build folder was configured with (cmake -B build -DWITH_X=ON, a toolchain, where
+" a package is), as a script for cmake -C: vimzip asked CMake without it, and a package it did not find
+" then, or an option left off, were errors in the files. With none yet, Debug, as Space cb makes it
+function! vimzip#cmake#settings(top) abort
+  let lists = a:top . '/CMakeLists.txt'
+  for dir in filter(vimzip#cmake#builds(a:top), 's:Ready(v:val, a:top)')[: 0]
+    let out = []
+    for l in readfile(dir . '/CMakeCache.txt')
+      let m = matchlist(l, '^\([A-Za-z_][A-Za-z0-9_.+-]*\):\(BOOL\|STRING\|PATH\|FILEPATH\|UNINITIALIZED\)=\(.*\)$')
+      if !empty(m) && m[1] !~# '^CMAKE_\%(MAKE_PROGRAM\|EXPORT_COMPILE_COMMANDS\|INSTALL_\w\+\)$\|-ADVANCED$'
+            \ && m[3] !~# '-NOTFOUND$' && (dir ==# a:top || stridx(m[3], fnamemodify(dir, ':p:h')) < 0) && stridx(m[3], ']==]') < 0
+        call add(out, 'set(' . m[1] . ' [==[' . m[3] . ']==] CACHE ' . (m[2] ==# 'UNINITIALIZED' ? 'STRING' : m[2]) . ' "" FORCE)')
+      endif
+    endfor
+    return sort(out)
+  endfor
+  return s:Debug(lists) ? ['set(CMAKE_BUILD_TYPE Debug CACHE STRING "")'] : []
+endfunction
+" (with debug info, for F5, as VSCode's CMake Tools, unless the project or the shell chooses)
+function! s:Debug(lists) abort
+  return $CMAKE_BUILD_TYPE ==# '' && match(readfile(a:lists), 'CMAKE_BUILD_TYPE') < 0
 endfunction
 " the command that builds it, jobs at a time ('' if CMake has nothing here): cmake --build with a bare
 " -j started every compiler at once with make, hundreds in a large project
@@ -92,15 +115,13 @@ function! vimzip#cmake#command(top, jobs) abort
     return build
   endif
   let gen = filereadable(dir . '/CMakeCache.txt') ? '' : vimzip#cmake#generator()
-  " (with debug info, for F5, as VSCode's CMake Tools, unless the project or the shell chooses)
-  let debug = $CMAKE_BUILD_TYPE ==# '' && match(readfile(lists), 'CMAKE_BUILD_TYPE') < 0
   return 'cmake -S ' . shellescape(a:top) . ' -B ' . shellescape(dir) . (gen ==# '' ? '' : ' -G ' . shellescape(gen))
-        \ . (debug ? ' -DCMAKE_BUILD_TYPE=Debug' : '') . ' -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && ' . build
+        \ . (s:Debug(lists) ? ' -DCMAKE_BUILD_TYPE=Debug' : '') . ' -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && ' . build
 endfunction
 
 " the programs in its build folders, wherever the project's folders put them (build/src/app)
 function! vimzip#cmake#programs(top) abort
-  let dirs = vimzip#cmake#builds(a:top)
+  let dirs = filter(vimzip#cmake#builds(a:top), 'v:val !=# a:top')
   return empty(dirs) ? [] : systemlist('find ' . join(map(dirs, 'shellescape(v:val)'))
         \ . ' -maxdepth 6 \( -name CMakeFiles -o -name _deps \) -prune -o -type f -perm -u+x ! -name "*.so*" ! -name "*.dylib" -print 2>/dev/null')
 endfunction
