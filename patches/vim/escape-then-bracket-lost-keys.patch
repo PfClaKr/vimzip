@@ -1,0 +1,17 @@
+diff --git a/src/term.c b/src/term.c
+--- a/src/term.c
++++ b/src/term.c
+@@ -6876,7 +6876,12 @@
+ 	    }
+ 
+ 	    // Check for OSC responses from terminal
+-	    else if ((tp[0] == ESC && len >= 2 && tp[1] == ']') || tp[0] == OSC)
++	    // These start with a number.  Something else is an <Esc> and a "]"
++	    // command that were typed fast or arrived together: "]c" and what
++	    // follows was taken for a response and lost.
++	    else if ((tp[0] == ESC && len >= 2 && tp[1] == ']'
++			&& (len == 2 || VIM_ISDIGIT(tp[2])))
++		    || tp[0] == OSC)
+ 	    {
+ handle_osc:
+ 		if (handle_osc(tp, len, key_name, &slen) == FAIL)
