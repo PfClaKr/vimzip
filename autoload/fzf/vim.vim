@@ -25,3 +25,22 @@ if !empty(s:own) && exists('*<SNR>' . s:own[-1].sid . '_ag_to_qf')
   endfunction
   execute "function! " . s:name . "(line)\n  return " . expand('<SID>') . "ToQf(a:line)\nendfunction"
 endif
+
+" and the file beside the list: preview.sh cuts the name at its first : ("File not found log-12"). Such
+" a file is given to it as an open one, with its line.
+let s:Preview = funcref('fzf#vim#with_preview')
+let s:with_colon = join(['p=$1; shift; case $1 in --tag) ;; *:*) r=$1; f=; [ -f "$1" ] && f=$1 r=;',
+      \ 'while [ "$r" ]; do f=$f${r%%:*}; [ -f "$f" ] && break; [ "$r" = "${r#*:}" ] && break; r=${r#*:}; f=$f:; done;',
+      \ 'case $f in *:*) if [ -f "$f" ]; then l=; [ "$f" = "$1" ] || { l=${1#"$f"}; l=${l#:}; l=:${l%%:*}; };',
+      \ 'exec "$0" "$p" "/dev/fd/3$l" 3<"$f"; fi;; esac;; esac; exec "$0" "$p" "$@"'], ' ')
+function! fzf#vim#with_preview(...) abort
+  let spec = call(s:Preview, a:000)
+  if type(get(spec, 'options', 0)) == v:t_list
+    let i = index(spec.options, '--preview') + 1
+    if i > 0 && get(spec.options, i, '') =~# '^\S*bash '
+      let bash = matchstr(spec.options[i], '^\S* ')
+      let spec.options[i] = bash . "-c '" . s:with_colon . "' " . spec.options[i]
+    endif
+  endif
+  return spec
+endfunction
