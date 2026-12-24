@@ -405,13 +405,17 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
     var t = src[i]
     add(map, len(lines) + 1)
     alert = t =~ '^\s*>' ? alert : ''
-    html = t =~ '\S' && (html || t =~ '^\s\{,3}</\=\a')
-    var at = strwidth(Untab(matchstr(t, '^\s*')))
-    if t =~ '\S'
-      while !empty(items) && at < items[-1][0]
-        remove(items, -1)
-      endwhile
+    if t !~ '\S'
+      html = false
+      add(lines, '')
+      i += 1
+      continue
     endif
+    html = html || t =~ '^\s\{,3}</\=\a'
+    var at = t =~ '^\s' ? strwidth(Untab(matchstr(t, '^\s*'))) : 0
+    while !empty(items) && at < items[-1][0]
+      remove(items, -1)
+    endwhile
     # an HTML comment, and lines of tags alone (<p align="center">, </div>, <details>): not shown
     if t =~ '^\s*<!--'
       while src[i] !~ '-->' && i + 1 < n
@@ -527,7 +531,7 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
     endif
     # (a code block indented by four, from the text of the list item it is in: the second paragraph of an
     # item, and a list in one after an empty line, were shown as code; so was the <img> of a <picture>)
-    if t =~ '\S' && at >= 4 + (empty(items) ? 0 : items[-1][0]) && !html && (empty(lines) || lines[-1] == '' || in_code == i - 1)
+    if at >= 4 + (empty(items) ? 0 : items[-1][0]) && !html && (empty(lines) || lines[-1] == '' || in_code == i - 1)
       add(lines, Pad(Untab(Cap(t, 2000)), width))
       add(props, [len(lines), 1, len(lines[-1]), 'vimzip_md_block'])
       in_code = i
@@ -537,11 +541,6 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
     # lists, quotes and paragraphs: the lines after joined into one (a line break in the file is a
     # space in Markdown; two spaces, \ or <br> at its end break it), then wrapped to the preview's
     # width, a list item's lines under its first letter
-    if t !~ '\S'
-      add(lines, '')
-      i += 1
-      continue
-    endif
     # a line of pictures alone: drawn, side by side while they fit
     if t =~ '[!<]'
       var drawn = Pictures(t, len(lines))
@@ -589,9 +588,10 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
       endif
     endif
     if !empty(li)
-      var mark = matchstr(t, '^\s*\%([-*+]\|\d\{1,9}[.)]\)')
-      var text = strwidth(Untab(matchstr(t, '^' .. repeat('.', strchars(mark)) .. '\s*')))
-      add(items, [text > at + strwidth(trim(mark)) + 4 ? at + strwidth(trim(mark)) + 1 : text, strwidth(lead)])
+      # (five blanks or more after the mark: one, and a code block)
+      var mark = at + len(li[2])
+      var text = strwidth(Untab(strpart(t, 0, match(t, '\S', len(li[1]) + len(li[2])))))
+      add(items, [text > mark + 4 || text < mark ? mark + 1 : text, strwidth(lead)])
     endif
     # (<summary> of <details>: what opens it)
     body = substitute(body, '\c^\s*<summary>', '▸ ', '')
