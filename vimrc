@@ -3301,6 +3301,9 @@ function! s:NotSaved(b, ...) abort
 endfunction
 " close a tab (buffer): every window showing it shows another tab first, or one empty tab, since
 " :bdelete closes those windows (the same file open in two splits lost one of them)
+function! s:OtherTabs(b) abort
+  return !empty(filter(getbufinfo({'buflisted': 1}), 'v:val.bufnr != a:b'))
+endfunction
 function! s:BufClose(b, bang) abort
   if a:bang ==# '' && a:b == bufnr('') && expand('%') !=# ''
     call s:AutoSave()
@@ -3312,8 +3315,9 @@ function! s:BufClose(b, bang) abort
   endif
   let blank = -1
   for w in win_findbuf(a:b)
-    if len(getbufinfo({'buflisted': 1})) > 1
-      call win_execute(w, 'bprevious')
+    if s:OtherTabs(a:b)
+      " (a version from git, no tab itself: back to the file it was opened from)
+      call win_execute(w, buflisted(a:b) ? 'bprevious' : 'execute buflisted(bufnr("#")) ? "buffer #" : "bprevious"')
     elseif blank < 0
       call win_execute(w, 'enew')
       let blank = winbufnr(w)
@@ -3359,7 +3363,7 @@ function! s:Quit(bang) abort
     endfor
     return
   endif
-  if &buftype !=# '' || editwins > 1 || len(getbufinfo({'buflisted': 1})) < 2
+  if &buftype !=# '' || editwins > 1 || !s:OtherTabs(bufnr(''))
     let s:quitting = &buftype ==# '' && editwins < 2  " the last file: leave vim
     execute 'quit' . (a:bang ? '!' : '')
     return
@@ -4668,6 +4672,9 @@ augroup vimzip
   autocmd WinClosed * call timer_start(0, {-> s:AfterClose()})
   " q closes fugitive's status and blame windows too (its own key is gq)
   autocmd FileType fugitive,fugitiveblame nmap <buffer> <silent> q gq
+  " (and git's output, and a commit opened from the blame, where q began a recording)
+  autocmd User FugitivePager if &filetype ==# 'git' && maparg('gq', 'n') !=# '' | nmap <buffer> <silent> <nowait> q gq| endif
+  autocmd User FugitiveCommit,FugitiveTag nnoremap <buffer> <silent> <nowait> q :<C-u>call <SID>CloseBuf()<CR>
   autocmd WinClosed,BufWinEnter * call timer_start(0, {-> s:BlameAlone()})
   " Ctrl+w s / v from a side panel split the editor, not the panel (a second file tree)
   autocmd FileType nerdtree,tagbar,vimziptimeline for s:k in ['s', 'S', 'v', '<C-s>', '<C-v>']
