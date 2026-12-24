@@ -33,6 +33,7 @@ function! ale#lsp_linter#HandleLSPResponse(conn_id, response) abort
   if b <= 0 || !bufloaded(b)
     return s:Response(a:conn_id, a:response)
   endif
+  call ale#engine#First(list, 'severity', 1)
   let info = get(g:ale_buffer_info, b, {})
   let tick = getbufvar(b, 'changedtick')
   if get(get(info, 'vimzip_sent', {}), a:conn_id, []) ==# [tick, len(get(info, 'loclist', [])), list]

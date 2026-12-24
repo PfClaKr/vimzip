@@ -6248,7 +6248,7 @@ augroup END
 " 300 in a file, the problems from 100 lines above the view to 100 below it are marked, again as
 " it scrolls; the problems list, the signs and the status bar have them all.
 function! s:AleHeavy(b) abort
-  return len(get(get(get(g:, 'ale_buffer_info', {}), a:b, {}), 'loclist', [])) > 2000
+  return len(get(get(get(g:, 'ale_buffer_info', {}), a:b, {}), 'loclist', [])) >= 2000
 endfunction
 function! s:AleMany() abort
   for w in gettabinfo(tabpagenr())[0].windows
@@ -6260,7 +6260,7 @@ function! s:AleMany() abort
       call setbufvar(b, 'vimzip_ale_heavy', 0)
     elseif !getbufvar(b, 'vimzip_ale_heavy', 0)
       call setbufvar(b, 'vimzip_ale_heavy', 1)
-      let msg = printf('%s: %d problems, checked again on Ctrl+s (not on each autosave: it takes seconds)',
+      let msg = printf('%s: %d problems or more, checked again on Ctrl+s (not on each autosave: it takes a second)',
             \ fnamemodify(bufname(b), ':t'), len(g:ale_buffer_info[b].loclist))
       call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
     endif
