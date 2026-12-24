@@ -3714,6 +3714,17 @@ function! s:Outline() abort
   endif
   call s:Layout()
 endfunction
+" (after dd, p or u the pause came first and the save after it: the outline still had the function
+" that was gone until the next key)
+function! s:OutlineSaved(...) abort
+  if mode() ==# 'n' && bufwinnr(get(t:, 'tagbar_buf_name', "\n")) > 0
+    silent! doautocmd <nomodeline> TagbarAutoCmds CursorHold
+  endif
+endfunction
+augroup vimzip_outline
+  autocmd!
+  autocmd BufWritePost * if exists('t:tagbar_buf_name') | call timer_start(0, function('s:OutlineSaved')) | endif
+augroup END
 function! s:Equalize() abort
   let s:pref = {}
   wincmd =
