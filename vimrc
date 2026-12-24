@@ -6519,25 +6519,39 @@ endfunction
 function! s:MultiApply() abort
   let e = s:multi_edit
   unlet s:multi_edit
-  let now = getline(e.lnum)
-  let added = len(now) - len(e.line)
-  if line('.') != e.lnum || line('$') != e.lines || added < 0
-        \ || strpart(now, 0, e.col - 1) !=# strpart(e.line, 0, e.col - 1)
-        \ || strpart(now, e.col - 1 + added) !=# strpart(e.line, e.col - 1)
-    call s:Say('Changed only the first place (the others take what is typed on that line, in one go)')
+  " (what was typed: between what stood before and after it, over as many lines as there are more now)
+  let more = line('$') - e.lines
+  let now = more < 0 ? [] : getline(e.lnum, e.lnum + more)
+  let [before, after] = [strpart(e.line, 0, e.col - 1), strpart(e.line, e.col - 1)]
+  if empty(now) || line('.') < e.lnum || line('.') > e.lnum + more
+        \ || strpart(now[0], 0, len(before)) !=# before || strpart(now[-1], len(now[-1]) - len(after)) !=# after
+        \ || (more == 0 && len(now[0]) < len(e.line))
+    call s:Say('Changed only the first place (the others take what is typed there in one go)')
     return
   endif
-  let typed = strpart(now, e.col - 1, added)
+  let end = len(now[-1]) - len(after)
+  let now[-1] = strpart(now[-1], 0, end)
+  let now[0] = strpart(now[0], len(before))
+  let indent = matchstr(before, '^\s*')
   let first = e.pos[0]
   " bottom to top, right to left: the places not done yet keep their columns
   for [l, c] in reverse(e.pos[1 :])
     if l == first[0]
-      let c += added - (e.op ==# 'c' ? e.len : 0)
+      let c += end + 1 - e.col - (e.op ==# 'c' ? e.len : 0)
     endif
+    let l += more
     let t = getline(l)
     let at = e.op ==# 'a' ? c - 1 + e.len : c - 1
-    let new = strpart(t, 0, at) . typed . strpart(t, e.op ==# 'c' ? at + e.len : at)
-    undojoin | call setline(l, new)
+    let new = copy(now)
+    " (the lines after the first as far in as this place is)
+    let own = l == first[0] + more ? indent : matchstr(t, '^\s*')
+    call map(new, 'v:key && stridx(v:val, indent) == 0 ? own . strpart(v:val, len(indent)) : v:val')
+    let new[0] = strpart(t, 0, at) . new[0]
+    let new[-1] .= strpart(t, e.op ==# 'c' ? at + e.len : at)
+    undojoin | call setline(l, new[0])
+    if more
+      undojoin | call append(l, new[1 :])
+    endif
   endfor
   call s:Say('Changed ' . s:Count(len(e.pos), 'place'))
 endfunction
