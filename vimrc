@@ -89,6 +89,8 @@ let g:python_indent = {'open_paren': 'shiftwidth()', 'closed_paren_align_last_li
 " a tenth of the lines wrongly
 let g:vim_indent = {'searchpair_timeout': 2000}
 filetype plugin indent on
+" (before the colors are first worked out: set later, they were all worked out again)
+set background=dark
 syntax on
 
 " ─── basics ──────────────────────────────────────────────────────────────────────────────────────
@@ -620,7 +622,6 @@ endif
 if $COLORTERM =~# 'truecolor\|24bit'
   set termguicolors
 endif
-set background=dark
 " use the terminal's own background so its edge padding blends in (no side bars in fullscreen)
 augroup vimzip_bg
   autocmd!
@@ -751,12 +752,23 @@ let s:code_skip = {
       \ 'cs': 'class\|struct\|interface\|enum\|record\|namespace\|delegate\|event',
       \ 'zig': '[iuf]\d\+\|usize\|isize\|bool\|void\|type\|anyerror\|anytype\|noreturn\|comptime_int\|comptime_float',
       \ 'go': 'package\|import\|const\|var\|type\|func\|struct\|interface\|map\|chan\|go\|defer\|select\|range\|return\|if\|else\|for\|switch\|case\|default\|break\|continue\|goto\|fallthrough'}
-function! s:CodeSyntax() abort
+" (first: in place of vim's own reading of the syntax file, which was then read twice)
+function! s:CodeSyntax(first) abort
   let kind = get(s:code_syntax, &syntax, -1)
+  if a:first
+    let s:code_done = 0
+    if kind ==# 'ts'
+      return 0
+    endif
+  elseif s:code_done
+    let s:code_done = 0
+    return 0
+  endif
   " (another colorscheme in the vimrc: vim's own look, as that scheme colors it)
   if kind is -1 || exists('b:vimzip_view') || get(g:, 'colors_name', '') !=# 'vimzip'
-    return
+    return 0
   endif
+  let s:code_done = a:first
   if kind ==# 'ts'
     " TypeScript's syntax names most things itself (see colors/vimzip.vim); its plain names and
     " properties are transparent, so the colors go inside them
@@ -798,10 +810,17 @@ function! s:CodeSyntax() abort
     unlet! b:current_syntax
     execute 'runtime! syntax/' . &syntax . '.vim syntax/' . &syntax . '/*.vim'
   endif
+  return 1
 endfunction
+let s:code_done = 0
+let s:p = getscriptinfo({'name': '/syntax/synload\.vim$'})
+if len(s:p) == 1 && exists('*<SNR>' . s:p[0].sid . '_SynSet')
+  autocmd! Syntax *
+  execute 'autocmd Syntax * if !s:CodeSyntax(1) | call <SNR>' . s:p[0].sid . '_SynSet() | endif'
+endif
 augroup vimzip_code
   autocmd!
-  autocmd Syntax * call s:CodeSyntax()
+  autocmd Syntax * call s:CodeSyntax(0)
 augroup END
 
 " what is yanked also goes to the system's clipboard: by the terminal (OSC 52, over SSH too), and by
