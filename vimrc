@@ -1320,6 +1320,7 @@ endfunction
 function! s:GoDef() abort
   let c = &filetype =~# '^\(c\|cpp\)$'
   if s:LspHere()
+    let s:uses_of = expand('<cword>')
     ALEGoToDefinition
     return
   endif
@@ -5411,7 +5412,9 @@ function! s:Refs() abort
   endif
 endfunction
 " (the answer of the language server: autoload/ale/references.vim)
-function! VimzipUses(items) abort
+" (a:1: what they are, if not uses: the definitions, of an overloaded function)
+function! VimzipUses(items, ...) abort
+  let kind = a:0 ? a:1 : 'use'
   if empty(a:items)
     call s:Say('No uses found')
     return
@@ -5427,10 +5430,10 @@ function! VimzipUses(items) abort
   endfor
   let n = len(a:items)
   call setqflist([], ' ', {'items': a:items, 'context': 'vimzip_uses',
-        \ 'title': 'USES' . (get(s:, 'uses_of', '') !=# '' ? ' OF ' . s:uses_of : '') . '  ' . n})
+        \ 'title': toupper(kind) . 'S' . (kind !=# 'symbol' && get(s:, 'uses_of', '') !=# '' ? ' OF ' . s:uses_of : '') . '  ' . n})
   " (an answer that came once typing had started takes no window from it)
   if mode() !=# 'n'
-    call s:Say(s:Count(n, 'use') . ' found: :copen')
+    call s:Say(s:Count(n, kind) . ' found: :copen')
     return
   endif
   call s:EditWin()
