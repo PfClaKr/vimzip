@@ -3274,8 +3274,9 @@ function! s:EditWin() abort
 endfunction
 " when a window closes (a terminal exits, a split is closed) and vim lands in a side panel,
 " go back to the editor
-function! s:AfterClose() abort
-  if index(['nerdtree', 'tagbar', 'vimziptimeline'], &filetype) >= 0 && mode() ==# 'n'
+" (not out of a tree that has just taken the place of the closed one: :NERDTree dir with a tree open)
+function! s:AfterClose(closed) abort
+  if index(['nerdtree', 'tagbar', 'vimziptimeline'], &filetype) >= 0 && mode() ==# 'n' && &filetype !=# a:closed
     call s:EditWin()
   endif
   " (only side panels left, Ctrl+w o in one: a file shown again beside them, as after the last
@@ -4713,7 +4714,7 @@ augroup vimzip
   autocmd TerminalOpen * call s:TermOpen(str2nr(expand('<abuf>')))
   autocmd User ALELintPost call s:BarRefresh()
   autocmd BufEnter * call timer_start(0, {-> s:QuitIfOnlyPanels()})
-  autocmd WinClosed * call timer_start(0, {-> s:AfterClose()})
+  autocmd WinClosed * call timer_start(0, function({ft, t -> s:AfterClose(ft)}, [getwinvar(+expand('<amatch>'), '&filetype')]))
   " q closes fugitive's status and blame windows too (its own key is gq)
   autocmd FileType fugitive,fugitiveblame nmap <buffer> <silent> q gq
   " (and git's output, and a commit opened from the blame, where q began a recording)
