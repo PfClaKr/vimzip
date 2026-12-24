@@ -1128,7 +1128,9 @@ function! s:CMakeDone(root, dir, status) abort
     let msg = 'CMake could not configure ' . fnamemodify(a:root, ':~') . (guessed ? ' (include paths guessed)' : '')
           \ . ': see ' . fnamemodify(a:dir, ':~') . '/vimzip-cmake.log, :CMake to retry'
     " (not :silent, which keeps it out of :messages; vim cuts it to the line itself, shortmess' T)
+    " (and the short one after a redraw: two in a row left the line empty)
     echomsg msg
+    redraw
     call s:Say(why ==# '' ? msg : 'CMake: ' . why, 'WarningMsg')
     if !guessed
       return
