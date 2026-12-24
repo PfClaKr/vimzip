@@ -428,7 +428,9 @@ function! s:AutoSave(...) abort
         set undodir=
         let b:vimzip_undo_due = 1
       endif
-      silent update
+      " (the marks '[ and '] stay on the text just typed or put, `[v`] selects it: a write moves them
+      " to the first and the last line)
+      silent lockmarks update
       let b:vimzip_lint_due = a:0 == 1
     catch
       echohl ErrorMsg
