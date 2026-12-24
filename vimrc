@@ -167,7 +167,9 @@ augroup vimzip_indent
   autocmd!
   autocmd FileType yaml,ruby call vimzip#indent#Faster(expand('<amatch>'))
   autocmd FileType javascript,javascriptreact if &l:indentexpr ==# 'GetJavascriptIndent()'
-        \ | setlocal indentexpr=vimzip#indent#Javascript() | endif
+        \ | setlocal indentexpr=vimzip#indent#Script() indentkeys+=0=</,0=/>,0=> | endif
+  autocmd FileType typescript,typescriptreact if &l:indentexpr ==# 'GetTypescriptIndent()'
+        \ | setlocal indentexpr=vimzip#indent#Script() indentkeys+=0=</,0=/>,0=> | endif
   autocmd BufReadPost * call s:DetectIndent()
   " a file opened again starts where it was left (vim's defaults.vim does this, which -u skips);
   " not a commit message, which is new each time

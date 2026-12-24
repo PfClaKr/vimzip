@@ -77,3 +77,284 @@ export def Javascript(): number
     &l:synmaxcol = limit
   endtry
 enddef
+
+# JavaScript and TypeScript, JSX too. Vim's indents know no tags: what is in one stood at the tag's own
+# column. And after a "? :" or a type on several lines, vim's put the next statement too far right,
+# and with gg=G all after it. The code from the last statement at column 1 on is read for what the
+# line is in; where that does not say, vim's own decides.
+# What is open: [kind, line, last on its line]; kind: a bracket (< with a type's list), T (a tag not ended), E (an element),
+# ` or * (a comment)
+type Open = list<any>
+const Start = '\C^\%(import\|export\|const\|let\|var\|function\|class\|async\|interface\|type\|enum\|abstract\|declare\|namespace\)\>'
+      .. '\|^[[:alnum:]_$.]\+\%((\| = \)'
+# where the next character that says something is
+const Next = {'E': '[<{]', 'T': '["''{/<>]', '`': '[`$\\]', '': '[]["''`/(){}<]'}
+# as read last: the lines from the first on, and what was open after each
+var first = 0
+var read: list<string> = []
+var after: list<list<Open>> = []
+var asked = [0, 0]
+var tick = 0
+
+def Read(line: string, lnum: number, before: list<Open>): list<Open>
+  # (packed code: read for its brackets it took seconds, and says nothing of the lines after it)
+  if len(line) > 5000
+    return copy(before)
+  endif
+  # (text[i] counts characters, match() bytes)
+  var text = line =~ '[^\x01-\x7f]' ? substitute(line, '[^\x01-\x7f]', 'x', 'g') : line
+  var open = copy(before)
+  var i = 0
+  if !empty(open) && open[-1][0] ==# '<' && text =~ '^>'
+    remove(open, -1)
+    i = 1
+  endif
+  var end = len(text)
+  while i < end
+    var top = empty(open) ? '' : open[-1][0]
+    if top !=# '*'
+      i = match(text, get(Next, top, Next['']), i)
+      if i < 0
+        break
+      endif
+    endif
+    var c = text[i]
+    if top ==# '*'
+      i = matchend(text, '\*/', i)
+      if i < 0
+        break
+      endif
+      remove(open, -1)
+      continue
+    elseif c ==# '\' && top !=# 'E'
+      i += 2
+      continue
+    elseif top ==# '`'
+      if c ==# '`'
+        remove(open, -1)
+      elseif c ==# '$' && text[i + 1] ==# '{'
+        add(open, ['{', lnum, i + 2 >= end])
+        i += 1
+      endif
+    elseif c ==# '{'
+      add(open, ['{', lnum, i + 1 >= end])
+    elseif top ==# 'E'
+      if c ==# '<'
+        if text[i + 1] ==# '/'
+          remove(open, -1)
+          i = matchend(text, '>', i)
+          if i < 0
+            break
+          endif
+          continue
+        endif
+        add(open, [text[i + 1] ==# '>' ? 'E' : 'T', lnum, false])
+        i += 1
+      endif
+    elseif c ==# '"' || c ==# "'"
+      i = matchend(text, c .. '\%(\\.\|[^\\' .. c .. ']\)*' .. c, i)
+      if i < 0
+        break
+      endif
+      continue
+    elseif c ==# '/' && text[i + 1] ==# '*'
+      add(open, ['*', lnum, false])
+      i += 1
+    elseif top ==# 'T'
+      if c ==# '/' && text[i + 1] ==# '>'
+        remove(open, -1)
+        i += 1
+      elseif c ==# '>'
+        open[-1] = ['E', open[-1][1], false]
+      elseif c ==# '<'
+        # (its type: <List<string> ...)
+        i = max([i, matchend(text, '^<[^<>]*>', i) - 1])
+      endif
+    elseif c ==# '/' && text[i + 1] ==# '/'
+      break
+    elseif c ==# '`'
+      add(open, ['`', lnum, false])
+    elseif c ==# '(' || c ==# '['
+      add(open, [c, lnum, i + 1 >= end])
+    elseif c ==# ')' || c ==# ']' || c ==# '}'
+      if !empty(open)
+        remove(open, -1)
+      endif
+    elseif c ==# '/' || c ==# '<'
+      # a regular expression or a tag, where a value can start; else a division, less than, a type
+      if strpart(text, 0, i) =~# '\%(^\|[(\[{}>=?:&|,;!]\|\<\%(return\|default\|yield\|case\|else\)\)\s*$'
+        if c ==# '/'
+          i = max([i, matchend(text, '/\%(\\.\|\[\%(\\.\|[^]\\]\)*\]\|[^/\\[]\)\+/', i) - 1])
+        elseif &filetype ==# 'typescript'
+          # (a cast; no JSX there)
+        elseif text[i + 1] ==# '>'
+          add(open, ['E', lnum, false])
+          i += 1
+        elseif text[i + 1] =~ '[[:alpha:]_$]' && strpart(text, i) !~# '^<\w\+\%(\s\+extends\>\|\s*,\)'
+          add(open, ['T', lnum, false])
+        endif
+      elseif c ==# '<' && i + 1 >= end
+        add(open, ['<', lnum, true])
+      endif
+    endif
+    i += 1
+  endwhile
+  return open
+enddef
+
+# (gg=G asks for each line in turn: read on from the last)
+def ReadTo(start: number, lnum: number)
+  var lines = getline(start, lnum - 1)
+  var same = first == start && asked[0] == bufnr() ? min([len(read), len(lines)]) : 0
+  if same > 0 && read[: same - 2] != lines[: same - 2]
+    var most = same
+    same = 0
+    while same < most && trim(read[same]) ==# trim(lines[same])
+      same += 1
+    endwhile
+  elseif same > 0 && trim(read[same - 1]) !=# trim(lines[same - 1])
+    same -= 1
+  endif
+  if len(after) > same
+    remove(after, same, -1)
+  endif
+  for n in range(same, len(lines) - 1)
+    add(after, Read(trim(lines[n]), start + n, n > 0 ? after[n - 1] : []))
+  endfor
+  first = start
+  read = lines
+enddef
+
+# the indent of the line before it of the same kind: the "?" of a ":", the "." of a "."
+def Sibling(sign: string, start: number, at: number, p: number, depth: number): number
+  var skip = 0
+  for l in range(p, at + 1, -1)
+    if len(after[l - start - 1]) == depth
+      var c = matchstr(read[l - start], '^\s*\zs\%([?:|&]\|\.\a\@=\)')
+      if sign ==# ':' && c ==# ':'
+        skip += 1
+      elseif c ==# (sign ==# ':' ? '?' : sign) && sign !=# '?'
+        if skip == 0
+          return indent(l)
+        endif
+        skip -= 1
+      endif
+    endif
+  endfor
+  return -1
+enddef
+
+# the indent of a line by what it is in, -1 when that does not say
+def Inside(lnum: number): number
+  if lnum < 2
+    return -1
+  endif
+  # (the line after the last one asked for, as in gg=G, with nothing changed but that one's indent:
+  # only that one is read. All of a function of 7000 lines each time took 20 s)
+  var start = first
+  var above = getline(lnum - 1)
+  if asked == [bufnr(), lnum - 1] && b:changedtick - tick <= 1 && above !~# Start
+        && !empty(read) && first + len(read) == lnum - 1 && (lnum == first + 1 || getline(lnum - 2) ==# read[-1])
+    add(after, Read(trim(above), lnum - 1, after[-1]))
+    add(read, above)
+  else
+    var view = getcurpos()
+    cursor(lnum, 1)
+    start = search(Start, 'bnW', max([1, lnum - 3000]))
+    setpos('.', view)
+    if start == 0
+      if lnum > 3000
+        return -1
+      endif
+      start = 1
+    endif
+    ReadTo(start, lnum)
+  endif
+  asked = [bufnr(), lnum]
+  tick = b:changedtick
+
+  var line = trim(getline(lnum))
+  var step = shiftwidth()
+  # the last line of code before it
+  var p = lnum - 1
+  while p > start && trim(read[p - start]) =~ '^\%($\|//\|/\*.*\*/$\|\*\)'
+    p -= 1
+  endwhile
+  var before = substitute(trim(read[p - start]), '\s*\%(//[^''"`]*\|/\*[^*]*\*/\)$', '', '')
+  var open = after[-1]
+  var [kind, at, last] = empty(open) ? ['', start, true] : open[-1]
+  if kind ==# 'E'
+    return indent(at) + (line =~ '^</' ? 0 : step)
+  elseif kind ==# 'T'
+    return indent(at) + (line =~ '^/\?>' ? 0 : step)
+  elseif kind ==# '`'
+    # (its text is not code: = leaves it)
+    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : indent(lnum)
+  elseif kind ==# '*'
+    return -1
+  elseif !last
+    return line =~ '^<\a' ? indent(at) + step : line =~ '^:' ? Sibling(':', start, at, p, len(open))
+      : line =~ '^[])}]' ? indent(at) : before =~ '=>$' ? indent(p) + step : -1
+  endif
+  var opener = getline(at)
+  # (after "? " and ": " prettier counts from the bracket, not from them)
+  # (after a condition on several lines: from its first)
+  var from = at
+  if at > start && opener !~ '^\s*[])}]' && len(after[at - start - 1]) >= len(open)
+    from = after[at - start - 1][len(open) - 1][1]
+  endif
+  var own = indent(from) + (kind !=# '' && &expandtab && opener =~ '^\s*[?:|] ' ? 2 : 0)
+  if line =~ '^[])}]' || kind ==# '<' && line =~ '^>'
+    return kind ==# '' ? -1 : own
+  endif
+  var base = kind ==# '' ? indent(start) : own + step
+  if kind ==# '{' && opener =~# '\<switch\s*('
+    const Case = '^\s*\%(case\>.*\|default\s*\):'
+    for l in range(p, at + 1, -1)
+      if read[l - start] =~# Case && len(after[l - start - 1]) == len(open)
+        if line =~# Case
+          return indent(l)
+        endif
+        base = indent(l) + step
+        if l == p && before =~ ':$'
+          return base
+        endif
+        break
+      endif
+    endfor
+  endif
+  if p == at && kind !=# '' || line =~ '^<\a'
+    return base
+  elseif line =~ '^\%(?\|:\|\.\a\||\|&\)'
+    var n = Sibling(line[0], start, at, p, len(open))
+    if n >= 0
+      return n
+    endif
+    return line[0] ==# '?' && before !~ '^[])}.]' ? indent(p) + step : kind ==# '<' ? base : base + step
+  elseif before =~ '\%(=>\|[^=!<>]=\)$'
+    return indent(p) + step
+  elseif before =~ '[;}]$' || kind !=# '' && before =~ ',$'
+        && !(kind ==# '{' && opener =~# '\%()\|=>\|\<\%(else\|try\|do\|finally\)\)\s*{$')
+    return base
+  elseif before =~ '\%(&&\|||\|??\|[^+]+\)$'
+    if kind ==# '(' && opener =~# '\%(^\|[^[:alnum:]_$)\]>]\|\<\%(if\|while\|return\|switch\)\s*\)($'
+      return base
+    endif
+    var q = prevnonblank(p - 1)
+    return indent(p) + (q > at && read[q - start] =~ '\%(&&\|||\|??\|[^+]+\|=>\|[=:]\)$' ? 0 : step)
+  elseif kind ==# '' || kind ==# '{'
+    # a statement without its ";"
+    if before =~# '^\%(}\s*\)\?\%(if\|else\|for\|while\)\>.*\%()\|\<else\)$'
+      return indent(p) + step
+    elseif before =~ '[[:alnum:]_$''"`\])]$' && line !~# '^\%([^[:alnum:]_$''"`@#]\|in\>\|instanceof\>\)'
+          && !(before =~ '^[^])}].*)$' && p > start && len(after[p - start - 1]) > len(open))
+      return base
+    endif
+  endif
+  return -1
+enddef
+
+export def Script(): number
+  var n = Inside(v:lnum)
+  return n >= 0 ? n : &filetype =~# '^typescript' ? g:GetTypescriptIndent() : Javascript()
+enddef
