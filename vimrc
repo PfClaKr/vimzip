@@ -6170,6 +6170,13 @@ function! s:BuildDone(status) abort
     return
   endif
   let lines = getbufline(s:build, 1, '$')
+  " (its last lines, which say how it went: vim counts none for the long ones folded over, and they were
+  " below the panel)
+  for w in win_findbuf(s:build)
+    if w != win_getid()
+      call win_execute(w, 'normal! Gzb')
+    endif
+  endfor
   let efm = &errorformat
   " (the kind of each message apart from its text, notes left out, Rust's error[E0425], and
   " TypeScript's file(line,col))
