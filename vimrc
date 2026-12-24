@@ -6946,6 +6946,10 @@ function! s:PairAt(ch) abort
 endfunction
 function! s:PairClose(ch) abort
   if s:PairsOn() && s:PairAt(a:ch)
+    " (on a line s:PairBreak made, nothing before it: it closes the lines above)
+    if getline('.') =~# '^\s*' . escape(a:ch, ']') && s:broke == [bufnr(''), line('.')] && strpart(getline('.'), 0, col('.') - 1) =~# '^\s*$'
+      return "\<C-g>U\<Right>\<Cmd>call " . expand('<SID>') . "PairOwnLine()\<CR>"
+    endif
     return "\<C-g>U\<Right>"
   endif
   " (the end of a block typed as without pairs, {, lines, }: the } put in on the next line is this one)
@@ -6970,7 +6974,7 @@ function! s:PairQuote(ch) abort
   if a:ch ==# '"' && s:PairsOn() && getline('.')[col('.') - 1] ==# '"'
     let inner = matchlist(strpart(getline('.'), 0, col('.') - 1), &filetype =~# '^\%(sh\|bash\|zsh\)$' ? '\$(\([^()]*\)$'
           \ : &filetype =~# '^\%(ruby\|elixir\|kotlin\|dart\|groovy\|crystal\)$' ? '[#$]{\([^{}]*\)$'
-          \ : &filetype ==# 'swift' ? '\\(\([^()]*\)$' : &filetype ==# 'php' ? '{\$\([^{}]*\)$' : '$.')
+          \ : &filetype ==# 'swift' ? '\\(\([^()]*\)$' : &filetype ==# 'php' ? '{\$\([^{}]*\)$' : '^\%$x')
     if !empty(inner) && count(inner[1], '"') % 2 == 0
       call add(s:closers, s:PairPlace('"', line('.'), len(getline('.')) - col('.') + 1))
       return "\"\"\<C-g>U\<Left>"
@@ -6992,7 +6996,40 @@ function! s:PairCR() abort
   let c = col('.')
   " (not <CR><C-o>O, which starts another change: "." and a count repeated only what came after it)
   return s:PairsOn() && c > 1 && line[c - 2 : c - 1] =~# '^\%({}\|\[\]\|()\)$'
-        \ ? "\<Del>\<CR>\<Cmd>call " . expand('<SID>') . "PairBlock('" . line[c - 1] . "')\<CR>" : "\<CR>"
+        \ ? "\<Del>\<CR>\<Cmd>call " . expand('<SID>') . "PairBlock('" . line[c - 1] . "')\<CR>"
+        \ : s:PairsOn() && line[c - 1] =~# '[])}]' && strpart(line, 0, c - 1) =~# '\S'
+        \ && (s:OpenBefore(line, c) || index(s:closers, s:PairPlace(line[c - 1], line('.'), len(line) - c)) >= 0)
+        \ ? "\<CR>\<Cmd>call " . expand('<SID>') . "PairBreak()\<CR>" : "\<CR>"
+endfunction
+" whether the bracket that ends at the cursor was opened in this line (else one put in by itself)
+function! s:OpenBefore(line, c) abort
+  let depth = 0
+  for ch in reverse(split(substitute(strpart(a:line, 0, a:c - 1), '\("\|''\)\%(\\.\|\1\@!.\)*\1', '', 'g'), '\zs'))
+    let depth += ch =~# '[])}]' ? 1 : ch =~# '[[({]' ? -1 : 0
+    if depth < 0
+      return 1
+    endif
+  endfor
+endfunction
+" after Enter in foo(a, |): the line goes on with what is to be typed, it is not the end the ) before
+" the cursor makes it look like (which put it at foo's own column)
+let s:broke = [0, 0]
+function! s:PairBreak() abort
+  let l = line('.')
+  let rest = strpart(getline(l), col('.') - 1)
+  call setline(l, '')
+  call s:Indent(l, '', 1)
+  let n = len(getline(l))
+  call setline(l, getline(l) . rest)
+  call cursor(l, n + 1)
+  let s:broke = [bufnr(''), l]
+endfunction
+function! s:PairOwnLine() abort
+  let l = line('.')
+  let text = matchstr(getline(l), '\S.*')
+  let after = len(getline(l)) - col('.') + 1
+  call s:Indent(l, text, 0)
+  call cursor(l, len(getline(l)) - after + 1)
 endfunction
 " after Enter in {}: the } to a line of its own below, both lines indented as vim does it
 function! s:PairBlock(ch) abort
