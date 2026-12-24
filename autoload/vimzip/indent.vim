@@ -316,7 +316,8 @@ def Inside(lnum: number): number
     return -1
   elseif !last
     return line =~ '^<\a' ? indent(at) + step : line =~ '^:' ? Sibling(':', start, at, p, len(open))
-      : line =~ '^[])}]' ? indent(at) : before =~ '=>$' ? indent(p) + step : -1
+      : line =~ '^[])}]' ? indent(at) : before =~ '=>$' ? indent(p) + step
+      : before !~ ',$' ? -1 : p == at ? indent(at) + step : len(after[p - start - 1]) == len(open) ? indent(p) : -1
   endif
   var opener = getline(at)
   # (after "? " and ": " prettier counts from the bracket, not from them)
@@ -379,4 +380,91 @@ enddef
 export def Script(): number
   var n = Inside(v:lnum)
   return n >= 0 ? n : &filetype =~# '^typescript' ? g:GetTypescriptIndent() : Javascript()
+enddef
+
+# CMake: vim's looks at the line before only, so after an if(...) on several lines, with brackets in
+# it, all the rest of the file was one step off. Read command by command from the last one at column 1.
+# What is open: [line, last on its line, the last line that began in it]
+var c_open: list<list<any>> = []
+# in a string, or a [[ ]] (what ends it)
+var c_in = ''
+# the last command read
+var c_command = 0
+var c_asked = [0, 0]
+var c_tick = 0
+
+def ReadCmake(lnum: number)
+  var text = getline(lnum)
+  if c_in ==# '' && text =~ '^\s*[^#[:space:]]'
+    if empty(c_open)
+      c_command = lnum
+    elseif text !~ '^\s*)'
+      c_open[-1][2] = lnum
+    endif
+  endif
+  var i = 0
+  while true
+    if c_in ==# '"'
+      i = match(text, '["\\]', i)
+    elseif c_in !=# ''
+      i = stridx(text, c_in, i)
+    else
+      i = match(text, '["()#[\\]', i)
+    endif
+    if i < 0
+      return
+    endif
+    var c = strpart(text, i, 1)
+    if c ==# '\'
+      i += 1
+    elseif c_in !=# ''
+      i += len(c_in) - 1
+      c_in = ''
+    elseif c ==# '"'
+      c_in = '"'
+    elseif c ==# '[' || c ==# '#'
+      if strpart(text, i) =~ '^#\?\[=*\['
+        c_in = ']' .. matchstr(strpart(text, i), '^#\?\[\zs=*') .. ']'
+        i += len(c_in) + (c ==# '#' ? 1 : 0) - 1
+      elseif c ==# '#'
+        return
+      endif
+    elseif c ==# '('
+      add(c_open, [lnum, strpart(text, i + 1) =~ '^\s*\%(#.*\)\?$', 0])
+    elseif !empty(c_open)
+      remove(c_open, -1)
+    endif
+    i += 1
+  endwhile
+enddef
+
+export def Cmake(): number
+  var lnum = v:lnum
+  # (as in gg=G: read on)
+  if c_asked != [bufnr(), lnum - 1] || b:changedtick - c_tick > 1
+    var view = getcurpos()
+    cursor(lnum, 1)
+    var from = max([1, search('^\h\w*\s*(', 'bnW')])
+    setpos('.', view)
+    [c_open, c_in, c_command] = [[], '', 0]
+    for l in range(from, lnum - 2)
+      ReadCmake(l)
+    endfor
+  endif
+  if lnum > 1
+    ReadCmake(lnum - 1)
+  endif
+  [c_asked, c_tick] = [[bufnr(), lnum], b:changedtick]
+  var line = getline(lnum)
+  if c_in !=# ''
+    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : indent(lnum)
+  elseif !empty(c_open)
+    var [at, last, begun] = c_open[-1]
+    return line =~ '^\s*)' ? indent(at) : begun > 0 ? indent(begun) : indent(at) + shiftwidth()
+  elseif c_command == 0
+    return lnum == 1 ? 0 : indent(prevnonblank(lnum - 1))
+  endif
+  return max([0, indent(c_command)
+    + (getline(c_command) =~? '^\s*\%(block\|if\|macro\|foreach\|else\|elseif\|while\|function\)\s*(' ? shiftwidth() : 0)
+    - (line =~? '^\s*\%(end\%(block\|if\|foreach\|macro\|while\|function\)\|else\|elseif\)\>' ? shiftwidth() : 0)])
 enddef
