@@ -5214,6 +5214,8 @@ function! s:LinkAt(text, col, dir) abort
   let md = empty(md) ? [] : [matchstr(md[0], '\](\%(<\zs[^>]\+\ze>\|\zs[^) ]\+\)'), md[1]]
   " (a file in a Markdown link as the web writes it: docs/guide.md#install, my%20notes.md)
   if !empty(md) && md[0] !~# '^\a\+://'
+    " (GitHub's src/main.c#L20: at that line)
+    let anchor = str2nr(matchstr(md[0], '#L\zs\d\+'))
     let md[0] = s:Unescape(substitute(md[0], '#.*', '', ''))
   endif
   let m = !empty(md) ? md : Covering('\%(https\=\|ftp\|file\)://[^[:space:]<>"''`]\+')
@@ -5229,14 +5231,25 @@ function! s:LinkAt(text, col, dir) abort
   if !empty(py) && c > stridx(t, 'File "') && c <= matchend(t, 'File "[^"]\+", line \d\+')
     return s:LinkFile(py[1], str2nr(py[2]), 0, a:dir)
   endif
-  if empty(m)
-    let m = Covering('\f\+\%(:\d\+\%(:\d\+\)\=\|(\d\+\%(,\s*\d\+\)\=)\)\=')
+  if !empty(m)
+    return s:LinkFile(m[0], get(l:, 'anchor'), 0, a:dir)
   endif
-  if empty(m)
-    return []
-  endif
-  let p = matchlist(m[0], '^\(.\{-}\)\%(:\(\d\+\)\%(:\(\d\+\)\)\=\|(\(\d\+\)\%(,\s*\(\d\+\)\)\=)\)\=$')
-  return s:LinkFile(p[1], str2nr(p[2] . p[4]), str2nr(p[3] . p[5]), a:dir)
+  " a name with blanks, in quotes or at the start of the line up to its line number; one with [ ] or ( )
+  " in it (web's app/(shop)/[id]/page.tsx); as vim takes a file name; without its commas (a.c,b.c)
+  let at = '\%(:\d\+\%(:\d\+\)\=\|(\d\+\%(,\s*\d\+\)\=)\||\d\+\%( col \d\+\)\=\%(-\d\+\)\=|\)'
+  for pat in ['\(["''`]\)[^"''`]* [^"''`]*\1' . at . '\=', '^\s*\zs\f[^:|]* [^:|]*' . at, '\%(\f\|[][()]\)\+' . at . '\=',
+        \ '\f\+' . at . '\=', '\%(,\@!\f\)\+' . at . '\=']
+    let m = Covering(pat)
+    if !empty(m)
+      let p = matchlist(m[0], '^\(["''`]\=\)\(.\{-}\)\1\%(:\(\d\+\)\%(:\(\d\+\)\)\=\|(\(\d\+\)\%(,\s*\(\d\+\)\)\=)\||\(\d\+\)\%( col \(\d\+\)\)\=\%(-\d\+\)\=|\)\=$')
+      " (main(0) in the code is no line of a file called main)
+      let link = p[3] ==# '' && p[2] !~# '[/.]' ? [] : s:LinkFile(p[2], str2nr(p[3] . p[5] . p[7]), str2nr(p[4] . p[6] . p[8]), a:dir)
+      if !empty(link)
+        return link
+      endif
+    endif
+  endfor
+  return []
 endfunction
 " %20 and the like back to what they stand for (bytes: %ED%95%9C is one Hangul letter)
 function! s:Unescape(s) abort
@@ -5270,15 +5283,16 @@ endfunction
 " else []
 function! s:LinkFile(name, lnum, col, dir) abort
   let n = substitute(a:name, '[.,;:]\+$', '', '')
-  " (a name with a / or a . : a word in the code is a name to look up, not a file)
-  if n !~# '[/.]' || n =~# '^\.\+$'
+  " (a name with a / or a . : a word in the code is a name to look up, not a file; but make's Makefile:3)
+  let word = a:lnum > 0 ? '.' : '[/.]'
+  if n !~# word || n =~# '^\.\+$'
     return []
   endif
   " (as it is, then without Korean right after or before it, src/main.c를, and a name=: what counts
   " as a file name takes them in)
   let bare = substitute(substitute(n, '[\x21-\x7e]\zs[^\x00-\x7f]\+$', '', ''), '^\%([^=]*=\)\=\%([^\x00-\x7f]\+\ze[\x21-\x7e]\)\=', '', '')
   let tries = []
-  let names = filter(uniq([n, substitute(n, '[\x21-\x7e]\zs[^\x00-\x7f]\+$', '', ''), bare]), 'v:val =~# "[/.]" && v:val !~# "^\\.\\+$"')
+  let names = filter(uniq([n, substitute(n, '[\x21-\x7e]\zs[^\x00-\x7f]\+$', '', ''), bare]), 'v:val =~# word && v:val !~# "^\\.\\+$"')
   for n in map(names, 's:Home(v:val)')
     let tries += n =~# '^/' ? [n] : [a:dir . '/' . n, getcwd() . '/' . n]
     " (git's a/ and b/ in a diff)
@@ -5287,7 +5301,7 @@ function! s:LinkFile(name, lnum, col, dir) abort
     endif
   endfor
   for f in tries
-    if filereadable(f) || isdirectory(f)
+    if filereadable(f) || isdirectory(f) && a:name =~# '[/.]'
       return ['file', simplify(fnamemodify(f, ':p')), a:lnum, a:col]
     endif
   endfor
