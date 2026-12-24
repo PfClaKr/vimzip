@@ -83,7 +83,7 @@ enddef
 # and with gg=G all after it. The code from the last statement at column 1 on is read for what the
 # line is in; where that does not say, vim's own decides.
 # What is open: [kind, line, last on its line]; kind: a bracket (< with a type's list), T (a tag not ended), E (an element),
-# ` or * (a comment)
+# `, * (a comment), ! (HTML's) or " (an attribute's value on several lines)
 type Open = list<any>
 const Start = '\C^\%(import\|export\|const\|let\|var\|function\|class\|async\|interface\|type\|enum\|abstract\|declare\|namespace\)\>'
       .. '\|^[[:alnum:]_$.]\+\%((\| = \)'
@@ -95,6 +95,10 @@ const Next = {'E': '[<{]', 'T': '["''{/<>]', '`': '[`$\\]', '': '[]["''`/(){}<]'
 var first = 0
 var read: list<string> = []
 var after: list<list<Open>> = []
+# whether the code has tags, and Vue's: <br> with no end, <!-- -->
+var tags = true
+var vue = false
+const Void = '\c^<\%(area\|base\|br\|col\|embed\|hr\|img\|input\|link\|meta\|source\|track\|wbr\)\>'
 var asked = [0, 0]
 var tick = 0
 
@@ -114,7 +118,15 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
   var end = len(text)
   while i < end
     var top = empty(open) ? '' : open[-1][0]
-    if top !=# '*'
+    if top ==# '!' || top ==# '"' || top ==# "'"
+      i = stridx(text, top ==# '!' ? '-->' : top, i)
+      if i < 0
+        break
+      endif
+      remove(open, -1)
+      i += top ==# '!' ? 3 : 1
+      continue
+    elseif top !=# '*'
       i = match(text, get(Next, top, Next['']), i)
       if i < 0
         break
@@ -150,14 +162,23 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
           endif
           continue
         endif
-        add(open, [text[i + 1] ==# '>' ? 'E' : 'T', lnum, false])
-        i += 1
+        if vue && strpart(text, i, 4) ==# '<!--'
+          add(open, ['!', lnum, false])
+          i += 3
+        else
+          add(open, [text[i + 1] ==# '>' ? 'E' : 'T', lnum, vue && strpart(text, i) =~ Void])
+          i += 1
+        endif
       endif
     elseif c ==# '"' || c ==# "'"
-      i = matchend(text, c .. '\%(\\.\|[^\\' .. c .. ']\)*' .. c, i)
-      if i < 0
+      var close = matchend(text, c .. '\%(\\.\|[^\\' .. c .. ']\)*' .. c, i)
+      if top ==# 'T' && close < 0
+        add(open, [c, lnum, false])
+      endif
+      if close < 0
         break
       endif
+      i = close
       continue
     elseif c ==# '/' && text[i + 1] ==# '*'
       add(open, ['*', lnum, false])
@@ -166,6 +187,8 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
       if c ==# '/' && text[i + 1] ==# '>'
         remove(open, -1)
         i += 1
+      elseif c ==# '>' && open[-1][2]
+        remove(open, -1)
       elseif c ==# '>'
         open[-1] = ['E', open[-1][1], false]
       elseif c ==# '<'
@@ -187,7 +210,7 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
       if strpart(text, 0, i) =~# '\%(^\|[(\[{}>=?:&|,;!]\|\<\%(return\|default\|yield\|case\|else\)\)\s*$'
         if c ==# '/'
           i = max([i, matchend(text, '/\%(\\.\|\[\%(\\.\|[^]\\]\)*\]\|[^/\\[]\)\+/', i) - 1])
-        elseif &filetype ==# 'typescript'
+        elseif !tags
           # (a cast; no JSX there)
         elseif text[i + 1] ==# '>'
           add(open, ['E', lnum, false])
@@ -267,22 +290,25 @@ def Header(before: string): bool
 enddef
 
 # the indent of a line by what it is in, -1 when that does not say
-def Inside(lnum: number): number
+# (from: the first line of the code, in a <script>)
+def Inside(lnum: number, from = 0): number
   if lnum < 2
     return -1
   endif
   # (the line after the last one asked for, as in gg=G, with nothing changed but that one's indent:
   # only that one is read. All of a function of 7000 lines each time took 20 s)
+  vue = from > 0 && getline(from) =~ '^<template'
+  tags = from > 0 ? vue : &filetype !=# 'typescript'
   var start = first
   var above = getline(lnum - 1)
-  if asked == [bufnr(), lnum - 1] && b:changedtick - tick <= 1 && above !~# Start
+  if asked == [bufnr(), lnum - 1] && b:changedtick - tick <= 1 && (from > 0 ? from == first : above !~# Start)
         && !empty(read) && first + len(read) == lnum - 1 && (lnum == first + 1 || getline(lnum - 2) ==# read[-1])
     add(after, Read(trim(above), lnum - 1, after[-1]))
     add(read, above)
   else
     var view = getcurpos()
     cursor(lnum, 1)
-    start = search(Start, 'bnW', max([1, lnum - 3000]))
+    start = from > 0 ? from : search(Start, 'bnW', max([1, lnum - 3000]))
     setpos('.', view)
     if start == 0
       if lnum > 3000
@@ -314,6 +340,9 @@ def Inside(lnum: number): number
     return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : indent(lnum)
   elseif kind ==# '*'
     return -1
+  elseif kind =~ '["''!]'
+    # (what is in it by its brackets)
+    return max([0, indent(p) + (trim(read[p - start]) =~ '[[({]$' ? step : 0) - (line =~ '^[])}]' ? step : 0)])
   elseif !last
     return line =~ '^<\a' ? indent(at) + step : line =~ '^:' ? Sibling(':', start, at, p, len(open))
       : line =~ '^[])}]' ? indent(at) : before =~ '=>$' ? indent(p) + step
@@ -322,11 +351,11 @@ def Inside(lnum: number): number
   var opener = getline(at)
   # (after "? " and ": " prettier counts from the bracket, not from them)
   # (after a condition on several lines: from its first)
-  var from = at
+  var origin = at
   if at > start && opener !~ '^\s*[])}]' && len(after[at - start - 1]) >= len(open)
-    from = after[at - start - 1][len(open) - 1][1]
+    origin = after[at - start - 1][len(open) - 1][1]
   endif
-  var own = indent(from) + (kind !=# '' && opener =~ '^\s*[?:|] ' ? (&expandtab ? 2 : step) : 0)
+  var own = indent(origin) + (kind !=# '' && opener =~ '^\s*[?:|] ' ? (&expandtab ? 2 : step) : 0)
   if line =~ '^[])}]' || kind ==# '<' && line =~ '^>'
     return kind ==# '' ? -1 : own
   endif
@@ -633,4 +662,73 @@ export def C(): number
     endif
   endif
   return cindent(v:lnum)
+enddef
+
+# Python: after a bracket with a comment behind it, x = (  # why, vim put the lines under the bracket,
+# as if the comment were its first argument
+export def Python(): number
+  var n = python#GetIndent(v:lnum)
+  if n > 0
+    var view = getcurpos()
+    cursor(v:lnum, 1)
+    var [at, col] = searchpos('[[({]\s*#[^''"]*$', 'bnW', max([1, v:lnum - 300]))
+    setpos('.', view)
+    if at > 0 && col == n
+      var inner = nextnonblank(at + 1)
+      return getline(v:lnum) =~ '^\s*[])}]' ? indent(at) : inner > 0 && inner < v:lnum ? indent(inner) : indent(at) + shiftwidth()
+    endif
+  endif
+  return n
+enddef
+
+# HTML: vim's put the line after </script> or </style> at column 1 and the style's rules too, and
+# did not indent TypeScript. In Vue's files script and style are at the tag's own column.
+export def Html(): number
+  var lnum = v:lnum
+  var line = trim(getline(lnum))
+  var p = prevnonblank(lnum - 1)
+  var view = getcurpos()
+  cursor(lnum, 1)
+  var at = search('\c<\%(script\|style\)\>[^>]*>\s*$\|</\%(script\|style\)>', 'bnW')
+  setpos('.', view)
+  if at == 0
+    return &filetype ==# 'vue' ? Template(lnum) : g:HtmlIndent()
+  endif
+  var tag = getline(at)
+  if tag =~ '\c</\%(script\|style\)>'
+    # (in Vue's <template>, its components as well: vim knows HTML's tags only)
+    if &filetype ==# 'vue'
+      return Template(lnum)
+    endif
+    # (in line with it, but for the end of what it is in)
+    return at != p || tag !~ '\c^\s*</' ? g:HtmlIndent() : max([0, indent(p) - (line =~ '^</' ? shiftwidth() : 0)])
+  elseif line =~ '\c^</\%(script\|style\)>'
+    return indent(at)
+  elseif p == at
+    return indent(at) + (&filetype ==# 'vue' ? 0 : shiftwidth())
+  elseif tag =~ '\c<script'
+    var n = Inside(lnum, nextnonblank(at + 1))
+    return n >= 0 ? n : indent(p)
+  endif
+  var before = trim(substitute(getline(p), '/\*.\{-}\*/', '', 'g'))
+  return before =~ '^\*' && before !~ '[{,]$' ? indent(p) - (before =~ '\*/$' ? 1 : 0)
+    : before =~ '^/\*' && before !~ '\*/' ? indent(p) + (line =~ '^\*' ? 1 : 0)
+    : max([0, indent(p) + (before =~ '{$' ? shiftwidth() : 0) - (line =~ '^}' ? shiftwidth() : 0)])
+enddef
+
+def Template(lnum: number): number
+  var view = getcurpos()
+  cursor(lnum, 1)
+  var at = search('^</\?template\>', 'bnW')
+  setpos('.', view)
+  var n = at == 0 || getline(at) =~ '^</' || getline(lnum) =~ '^\s*</template>' && getline(lnum) =~ '^<' ? -1 : Inside(lnum, at)
+  return n >= 0 ? n : g:HtmlIndent()
+enddef
+
+# <head> and <body> in line with <html> where the file has them so
+export def HtmlTags()
+  if match(getline(1, 50), '\c^<html\>') >= 0 && match(getline(1, 200), '\c^<\%(head\|body\)\>') >= 0
+    b:html_indent_autotags = 'html'
+    call('g:HtmlIndent_CheckUserSettings', [])
+  endif
 enddef
