@@ -147,11 +147,41 @@ augroup vimzip_long
 augroup END
 set fillchars+=vert:│,fold:\ 
 " windows side by side: scrolling one line redrew the whole window (5x the output, a lagging
-" terminal while a key is held). The vim script asks whether the terminal has left/right margins.
-if get(g:, 'vimzip_decslrm', 0)
+" terminal while a key is held), unless the terminal has left/right margins (DECSLRM). It is asked
+" as vim starts, and its answer, a key of no keyboard, turns them on: nothing waits for it (the vim
+" script did, before starting vim: a round trip over SSH, 0.5 s in a terminal that does not answer).
+" VIMZIP_DECSLRM=0 or 1 says it instead. This vim only: programs in its terminals may run under tmux,
+" which has none.
+function! s:Margins() abort
   let &t_CV = "\e[%i%p1%d;%p2%ds"
   let &t_ti .= "\e[?69h"
   let &t_te = "\e[?69l" . &t_te
+endfunction
+function! s:MarginsAnswer(n) abort
+  for m in ['nvo', 'ic', 't']
+    execute m ==# 'nvo' ? 'unmap' : m ==# 'ic' ? 'unmap!' : 'tunmap' '<t_V' . a:n . '>'
+  endfor
+  " (1, 2: it has them, on or off)
+  if a:n =~# '[12]' && &t_CV ==# ''
+    call s:Margins()
+    call echoraw("\e[?69h")
+  endif
+endfunction
+function! s:MarginsAsk() abort
+  " (at the corner, drawn over right after: Apple's Terminal shows the end of the question, a p)
+  call echoraw("\e7\e[H\e[?69$p\e8")
+endfunction
+if $VIMZIP_DECSLRM ==# '1'
+  call s:Margins()
+elseif $VIMZIP_DECSLRM ==# '' && $TMUX . $STY ==# '' && has('ttyin') && has('ttyout')
+  " (set here and left set: once vim has started, setting one draws the whole screen again)
+  for s:n in range(5)
+    execute 'set t_V' . s:n . '=' . "\e[?69;" . s:n . '$y'
+    for s:m in ['noremap', 'noremap!', 'tnoremap']
+      execute s:m '<silent> <t_V' . s:n . '> <Cmd>call <SID>MarginsAnswer(' . s:n . ')<CR>'
+    endfor
+  endfor
+  autocmd VimEnter * ++once call s:MarginsAsk()
 endif
 " opening or closing a window leaves the others as they are (vim would make them all equal)
 set noequalalways
