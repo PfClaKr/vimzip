@@ -293,7 +293,13 @@ augroup END
 function! s:DiskChanged() abort
   let b = str2nr(expand('<abuf>'))
   let name = fnamemodify(bufname(b), ':~:.')
-  if v:fcs_reason ==# 'conflict'
+  if v:fcs_reason ==# 'conflict' && !getbufvar(b, 'vimzip_disk_changed', 0) && s:DiskSame(b)
+    " (chmod +x on the script being edited, a git checkout there and back: another time or mode of the
+    " same text; it was taken for a change, and what was typed after it not saved)
+    " ("same": patches/vim, no "really write?" at the next save)
+    let v:fcs_choice = 'same'
+    return
+  elseif v:fcs_reason ==# 'conflict'
     let v:fcs_choice = ''
     call setbufvar(b, 'vimzip_disk_changed', 1)
     let msg = name . ' changed on disk too: not saved by itself (Ctrl+s: keep yours or load that one)'
@@ -312,10 +318,34 @@ function! s:DiskChanged() abort
   " (shown once vim may draw: not from inside the check)
   call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
 endfunction
+" what the file was on disk when it was read or written here: [time, size, mode, its text's sum (not of
+" a big one: read again for it at each save)], to tell a file changed from one only touched
+function! s:DiskStat(f) abort
+  return [getftime(a:f), getfsize(a:f), getfperm(a:f)]
+endfunction
+function! s:DiskNote(b, stat) abort
+  let f = fnamemodify(bufname(a:b), ':p')
+  " (a moment after it was read: the start does not wait for it; not if it changed since)
+  if bufexists(a:b) && a:stat[1] >= 0 && a:stat ==# s:DiskStat(f)
+    call setbufvar(a:b, 'vimzip_disk_note', a:stat + [a:stat[1] < 300000 && filereadable(f) ? sha256(join(readfile(f, 'b'), "\n")) : ''])
+  endif
+endfunction
+function! s:DiskSame(b) abort
+  let f = fnamemodify(bufname(a:b), ':p')
+  let [note, now] = [getbufvar(a:b, 'vimzip_disk_note', []), s:DiskStat(f)]
+  if empty(note) || now[1] != note[1] || !filereadable(f)
+    return 0
+  endif
+  return note[3] !=# '' ? sha256(join(readfile(f, 'b'), "\n")) ==# note[3] : now[0] == note[0] && now[2] !=# note[2]
+endfunction
 augroup vimzip_disk
   autocmd!
   autocmd FileChangedShell * call s:DiskChanged()
-  autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed b:vimzip_disk_gone
+  autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed b:vimzip_disk_gone b:vimzip_disk_note
+  autocmd BufReadPost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://'
+        \ | call timer_start(200, function({b, stat, _ -> s:DiskNote(b, stat)}, [str2nr(expand('<abuf>')), s:DiskStat(expand('<afile>:p'))])) | endif
+  autocmd BufWritePost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://' && !&modified
+        \ | call s:DiskNote(str2nr(expand('<abuf>')), s:DiskStat(expand('<afile>:p'))) | endif
   " (a :w that fails for a character the encoding lacks: vim puts the file back but not its time, and
   " took it for changed by another program)
   autocmd BufWritePre * if s:NotInEncoding(str2nr(expand('<abuf>'))) !=# '' && filereadable(expand('<afile>'))
