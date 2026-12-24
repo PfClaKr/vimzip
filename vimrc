@@ -900,6 +900,13 @@ let g:ale_completion_enabled = 0
 " a file of more than 1 MB (generated code, an amalgamation) is not checked: twenty thousand warnings
 " took ALE 11 s to show, vim frozen, and again with each save
 let g:ale_maximum_file_size = 1048576
+" C and C++ in the version the compiler itself takes, where the build names none. (ALE's own are
+" -std=c11 and c++14: strdup, usleep, popen and M_PI were unknown in any C file, and all of C++17 in any
+" C++ file, also in a CMake project that asks for 17, as CMake leaves out what the compiler does anyway.
+" clang++ before 16 takes 14, where the g++ of the same system takes 17)
+let g:ale_c_cc_options = '-Wall'
+let g:ale_cpp_cc_options = (executable('clang++') ? '-std=gnu++17 ' : '') . '-Wall'
+let g:ale_cuda_nvcc_options = ''
 " (said once, for a language with a checker set up: not for a log or a text file)
 autocmd BufWinEnter * if &buftype ==# '' && !exists('b:vimzip_too_large') && line2byte(line('$') + 1) > g:ale_maximum_file_size
       \ | let b:vimzip_too_large = 1 | if !empty(get(g:ale_linters, &filetype, []))
@@ -1266,8 +1273,8 @@ function! s:IncludeFile(name) abort
   let args = exists('g:loaded_ale') ? map(ale#c#ShellSplit(ale#c#GetCFlags(bufnr(''), [])), 'vimzip#cmake#bare(v:val)') : []
   let flags = []
   for i in range(len(args))
-    let d = matchstr(args[i], '^-\%(I\|isystem\|iquote\)\zs.*')
-    let d = d ==# '' && args[i] =~# '^-\%(I\|isystem\|iquote\)$' ? get(args, i + 1, '') : d
+    let d = matchstr(args[i], '^-\%(I\|isystem\|iquote\|idirafter\)\zs.*')
+    let d = d ==# '' && args[i] =~# '^-\%(I\|isystem\|iquote\|idirafter\)$' ? get(args, i + 1, '') : d
     if d !=# ''
       call add(flags, d)
     endif
