@@ -1379,6 +1379,8 @@ function! s:GoDef() abort
     " (quietly with one place to go: "E435: Couldn't find tag, just guessing!" and Press ENTER, for a
     " definition edited since the tags were made, although it was found)
     execute (len(tags) == 1 ? 'silent' : '') 'tjump' w
+    " (on the name: vim goes to the line's start, and gr or K next was about its "int")
+    call search('\V\C\%(\<\|\k\@<!\)' . escape(w, '\') . '\%(\>\|\k\@!\)', 'c', line('.'))
   catch /E426\|E433/
     call s:Say('No definition found: ' . w, 'WarningMsg')
   catch /E16:\|E434/
