@@ -188,6 +188,31 @@ def BracesOf(l: number, known: dict<any>): list<any>
   return known[key]
 enddef
 
+# the first line of a buffer that changed since this was asked before (1: not known)
+var changed_from: dict<number> = {}
+var listeners: dict<number> = {}
+def Changed(b: number, start: number, _: number, _: number, _: list<any>)
+  changed_from[b] = min([get(changed_from, b, start), start])
+enddef
+export def ChangedFrom(b: number): number
+  if !has_key(listeners, b)
+    listeners[b] = listener_add(Changed, b)
+    return 1
+  endif
+  listener_flush(b)
+  return has_key(changed_from, b) ? remove(changed_from, b) : 1
+enddef
+# (a file read again: its lines came without a word to the listener, which may be gone too)
+export def ChangedAll(b: number)
+  if has_key(listeners, b)
+    listener_remove(remove(listeners, b))
+  endif
+enddef
+export def BracketsKeep(known: dict<any>, depths: dict<any>, from: number)
+  filter(known, (k, _) => str2nr(k[0] == '{' ? k[1 :] : k) < from)
+  filter(depths, (k, _) => str2nr(k) <= from)
+enddef
+
 # how many brackets are open where a line starts
 # (without asking the syntax, only strings on one line and comments taken out: a bracket missed up
 # there shifts the colors at worst)

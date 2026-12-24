@@ -2864,7 +2864,8 @@ set laststatus=2 statusline=%!VimzipStatus()
 augroup vimzip_status
   autocmd!
   autocmd CursorMoved,CursorMovedI * call s:BarRefresh('moved')
-  autocmd ModeChanged,WinEnter,BufEnter,TextChanged,TextChangedI * call s:BarRefresh()
+  autocmd ModeChanged,WinEnter,BufEnter * call s:BarRefresh()
+  autocmd TextChanged,TextChangedI * call s:BarRefresh('text')
   autocmd WinResized,VimResized * call s:BarRefresh()
   " ++nested: the tree stepping aside (or back) takes the timeline under it along
   autocmd VimResized * ++nested call s:Layout()
@@ -2982,7 +2983,21 @@ function! s:Below(w) abort
   return below
 endfunction
 function! VimzipStatus() abort
+  " (asked for two or three times for one key, for each window: once is enough)
   let w = g:statusline_winid
+  if !s:BarKept()
+    return s:Status(w)
+  endif
+  if !has_key(s:bar_drawn, w)
+    let s:bar_drawn[w] = s:Status(w)
+  endif
+  return s:bar_drawn[w]
+endfunction
+function! s:BarKept() abort
+  return exists('s:bar_drawn') && reltimefloat(reltime(s:bar_time)) < 0.05
+endfunction
+function! s:Status(w) abort
+  let w = a:w
   let [row, col] = win_screenpos(w)
   if !s:AtBottom(w)
     " a title row is the header of the window below it, like VSCode's panel headers on top
@@ -3073,8 +3088,8 @@ function! s:BarCol(win, buf, ts) abort
   return n + 1
 endfunction
 function! s:BarLayout() abort
-  if exists('s:bar_now')
-    return s:bar_now  " computed once per refresh for all the status lines (see s:BarRefresh)
+  if exists('s:bar_now') && (!exists('s:bar_drawn') || s:BarKept())
+    return s:bar_now  " computed once per key for all the status lines (see s:BarRefresh)
   endif
   let joins = []
   for n in range(1, winnr('$'))
@@ -3159,12 +3174,18 @@ function! s:BarRefresh(...) abort
   if !get(s:, 'bar_on', 0)
     return
   endif
-  unlet! s:bar_now
+  " (a key that changed the text moved the cursor first: that is laid out already)
+  if a:0 == 0 || a:1 !=# 'text' || !s:BarKept()
+    unlet! s:bar_now
+  endif
+  unlet! s:bar_drawn
   let s:bar_now = s:BarLayout()
   " (the cursor moved, the bar as it was: not drawn again. A wheel's frame moves the cursor, and
   " drew the bar and the window edges a moment after it, which Konsole waited for: 30 frames a second)
-  if a:0 && s:bar_now ==# get(s:, 'bar_shown', [])
-    unlet! s:bar_now
+  if a:0
+    let [s:bar_time, s:bar_drawn] = [reltime(), {}]
+  endif
+  if a:0 && a:1 ==# 'moved' && s:bar_now ==# get(s:, 'bar_shown', [])
     return
   endif
   let s:bar_shown = s:bar_now
@@ -3172,7 +3193,11 @@ function! s:BarRefresh(...) abort
   " mark every status line for the next screen update: :redrawstatus! updates the whole screen now,
   " once more per event (0.4 s each in a 6 MB minified line)
   let &g:statusline = &g:statusline
-  unlet! s:bar_now
+  " (kept for the drawing that comes right after these events, for a moment; others, as BufEnter, come
+  " before a file's type is known)
+  if !a:0
+    unlet! s:bar_now
+  endif
 endfunction
 
 " ─── windows, tabs and quitting ──────────────────────────────────────────────────────────────────
@@ -7011,13 +7036,26 @@ endfunction
 " most of each scroll step: 3 ms in a long function)
 function! s:BracketsKnown() abort
   let key = [b:changedtick, &syntax]
-  if get(b:, 'vimzip_brackets_known_key', []) !=# key
-    let b:vimzip_brackets_known = {}
-    let b:vimzip_brackets_depth = {}
+  let old = get(b:, 'vimzip_brackets_known_key', [])
+  if old !=# key
+    " (above the first line that changed all stays: 4 ms for each letter typed)
+    let from = vimzip#view#ChangedFrom(bufnr(''))
+    if from > 1 && !empty(old) && old[1] ==# key[1]
+      call vimzip#view#BracketsKeep(b:vimzip_brackets_known, b:vimzip_brackets_depth, from)
+    else
+      let b:vimzip_brackets_known = {}
+      let b:vimzip_brackets_depth = {}
+    endif
     let b:vimzip_brackets_known_key = key
   endif
   return b:vimzip_brackets_known
 endfunction
+augroup vimzip_brackets_read
+  autocmd!
+  autocmd BufReadPost,BufUnload * if !empty(getbufvar(str2nr(expand('<abuf>')), 'vimzip_brackets_known_key'))
+        \ | call setbufvar(str2nr(expand('<abuf>')), 'vimzip_brackets_known_key', [])
+        \ | call vimzip#view#ChangedAll(str2nr(expand('<abuf>'))) | endif
+augroup END
 " the depth at line "l" from one known a few lines below (scrolled up): back over the lines between,
 " -1 when a bracket closed below nothing there
 function! s:BracketsHere() abort
