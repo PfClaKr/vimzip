@@ -460,11 +460,22 @@ function! s:TooBigToAutoSave() abort
   endif
   return 1
 endfunction
+" a second after the last change; typing on and on put it off for as long as that went on, and all of it
+" was lost with the connection: after 5 s at most then (of more than 4 MB, a pause is waited for)
+function! s:SaveSoon() abort
+  call timer_stop(get(s:, 'save_timer', -1))
+  if !exists('s:unsaved_since')
+    let s:unsaved_since = reltime()
+  endif
+  let left = 5000 - float2nr(reltimefloat(reltime(s:unsaved_since)) * 1000)
+  let s:save_timer = timer_start(left >= 1000 || line2byte(line('$') + 1) > 4194304 ? 1000 : max([left, 1]), function('s:SaveLater'))
+endfunction
 " the batched save waits while a prompt or the command line is up (:cdo ends at "Press ENTER", and
 " the last file it changed stayed unsaved), a list of completions, a key of several half typed, or
 " an edit of several places not applied yet. While typing too, after a pause: a connection lost in
 " insert mode took all that was typed since it began. The code is checked on leaving insert mode.
 function! s:SaveLater(...) abort
+  unlet! s:unsaved_since
   if mode() ==# 'n'
     call s:AutoSave()
   elseif mode(1) =~# '^\%(i\|R\|Rv\)$' && state('moa') ==# '' && !exists('#vimzip_multi_edit#InsertLeave')
@@ -609,8 +620,7 @@ augroup vimzip_autosave
   autocmd ExitPre * let s:exiting = 1
   autocmd VimLeave * if exists('s:exiting') && !v:dying | call map(keys(s:unnamed), 's:DropUnnamed(v:val)') | endif
   " batch quick normal-mode edits (x, dd, ...) into one save, so linters and ctags run once
-  autocmd TextChanged,TextChangedI * call timer_stop(get(s:, 'save_timer', -1))
-        \ | let s:save_timer = timer_start(1000, function('s:SaveLater'))
+  autocmd TextChanged,TextChangedI * call s:SaveSoon()
   autocmd FocusGained,BufEnter,CursorHold * silent! checktime
 augroup END
 
