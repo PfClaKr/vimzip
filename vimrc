@@ -907,6 +907,13 @@ let g:ale_maximum_file_size = 1048576
 let g:ale_c_cc_options = '-Wall'
 let g:ale_cpp_cc_options = (executable('clang++') ? '-std=gnu++17 ' : '') . '-Wall'
 let g:ale_cuda_nvcc_options = ''
+" a long shell script without shellcheck's slowest part: nvm.sh, 8000 lines, was checked for more than
+" 50 s at each save, a processor busy all that time and nothing shown (3 s without it)
+augroup vimzip_shellcheck
+  autocmd!
+  autocmd FileType sh,bash if line('$') > 2000 | let b:ale_sh_shellcheck_options = get(g:, 'ale_sh_shellcheck_options', '')
+        \ . ' --extended-analysis=false' | endif
+augroup END
 " (said once, for a language with a checker set up: not for a log or a text file)
 autocmd BufWinEnter * if &buftype ==# '' && !exists('b:vimzip_too_large') && line2byte(line('$') + 1) > g:ale_maximum_file_size
       \ | let b:vimzip_too_large = 1 | if !empty(get(g:ale_linters, &filetype, []))
