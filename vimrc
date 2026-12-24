@@ -926,8 +926,21 @@ let s:cmake = {}
 " the % the other cache files use for /, which ALE reads in a command (%s the file, %e, %t): clangd
 " was given a path with the file's name in it and found no headers, in any project under a folder
 " starting with s, e or t (src/, tools/...)
+let s:cmake_names = {}
 function! s:CMakeDir(root) abort
-  return s:cache . '/cmake/' . substitute(fnamemodify(a:root, ':t'), '[^A-Za-z0-9._-]', '_', 'g') . '-' . sha256(a:root)[: 11]
+  " (the hash is kept in a file: vim's first sha256() tests itself, 5 ms, as a C file opened)
+  if !has_key(s:cmake_names, a:root)
+    let file = s:cache . '/cmake/names'
+    for l in filereadable(file) ? readfile(file) : []
+      let s:cmake_names[l[13 :]] = l[: 11]
+    endfor
+    if get(s:cmake_names, a:root, '') !~# '^\x\{12}$'
+      let s:cmake_names[a:root] = sha256(a:root)[: 11]
+      silent! call mkdir(s:cache . '/cmake', 'p')
+      silent! call writefile([s:cmake_names[a:root] . ' ' . a:root], file, 'a')
+    endif
+  endif
+  return s:cache . '/cmake/' . substitute(fnamemodify(a:root, ':t'), '[^A-Za-z0-9._-]', '_', 'g') . '-' . s:cmake_names[a:root]
 endfunction
 let s:cmake_later = []  " (files opened while vim starts: looked at once it has, see s:Started)
 function! s:CMakeRoot(file) abort
