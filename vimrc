@@ -5656,10 +5656,20 @@ for s:ft in ['javascript', 'typescript', 'javascriptreact', 'typescriptreact', '
       \ 'html', 'vue', 'yaml', 'markdown', 'graphql']
   let s:formatters[s:ft] = ['prettier']
 endfor
+" the file whose project's settings count: of a staged version (fugitive://) the file itself. Vim's
+" findfile() says yes to every name in a path with ://, so each project seemed to ask for its
+" formatter, and Space cf ran a prettier that is not there.
+function! s:FormatName() abort
+  let file = expand('%:p')
+  if file =~# '^fugitive://' && exists('*FugitiveReal')
+    let file = FugitiveReal(file)
+  endif
+  return file =~# '^\a\+://' ? getcwd() . '/' . fnamemodify(file, ':t') : file
+endfunction
 " [program, command for a file] of the first formatter installed for this buffer's language
 function! s:Formatter() abort
-  let file = expand('%:p')
-  let dir = expand('%:p:h')
+  let file = s:FormatName()
+  let dir = fnamemodify(file, ':h')
   " (the one the project has settings for before the others: with ruff and black both installed, a
   " project of black's was formatted by ruff, to other line lengths, and not at all when saved)
   let progs = get(s:formatters, &filetype, [])
@@ -5698,7 +5708,7 @@ function! s:FormatWanted(prog) abort
 endfunction
 " (the project has that formatter's settings)
 function! s:FormatAsked(prog) abort
-  let dir = expand('%:p:h')
+  let dir = fnamemodify(s:FormatName(), ':h')
   let files = {'clang-format': ['.clang-format', '_clang-format'],
         \ 'rustfmt': ['rustfmt.toml', '.rustfmt.toml'], 'stylua': ['stylua.toml', '.stylua.toml'],
         \ 'cmake-format': ['.cmake-format', '.cmake-format.py', '.cmake-format.yaml', '.cmake-format.json'],
@@ -5762,7 +5772,8 @@ function! VimzipSetLines(buf, new) abort
 endfunction
 " a:1, a:2: only these lines (Space cf on a selection)
 function! s:Format(saving, ...) abort
-  if &buftype !=# '' || !&modifiable || exists('b:vimzip_view')
+  " (a staged version, fugitive://, is saved as it was typed)
+  if &buftype !=# '' || !&modifiable || exists('b:vimzip_view') || (a:saving && bufname() =~# '^\a\+://')
     return
   endif
   let [prog, cmd] = s:Formatter()
