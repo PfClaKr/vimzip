@@ -22,6 +22,10 @@ function! ale#lsp#CreateMessageData(message) abort
   if type(params) == v:t_dict && (has_key(params, 'position') || has_key(params, 'range') || has_key(params, 'offset') || has_key(params, 'startOffset'))
     let message = deepcopy(message)
     call s:Out(message[2])
+    " (the uses with the definition, as VSCode asks: without it pyright left out the use at the cursor)
+    if message[1] ==# 'textDocument/references'
+      let message[2].context.includeDeclaration = v:true
+    endif
   endif
   let [id, data] = s:Create(message)
   if message[1] ==# 'textDocument/completion' || message[1] ==# 'textDocument/diagnostic'
