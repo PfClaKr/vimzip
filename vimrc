@@ -1467,6 +1467,21 @@ function! VimzipTagsFor(path) abort
   return a:path !~# '[''"$`\\]'
 endfunction
 let g:gutentags_init_user_func = 'VimzipTagsFor'
+" (its own looks in the folder's name for wildcards: E220 as a file opened in a template's folder,
+" {{cookiecutter.name}} or x{a,b}, and no tags in one like x[1])
+let g:gutentags_project_root_finder = 'VimzipTagsRoot'
+function! VimzipTagsRoot(path) abort
+  let dir = a:path
+  while dir =~# '[][{}*?]'
+    for m in g:gutentags_project_root
+      if !empty(glob(escape(dir, '[]*?{}\') . '/' . m, 1))
+        return dir
+      endif
+    endfor
+    let dir = fnamemodify(dir, ':h')
+  endwhile
+  return gutentags#default_get_project_root(dir)
+endfunction
 
 " gitgutter: its first git calls block while vim starts, so turn it on after the first screen
 let g:gitgutter_enabled = 0
