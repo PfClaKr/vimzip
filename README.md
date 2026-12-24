@@ -121,13 +121,14 @@ command. Each of the reading and typing aids can be turned off: `g:vimzip_autopa
 `g:vimzip_word_highlight`, `g:vimzip_indent_guides`, `g:vimzip_bracket_colors`, `g:vimzip_sticky`
 (`= 0`).
 
-C/C++ projects built with CMake get their include paths and defines from it: when the project has
-no `compile_commands.json` of its own, vimzip configures it in the background (into its cache, the
-project folder stays as it is) the first time a C/C++ file opens, and again after a `CMakeLists.txt`
-is saved. If CMake fails (a missing package), the project's folders with headers are used instead
-and `:CMake` tries again; so are they for projects without CMake (as VSCode's default include path
-does). A project's own `compile_commands.json` always comes first. `let g:vimzip_cmake = 0` turns
-this off.
+C/C++ projects built with CMake get their include paths and defines from it: when the project has no
+`compile_commands.json` of its own, vimzip configures it in the background (into its cache, the
+project folder stays as it is) the first time a C/C++ file opens, and again when a file CMake reads
+(`CMakeLists.txt`, `*.cmake`, `config.h.in`) is saved or changed by a `git pull`. If CMake fails (a
+missing package), what it found before is kept, else the project's folders with headers are used
+instead, and `:CMake` tries again; so are they for projects without CMake (as VSCode's default
+include path does). A project's own `compile_commands.json` always comes first.
+`let g:vimzip_cmake = 0` turns this off.
 
 ## Update and uninstall
 

@@ -38,6 +38,7 @@ enddef
 # an entry for each folder with headers but no source: a copy of the nearest source folder's; how
 # many were added
 export def Headers(root: string, db: list<any>): number
+  var sources = Unity(db)
   # (from sources in the project's main language: a C++ header copying a C test's flags was C)
   var cxx = '\.\(cc\|cpp\|cxx\|c++\|C\|mm\)$'
   var ncxx = 0
@@ -95,5 +96,32 @@ export def Headers(root: string, db: list<any>): number
     add(db, e)
     added += 1
   endfor
-  return added
+  return added + sources
+enddef
+
+# a unity build (UNITY_BUILD in CMake) lists only the files CMake made of several sources each: an
+# entry for each of those sources, which else had no flags ("file not found" at their #includes)
+def Unity(db: list<any>): number
+  var more: list<any> = []
+  for e in db
+    var name = e.file[0] == '/' ? e.file : e.directory .. '/' .. e.file
+    if name !~# '/Unity/unity_\d\+_\w\+\.\w\+$' || !filereadable(name)
+      continue
+    endif
+    for l in readfile(name)
+      var source = matchstr(l, '^#include "\zs/.*\ze"$')
+      if source != ''
+        var c = deepcopy(e)
+        if has_key(c, 'command')
+          c.command = substitute(c.command, '\V' .. escape(e.file, '\'), escape(shellescape(source), '&\'), 'g')
+        elseif has_key(c, 'arguments')
+          map(c.arguments, (_, v) => v ==# e.file ? source : v)
+        endif
+        c.file = source
+        add(more, c)
+      endif
+    endfor
+  endfor
+  extend(db, more)
+  return len(more)
 enddef

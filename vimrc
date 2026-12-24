@@ -1008,9 +1008,28 @@ function! s:CMake(buf) abort
   if filereadable(dir . '/compile_commands.json')
     call s:CMakeUse(a:buf, dir)
   endif
-  if !filereadable(dir . '/compile_commands.json') || getftime(root . '/CMakeLists.txt') > getftime(dir . '/compile_commands.json')
+  if s:CMakeStale(root, dir)
     call s:CMakeConfigure(root, dir)
   endif
+endfunction
+" whether the project changed since CMake last read it (looked at once a session: git pull, another
+" editor; what is saved here is s:CMakeSaved's), any of the files it is made of: a folder's own
+" CMakeLists.txt that came with git pull went unnoticed
+function! s:CMakeStale(root, dir) abort
+  if has_key(s:cmake, a:root) && has_key(s:cmake[a:root], 'cmake')
+    return 0
+  endif
+  let read = filereadable(a:dir . '/vimzip-read') ? str2nr(get(readfile(a:dir . '/vimzip-read'), 0, '')) : 0
+  if !read || !filereadable(a:dir . '/compile_commands.json')
+    return 1
+  endif
+  for f in vimzip#cmake#inputs(a:dir) + [a:root . '/CMakeLists.txt']
+    if getftime(f) > read
+      return 1
+    endif
+  endfor
+  let s:cmake[a:root] = {'cmake': 1}
+  return 0
 endfunction
 function! s:CMakeUse(buf, dir) abort
   " (the project's own compile_commands.json, if it has one, still comes first)
@@ -1030,31 +1049,59 @@ function! s:CMakeEnv() abort
   return $CMAKE_POLICY_VERSION_MINIMUM ==# '' ? {'CMAKE_POLICY_VERSION_MINIMUM': '3.5'} : {}
 endfunction
 function! s:CMakeConfigure(root, dir) abort
-  if job_status(get(get(s:cmake, a:root, {}), 'job', test_null_job())) ==# 'run'
+  if has_key(get(s:cmake, a:root, {}), 'cmake') && job_status(get(s:cmake[a:root], 'job', test_null_job())) ==# 'run'
+    let s:cmake[a:root].again = 1  " (saved once more while it ran: what it read is old, see s:CMakeDone)
     return
   endif
   call mkdir(a:dir, 'p')
+  call vimzip#cmake#ask(a:dir)
+  " (one that never came to its end starts over: what it had found and not found was kept)
+  if !filereadable(a:dir . '/vimzip-made')
+    call delete(a:dir . '/CMakeCache.txt')
+  endif
+  let gen = filereadable(a:dir . '/CMakeCache.txt') ? '' : vimzip#cmake#generator()
   let log = a:dir . '/vimzip-cmake.log'
-  let cmd = (s:lite ? ['nice', '-n', '10'] : []) + ['cmake', '-S', a:root, '-B', a:dir,
-        \ '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON', '-Wno-dev']
-  let s:cmake[a:root] = {'job': job_start(cmd, {'in_io': 'null', 'out_io': 'file', 'out_name': log,
+  let cmd = (s:lite ? ['nice', '-n', '10'] : []) + ['cmake', '-S', a:root, '-B', a:dir] + (gen ==# '' ? [] : ['-G', gen])
+        \ + ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON', '-Wno-dev']
+  let s:cmake[a:root] = {'cmake': 1, 'at': localtime(), 'job': job_start(cmd, {'in_io': 'null', 'out_io': 'file', 'out_name': log,
         \ 'err_io': 'out', 'env': s:CMakeEnv(), 'exit_cb': {_, status -> s:CMakeDone(a:root, a:dir, status)}})}
 endfunction
 function! s:CMakeDone(root, dir, status) abort
-  let made = a:status == 0 && filereadable(a:dir . '/compile_commands.json')
-  if !made
+  if has_key(get(s:cmake, a:root, {}), 'again')
+    unlet s:cmake[a:root].again
+    call timer_start(0, {-> s:CMakeConfigure(a:root, a:dir)})
+    return
+  endif
+  let ran = has_key(get(s:cmake, a:root, {}), 'cmake')
+  if ran
+    " (when it began to read, noted at the end: vim quit before that stops it, and the next one starts it)
+    call writefile([s:cmake[a:root].at], a:dir . '/vimzip-read')
+  endif
+  if a:status != 0 || !filereadable(a:dir . '/compile_commands.json')
+    " (what it made before stays: a mistake in a CMakeLists.txt lost every file its flags until it
+    " was mended)
+    let kept = filereadable(a:dir . '/vimzip-made') && filereadable(a:dir . '/compile_commands.json')
     " (a package it needs is missing, ...): the project's folders with headers instead, as VSCode
     " does without one (${workspaceFolder}/**); :CMake tries again
-    let guessed = s:GuessIncludes(a:root, a:dir)
+    if !kept
+      call delete(a:dir . '/vimzip-made')
+    endif
+    let guessed = !kept && s:GuessIncludes(a:root, a:dir)
     " (in full in :messages; on the screen cut to its width: this comes while typing, and a longer
     " line stopped it at "Press ENTER")
+    let log = a:dir . '/vimzip-cmake.log'
+    let why = get(filter(vimzip#cmake#errors(filereadable(log) ? readfile(log) : [], a:root), 'v:val =~# ":\\d\\+: error:"'), 0, '')
+    let why = stridx(why, a:root . '/') == 0 ? why[len(a:root) + 1 :] : why
     let msg = 'CMake could not configure ' . fnamemodify(a:root, ':~') . (guessed ? ' (include paths guessed)' : '')
           \ . ': see ' . fnamemodify(a:dir, ':~') . '/vimzip-cmake.log, :CMake to retry'
-    silent echomsg msg
-    call s:Say(msg, 'WarningMsg')
+    " (not :silent, which keeps it out of :messages; vim cuts it to the line itself, shortmess' T)
+    echomsg msg
+    call s:Say(why ==# '' ? msg : 'CMake: ' . why, 'WarningMsg')
     if !guessed
       return
     endif
+  elseif ran
+    call writefile([], a:dir . '/vimzip-made')
   endif
   call s:HeaderEntries(a:root, a:dir . '/compile_commands.json')
   let again = []
@@ -1122,8 +1169,17 @@ function! s:CMakeSaved(file) abort
     return
   endif
   let root = s:CMakeRoot(a:file)
+  if root ==# '' || !get(g:, 'vimzip_cmake', 1) || !executable('cmake')
+    return
+  endif
   let dir = s:CMakeDir(root)
-  if root !=# '' && get(g:, 'vimzip_cmake', 1) && filereadable(dir . '/CMakeCache.txt')
+  if a:file =~# '\.in$' && index(vimzip#cmake#inputs(dir), a:file) < 0
+    return
+  endif
+  " (or one whose files use what vimzip guessed, before it had a CMakeLists.txt)
+  if filereadable(dir . '/CMakeCache.txt') || !empty(filter(getbufinfo({'bufloaded': 1}),
+        \ 'stridx(v:val.name, root . "/") == 0 && !empty(getbufvar(v:val.bufnr, "ale_c_build_dir_names"))
+        \ && getbufvar(v:val.bufnr, "&filetype") =~# "^\\(c\\|cpp\\|objc\\|objcpp\\|cuda\\)$"'))
     call s:CMakeConfigure(root, dir)
   endif
 endfunction
@@ -1131,6 +1187,9 @@ function! s:CMakeHere() abort
   let root = s:CMakeRoot(expand('%:p'))
   if root ==# ''
     call s:Say('No CMakeLists.txt above this file')
+    return
+  elseif !executable('cmake')
+    call s:Say('CMake is not installed (your system''s package manager, or pipx install cmake)', 'WarningMsg')
     return
   endif
   call s:CMakeConfigure(root, s:CMakeDir(root))
@@ -1164,7 +1223,7 @@ augroup vimzip_cmake
   autocmd FileType c call s:CppHeader()
   autocmd FileType c,cpp,objc,objcpp,cuda if get(s:, 'bar_on', 0) | call s:CMake(str2nr(expand('<abuf>')))
         \ | else | call add(s:cmake_later, str2nr(expand('<abuf>'))) | endif
-  autocmd BufWritePost CMakeLists.txt,*.cmake call s:CMakeSaved(expand('<afile>:p'))
+  autocmd BufWritePost CMakeLists.txt,*.cmake,*.in call s:CMakeSaved(expand('<afile>:p'))
 augroup END
 
 " tags for the system headers the current C/C++ file includes (via cc -M)
@@ -8372,7 +8431,9 @@ function! s:Info() abort
       let log = ours . '/vimzip-cmake.log'
       let ok = filereadable(log) && match(readfile(log), 'Build files have been written') >= 0
       echo 'include paths: ' . (root ==# '' ? 'guessed (folders with headers, no CMake)'
-            \ : ok ? 'from CMake' : 'guessed (CMake failed, see ' . fnamemodify(log, ':~') . ', :CMake retries)')
+            \ : ok ? 'from CMake'
+            \ : filereadable(ours . '/vimzip-made') ? 'from CMake (its last run failed, see ' . fnamemodify(log, ':~') . ', :CMake retries)'
+            \ : 'guessed (CMake failed, see ' . fnamemodify(log, ':~') . ', :CMake retries)')
     else
       echo 'include paths: none found yet (' . (root ==# '' ? 'no CMakeLists.txt' : 'CMake not run') . ')'
     endif
