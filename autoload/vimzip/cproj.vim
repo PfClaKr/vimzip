@@ -6,14 +6,25 @@ def Dir(f: string): string
   return at > 0 ? strpart(f, 0, at) : fnamemodify(f, ':h')
 enddef
 
+# the C library's own headers, as a project may have one too (a stdint.h for MSVC, its own math.h)
+const LIBC = 'assert complex ctype dirent errno fcntl features fenv float getopt grp iconv inttypes iso646 '
+  .. 'langinfo limits locale malloc math memory netdb poll pthread pwd regex sched search semaphore setjmp '
+  .. 'signal spawn stdalign stdarg stdatomic stdbool stddef stdint stdio stdlib stdnoreturn string strings '
+  .. 'syslog termios tgmath threads time uchar unistd wchar wctype'
+const libc = split(LIBC)->reduce((d: dict<bool>, n: string): dict<bool> => extend(d, {[n .. '.h']: true}), {})
+
 # a compile_commands.json's entries: one for each source folder, with the folders that hold headers
 # (and their parents, for "lib/x.h") as include paths; none when there are too many to guess from
 export def Guess(root: string, files: list<string>): list<dict<any>>
   var incs: dict<bool> = {}
   var dirs: dict<string> = {}
+  var after: dict<bool> = {}
   for f in files
     if f =~? '\.\(h\|hh\|hpp\|hxx\|inl\)$'
       var d = Dir(f)
+      if has_key(libc, strpart(f, len(d) + 1))
+        after[d] = true
+      endif
       if !has_key(incs, d)
         incs[d] = true
         if stridx(Dir(d), root) == 0
@@ -30,7 +41,13 @@ export def Guess(root: string, files: list<string>): list<dict<any>>
   if len(dirs) > 2000
     return []
   endif
-  var flags = mapnew(sort(keys(incs)), (_, v) => '-I' .. v)
+  # (a folder with a header named as one of the system's: for #include "x.h" only, and else after the
+  # system's folders. As the others it gave <stdint.h> from jemalloc's msvc_compat, and every file of
+  # redis 18 errors)
+  var flags = mapnew(filter(sort(keys(incs)), (_, v) => !has_key(after, v)), (_, v) => '-I' .. v)
+  for d in sort(keys(after))
+    extend(flags, ['-iquote', d, '-idirafter', d])
+  endfor
   return mapnew(values(dirs), (_, f): dict<any> => ({directory: root, file: f,
     arguments: [f =~? '\.c$' ? 'cc' : 'c++'] + flags + ['-c', f]}))
 enddef
