@@ -351,6 +351,27 @@ def Pad(s: string, width: number): string
   return s .. repeat(' ', width - strwidth(s))
 enddef
 
+# text with its HTML names (&lt;) as what they mean
+def Plain(s: string): string
+  return substitute(s, '&\(\a\+\|#\d\+\|#x\x\+\);', (m) => m[1][0] != '#' ? get(entities, m[1], m[0])
+    : nr2char(m[1][1] ==? 'x' ? str2nr(m[1][2 :], 16) : str2nr(m[1][1 :])), 'g')
+enddef
+
+# a line of a code block, going on in the next where it is longer than the preview is wide
+def CodeLine(lines: list<string>, props: list<any>, ind: string, text: string, width: number)
+  var code = text
+  var room = max([10, width - len(ind) - 2])
+  while true
+    var k = strwidth(code) > room ? max([1, Fits(code, room)]) : len(code)
+    add(lines, Pad(ind .. '  ' .. strpart(code, 0, k), width))
+    add(props, [len(lines), len(ind) + 1, len(lines[-1]) - len(ind), 'vimzip_md_block'])
+    code = strpart(code, k)
+    if code == ''
+      break
+    endif
+  endwhile
+enddef
+
 # [lines, marks [line, column, length, type], the line each source line is at, fenced code [language,
 # first line, last line]]. Pictures(line, lines so far): a line of pictures alone drawn, its [lines,
 # marks], or [] for text
@@ -362,12 +383,35 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
   var in_code = -2
   var bullets: list<number> = []
   var alert = ''
+  # the list items a line can be in, as [the column of their text, the one it is drawn at]; and
+  # whether HTML goes on (until an empty line)
+  var items: list<list<number>> = []
+  var html = false
   var i = 0
   var n = len(src)
+  # (the settings a site's pages begin with, --- to ---: not shown, as in VSCode; they were a paragraph)
+  if n > 2 && src[0] =~ '^---\s*$' && src[1] =~ '^\%(#\|[[:alnum:]_][^:]*:\%(\s\|$\)\)'
+    var end = match(src, '^\%(---\|\.\.\.\)\s*$', 1)
+    if end > 0
+      map = repeat([1], end + 1)
+      i = end + 1
+      while i < n && src[i] !~ '\S'
+        add(map, 1)
+        i += 1
+      endwhile
+    endif
+  endif
   while i < n
     var t = src[i]
     add(map, len(lines) + 1)
     alert = t =~ '^\s*>' ? alert : ''
+    html = t =~ '\S' && (html || t =~ '^\s\{,3}</\=\a')
+    var at = strwidth(Untab(matchstr(t, '^\s*')))
+    if t =~ '\S'
+      while !empty(items) && at < items[-1][0]
+        remove(items, -1)
+      endwhile
+    endif
     # an HTML comment, and lines of tags alone (<p align="center">, </div>, <details>): not shown
     if t =~ '^\s*<!--'
       while src[i] !~ '-->' && i + 1 < n
@@ -376,6 +420,34 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
       endwhile
       i += 1
       continue
+    endif
+    # <pre>: a code block, its tags left out (its lines were joined into one paragraph)
+    if t =~? '^\s*<pre\>'
+      var end = i
+      while end < n && src[end] !~? '</pre>'
+        end += 1
+      endwhile
+      if end < n
+        var text = substitute(join(src[i : end], "\n"), '\c</pre>.*', '', '')
+        var lang = tolower(matchstr(text, '\c^\s*<pre\_[^>]*>\=\_s*\%(<code\)\=\_[^>]\{-}\%(language-\|lang="\)\zs[^" >]\+'))
+        var code = split(Plain(substitute(text, '</\=\a\_[^>]*>', '', 'g')), "\n", true)
+        while len(code) > 1 && code[0] !~ '\S'
+          remove(code, 0)
+        endwhile
+        while len(code) > 1 && code[-1] !~ '\S'
+          remove(code, -1)
+        endwhile
+        var first = len(lines) + 1
+        for l in code
+          CodeLine(lines, props, '', Untab(Cap(l, 2000)), width)
+        endfor
+        add(codes, [lang, first, len(lines)])
+        for k in range(1, end - i)
+          add(map, min([first + k, len(lines)]))
+        endfor
+        i = end + 1
+        continue
+      endif
     endif
     if t =~ '^\s*<' && t !~? '<img\s\|^\s*<https\=:' && substitute(t, '<[^>]*>', '', 'g') !~ '\S'
       i += 1
@@ -400,16 +472,7 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
         # (a line longer than the block goes on in the next, the block's shade kept)
         # (a code line of a minified file: its start)
         var code = Untab(Cap(substitute(src[i], '^' .. ind, '', ''), 2000))
-        var room = max([10, width - len(ind) - 2])
-        while true
-          var k = strwidth(code) > room ? max([1, Fits(code, room)]) : len(code)
-          add(lines, Pad(ind .. '  ' .. strpart(code, 0, k), width))
-          add(props, [len(lines), len(ind) + 1, len(lines[-1]) - len(ind), 'vimzip_md_block'])
-          code = strpart(code, k)
-          if code == ''
-            break
-          endif
-        endwhile
+        CodeLine(lines, props, ind, code, width)
         i += 1
       endwhile
       add(codes, [lang, first, len(lines)])
@@ -462,8 +525,9 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
       i += 1
       continue
     endif
-    # (a code block indented by four)
-    if t =~ '^\(    \|\t\)' && (empty(lines) || lines[-1] == '' || in_code == i - 1)
+    # (a code block indented by four, from the text of the list item it is in: the second paragraph of an
+    # item, and a list in one after an empty line, were shown as code; so was the <img> of a <picture>)
+    if t =~ '\S' && at >= 4 + (empty(items) ? 0 : items[-1][0]) && !html && (empty(lines) || lines[-1] == '' || in_code == i - 1)
       add(lines, Pad(Untab(Cap(t, 2000)), width))
       add(props, [len(lines), 1, len(lines[-1]), 'vimzip_md_block'])
       in_code = i
@@ -513,6 +577,9 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
     elseif !empty(o)
       lead = o[1] .. o[2] .. ' '
       body = o[3]
+    elseif t !~ '^\s*>'
+      lead = repeat(' ', empty(items) ? 0 : items[-1][1])
+      body = trim(t, " \t", 1)
     else
       var q = matchlist(t, '^\(\s*>\+\)\s\=\(.*\)$')
       if !empty(q)
@@ -520,6 +587,11 @@ export def Render(src: list<string>, width: number, Pictures: func): list<any>
         lead = repeat('▎ ', quote)
         body = q[2]
       endif
+    endif
+    if !empty(li)
+      var mark = matchstr(t, '^\s*\%([-*+]\|\d\{1,9}[.)]\)')
+      var text = strwidth(Untab(matchstr(t, '^' .. repeat('.', strchars(mark)) .. '\s*')))
+      add(items, [text > at + strwidth(trim(mark)) + 4 ? at + strwidth(trim(mark)) + 1 : text, strwidth(lead)])
     endif
     # (<summary> of <details>: what opens it)
     body = substitute(body, '\c^\s*<summary>', '▸ ', '')
