@@ -87,6 +87,8 @@ enddef
 type Open = list<any>
 const Start = '\C^\%(import\|export\|const\|let\|var\|function\|class\|async\|interface\|type\|enum\|abstract\|declare\|namespace\)\>'
       .. '\|^[[:alnum:]_$.]\+\%((\| = \)'
+# an operator at a line's end: it goes on in the next
+const Going = '\%(&&\|||\|??\|[^+]+\|[^-]-\|\s[*/%|&]\)$'
 # where the next character that says something is
 const Next = {'E': '[<{]', 'T': '["''{/<>]', '`': '[`$\\]', '': '[]["''`/(){}<]'}
 # as read last: the lines from the first on, and what was open after each
@@ -244,6 +246,26 @@ def Sibling(sign: string, start: number, at: number, p: number, depth: number): 
   return -1
 enddef
 
+# whether it is an "if (...)" or "else" alone, its statement on the next line
+def Header(before: string): bool
+  if before =~# '^\%(}\s*\)\?else$'
+    return true
+  endif
+  var from = matchend(before, '\C^\%(}\s*\)\?\%(else\s\+\)\?\%(if\|for\|for\s\+await\|while\)\s*(')
+  if from < 0 || before !~ ')$'
+    return false
+  endif
+  var text = substitute(strpart(before, from), '\(["''`]\)\%(\\.\|\1\@!.\)*\1', '', 'g')
+  var depth = 1
+  for c in split(text, '\zs')
+    if depth == 0
+      return false
+    endif
+    depth += c ==# '(' ? 1 : c ==# ')' ? -1 : 0
+  endfor
+  return depth == 0
+enddef
+
 # the indent of a line by what it is in, -1 when that does not say
 def Inside(lnum: number): number
   if lnum < 2
@@ -277,7 +299,7 @@ def Inside(lnum: number): number
   var step = shiftwidth()
   # the last line of code before it
   var p = lnum - 1
-  while p > start && trim(read[p - start]) =~ '^\%($\|//\|/\*.*\*/$\|\*\)'
+  while p > start && trim(read[p - start]) =~ '^\%($\|//\|/\*\%(.*\*/\s*\S\)\@!\|\*\)'
     p -= 1
   endwhile
   var before = substitute(trim(read[p - start]), '\s*\%(//[^''"`]*\|/\*[^*]*\*/\)$', '', '')
@@ -303,7 +325,7 @@ def Inside(lnum: number): number
   if at > start && opener !~ '^\s*[])}]' && len(after[at - start - 1]) >= len(open)
     from = after[at - start - 1][len(open) - 1][1]
   endif
-  var own = indent(from) + (kind !=# '' && &expandtab && opener =~ '^\s*[?:|] ' ? 2 : 0)
+  var own = indent(from) + (kind !=# '' && opener =~ '^\s*[?:|] ' ? (&expandtab ? 2 : step) : 0)
   if line =~ '^[])}]' || kind ==# '<' && line =~ '^>'
     return kind ==# '' ? -1 : own
   endif
@@ -336,17 +358,17 @@ def Inside(lnum: number): number
   elseif before =~ '[;}]$' || kind !=# '' && before =~ ',$'
         && !(kind ==# '{' && opener =~# '\%()\|=>\|\<\%(else\|try\|do\|finally\)\)\s*{$')
     return base
-  elseif before =~ '\%(&&\|||\|??\|[^+]+\)$'
+  elseif before =~ Going
     if kind ==# '(' && opener =~# '\%(^\|[^[:alnum:]_$)\]>]\|\<\%(if\|while\|return\|switch\)\s*\)($'
       return base
     endif
     var q = prevnonblank(p - 1)
-    return indent(p) + (q > at && read[q - start] =~ '\%(&&\|||\|??\|[^+]+\|=>\|[=:]\)$' ? 0 : step)
+    return indent(p) + (q > at && (read[q - start] =~ Going || read[q - start] =~ '\%(=>\|[=:]\)$') ? 0 : step)
   elseif kind ==# '' || kind ==# '{'
     # a statement without its ";"
-    if before =~# '^\%(}\s*\)\?\%(if\|else\|for\|while\)\>.*\%()\|\<else\)$'
+    if Header(before)
       return indent(p) + step
-    elseif before =~ '[[:alnum:]_$''"`\])]$' && line !~# '^\%([^[:alnum:]_$''"`@#]\|in\>\|instanceof\>\)'
+    elseif before =~ '\%([[:alnum:]_$''"`\])>]\|++\|--\)$' && line !~# '^\%(/[/*]\|!=\@!\)\@!\%([^[:alnum:]_$''"`@#]\|in\>\|instanceof\>\)'
           && !(before =~ '^[^])}].*)$' && p > start && len(after[p - start - 1]) > len(open))
       return base
     endif
