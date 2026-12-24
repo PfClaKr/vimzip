@@ -45,3 +45,32 @@ def! gitgutter#diff#process_hunks(bufnr: number, hunks: list<list<number>>): lis
   gitgutter#utility#setbufvar(bufnr, 'summary', [summary[0] + added, summary[1] + modified, summary[2] + removed])
   return lines
 enddef
+
+" a file all new to git, with something in it: it may be one renamed (see gitgutter#utility#base_path)
+let s:Handler = funcref('gitgutter#diff#handler')
+function! gitgutter#diff#handler(bufnr, diff) abort
+  call s:Handler(a:bufnr, a:diff)
+  if !bufexists(a:bufnr) || gitgutter#utility#getbufvar(a:bufnr, 'renamed_asked', 1)
+    return
+  endif
+  call gitgutter#utility#setbufvar(a:bufnr, 'renamed_asked', 1)
+  let hunks = gitgutter#hunk#hunks(a:bufnr)
+  if len(hunks) == 1 && hunks[0][0] == 0 && hunks[0][1] == 0 && hunks[0][2] == 1
+    let out = []
+    call job_start(['sh', '-c', gitgutter#git(a:bufnr) . ' -c core.quotePath=false diff --diff-filter=R --name-status'],
+          \ {'out_cb': {_, l -> add(out, l)}, 'err_io': 'null', 'in_io': 'null', 'close_cb': {_ -> s:Renamed(a:bufnr, out)}})
+  endif
+endfunction
+function! s:Renamed(bufnr, lines) abort
+  if !bufexists(a:bufnr) || !gitgutter#utility#has_repo_path(a:bufnr)
+    return
+  endif
+  let path = gitgutter#utility#repo_path(a:bufnr, 0)
+  for l in a:lines
+    let [_, from, to; _] = split(l, "\t") + ['', '', '']
+    if to ==# path
+      call gitgutter#utility#setbufvar(a:bufnr, 'basepath', ':' . from)
+      call gitgutter#process_buffer(a:bufnr, 1)
+    endif
+  endfor
+endfunction

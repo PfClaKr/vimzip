@@ -20,11 +20,46 @@ endfunction
 
 " a file in conflict is compared with our side of it here too, as in async.vim (Space gu, undoing a
 " change, stopped at E684)
-let s:System = funcref('gitgutter#utility#system')
+" (and the code of the command before is put back only where this one's is another: with sh -c 'exit 0'
+" after each, every command was two)
 function! gitgutter#utility#system(cmd, ...) abort
   let m = matchlist(a:cmd, '^(\(.\{-} show --textconv \):\(.\{-} > \S\+\)\( || exit 0) && (.*\)$')
   let cmd = empty(m) ? a:cmd : '(' . m[1] . ':' . m[2] . ' 2>/dev/null || ' . m[1] . ':2:' . m[2] . m[3]
-  return call(s:System, [cmd] + a:000)
+  call gitgutter#debug#log(cmd, a:000)
+  let [before, sh] = [v:shell_error, [&shell, &shellcmdflag, &shellredir]]
+  if &shell !=# 'sh'
+    set shell=sh shellcmdflag=-c shellredir=>%s\ 2>&1
+  endif
+  try
+    silent let out = call('system', [cmd] + a:000)
+    let code = v:shell_error
+    if code != before
+      silent call system('exit ' . before)
+    endif
+  finally
+    if sh[0] !=# 'sh'
+      let [&shell, &shellcmdflag, &shellredir] = sh
+    endif
+  endtry
+  return [out, code]
+endfunction
+
+" (git -c is from 2010: asked of git with a command of its own, 7 ms as vim started)
+function! gitgutter#utility#git_supports_command_line_config_override() abort
+  return 1
+endfunction
+
+" the name a file has in git's index. A file renamed since is there under its new name too (git mv), or
+" not at all, except after git add -N: then git was to compare the whole work tree for the renamed
+" files, at each file opened, and vim waited for it (10 ms, more in a large project). Asked now only
+" of a file that git knows as empty, in the background: see gitgutter#diff#handler
+let s:BasePath = funcref('gitgutter#utility#base_path')
+function! gitgutter#utility#base_path(bufnr) abort
+  if gitgutter#utility#getbufvar(a:bufnr, 'basepath', '') ==# '' && gitgutter#utility#get_diff_base(a:bufnr) ==# ''
+    call gitgutter#utility#setbufvar(a:bufnr, 'basepath', ':' . gitgutter#utility#repo_path(a:bufnr, 0))
+    call gitgutter#utility#setbufvar(a:bufnr, 'renamed_asked', 0)
+  endif
+  return s:BasePath(a:bufnr)
 endfunction
 
 " a file git was told to leave alone (git update-index --assume-unchanged) has no changes to stage,
