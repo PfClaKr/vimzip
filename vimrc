@@ -45,7 +45,12 @@ let g:loaded_netrw = 1
 let g:loaded_netrwPlugin = 1
 " vim's plugins no one here uses (vimball archives, :GLVS, LogiPat, :TOhtml): not loaded at start
 let [g:loaded_vimballPlugin, g:loaded_getscriptPlugin, g:loaded_logiPat, g:loaded_rrhelper] = [1, 1, 1, 1]
-let g:loaded_2html_plugin = 1
+let g:loaded_2html_plugin = 'vim'
+" (but read when it is asked for, and netrw's commands open the tree: "Not an editor command" they said)
+command! -range=% -bar TOhtml call tohtml#Convert2HTML(<line1>, <line2>)
+for s:k in ['Explore', 'Sexplore', 'Vexplore', 'Lexplore', 'Texplore']
+  execute 'command! -bar -bang -nargs=? -complete=dir' s:k 'call s:Explore(<q-args>)'
+endfor
 " the plugins the first screen has no use for are read right after it is drawn, before any key is
 " (see s:Later): a third of the time until the file showed. Not where a command on the command line
 " may be one of theirs (-c, +cmd, -S), nor the tree when a folder is opened. (Which wait is set at the
@@ -3850,6 +3855,16 @@ function! s:TreeArg(path) abort
   return fnameescape(substitute(a:path, "'", "''", 'g'))
 endfunction
 " the tree on a file or folder, opened if it is not
+function! s:Explore(dir) abort
+  if a:dir !=# '' && !isdirectory(expand(a:dir))
+    call s:Say('No such folder: ' . a:dir, 'WarningMsg')
+  elseif a:dir ==# '' && &buftype ==# '' && filereadable(expand('%'))
+    call s:TreeFind(expand('%:p'))
+  else
+    execute 'NERDTree' s:TreeArg(a:dir ==# '' ? getcwd() : fnamemodify(expand(a:dir), ':p'))
+    NERDTreeFocus
+  endif
+endfunction
 function! s:TreeFind(path) abort
   let find = 'silent! NERDTreeFind ' . s:TreeArg(a:path)
   execute find
