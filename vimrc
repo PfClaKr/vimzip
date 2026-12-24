@@ -1602,9 +1602,21 @@ let g:gutentags_file_list_command = 'vimzip-files'
 let g:gutentags_ctags_extra_args = ['--extras=-{anonymous}']
 " gutentags hands a saved file's path to a shell script inside quotes: a ' in the name broke the
 " script (the project's tags stopped updating) and a $ named another file. Those files wait for the
-" next full index (which reads the file list from a file).
-function! VimzipTagsFor(path) abort
+" next full index (which reads the file list from a file, see autoload/gutentags/ctags.vim), but in
+" them too the project's symbols are there: Space ft was empty in $id.tsx
+function! VimzipTagsName(path) abort
   return a:path !~# '[''"$`\\]'
+endfunction
+function! VimzipTagsFor(path) abort
+  if !VimzipTagsName(a:path)
+    try
+      let b:gutentags_root = gutentags#get_project_root(fnamemodify(a:path, ':h'))
+    catch /^gutentags/
+      return 0
+    endtry
+    return VimzipTagsName(b:gutentags_root)
+  endif
+  return 1
 endfunction
 let g:gutentags_init_user_func = 'VimzipTagsFor'
 " (its own looks in the folder's name for wildcards: E220 as a file opened in a template's folder,
@@ -2151,7 +2163,7 @@ function! s:Tags(query, bang) abort
   let files = map(tagfiles(), 'fnamemodify(v:val, ":p")')
   if empty(files)
     " (fzf.vim asked to write a tags file in the project)
-    call s:Say(!VimzipTagsFor(getcwd()) ? 'No symbols: none are kept in a folder with '' " $ ` or \ in its name'
+    call s:Say(!VimzipTagsName(getcwd()) ? 'No symbols: none are kept in a folder with '' " $ ` or \ in its name'
           \ : gutentags#inprogress() == [] ? 'No symbols: they are kept for projects (folders with git)'
           \ : 'The project''s symbols are still being read: again in a moment', 'WarningMsg')
     return
