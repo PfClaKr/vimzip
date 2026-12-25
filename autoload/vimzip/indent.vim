@@ -765,6 +765,20 @@ enddef
 # C and C++: vim indents what is in a namespace, and public: and case by a step; most code does not,
 # and each new line in it was off. As the file does it, or else as its .clang-format says, for a file
 # with no 'cinoptions' set. (When the first line is indented, and again when the step is another.)
+# (functions of their own, here and below, not lambdas with lines in { }: vim takes those, read as a key
+# is typed, for a message to be read, and waited a second at the first o in a C file)
+def Vote(votes: dict<dict<number>>, what: string, n: number)
+  votes[what][n] = get(votes[what], n, 0) + 1
+enddef
+def Most(of: dict<number>): string
+  var best = ''
+  for [n, count] in items(of)
+    if best ==# '' || count > of[best]
+      best = n
+    endif
+  endfor
+  return best
+enddef
 export def Cstyle()
   var was = get(b:, 'vimzip_cstyle', [0, ''])
   if was[0] == shiftwidth() || &l:cinoptions !=# was[1]
@@ -776,9 +790,6 @@ export def Cstyle()
   var Width = (l: string): number => strdisplaywidth(matchstr(l, '^\s*'))
   # votes: what the file does, and how often
   var votes: dict<dict<number>> = {N: {}, g: {}, ':': {}, '(': {}, W: {}, '+': {}, i: {}}
-  var Vote = (what: string, n: number) => {
-    votes[what][n] = get(votes[what], n, 0) + 1
-  }
   var scope = -1  # the column of the last class
   var end = len(lines)
   for i in range(end)
@@ -801,22 +812,22 @@ export def Cstyle()
         endwhile
       endif
       if next < end && lines[next] !~ '^\s*}'
-        Vote('N', Width(lines[next]) > Width(l) ? 1 : 0)
+        Vote(votes, 'N', Width(lines[next]) > Width(l) ? 1 : 0)
       endif
     elseif l =~# '^\s*\%(template\s*<.*>\s*\)\?\%(class\|struct\)\>[^;]*$'
       scope = Width(l)
     elseif scope >= 0 && l =~# '^\s*\%(public\|protected\|private\)\s*:\%([^:]\|$\)' && Width(l) >= scope && Width(l) - scope <= 8
-      Vote('g', Width(l) - scope)
+      Vote(votes, 'g', Width(l) - scope)
     elseif l =~# '^\s*switch\s*(.*{\s*$' && lines[next] =~# '^\s*\%(case\>\|default\>\)'
-      Vote(':', Width(lines[next]) - Width(l))
+      Vote(votes, ':', Width(lines[next]) - Width(l))
     elseif l =~ '[^=!<>]=$' && lines[next] !~ '^\s*{'
-      Vote('+', Width(lines[next]) - Width(l))
+      Vote(votes, '+', Width(lines[next]) - Width(l))
     elseif l =~ '^\s*\S.*(.*)$' && lines[next] =~ '^\s*:\s*\w' && next == i + 1 && l !~ '?'
-      Vote('i', Width(lines[next]) - Width(l))
+      Vote(votes, 'i', Width(lines[next]) - Width(l))
     elseif l =~ '[(,]\s*$' && l =~ '(' && l !~ '["'']'
       if l =~ '($'
         if lines[next] !~ '^\s*)'
-          Vote('W', Width(lines[next]) - Width(l))
+          Vote(votes, 'W', Width(lines[next]) - Width(l))
         endif
       else
         # the bracket it stops in
@@ -825,24 +836,15 @@ export def Cstyle()
           text = substitute(text, '([^()]*)', (m) => repeat('x', strlen(m[0])), 'g')
         endwhile
         if text =~ '('
-          Vote('(', Width(lines[next]) == strdisplaywidth(strpart(text, 0, strridx(text, '(') + 1)) ? 1 : 0)
+          Vote(votes, '(', Width(lines[next]) == strdisplaywidth(strpart(text, 0, strridx(text, '(') + 1)) ? 1 : 0)
         endif
       endif
     endif
   endfor
-  var Most = (what: string): string => {
-    var best = ''
-    for [n, count] in items(votes[what])
-      if best ==# '' || count > votes[what][best]
-        best = n
-      endif
-    endfor
-    return best
-  }
   var style = ClangFormat()
   var does = {}
   for what in keys(votes)
-    does[what] = Most(what) !=# '' ? Most(what) : get(style, what, '')
+    does[what] = Most(votes[what]) ?? get(style, what, '')
   endfor
   var options = []
   if does.N ==# '0'
@@ -1096,6 +1098,12 @@ enddef
 const Goes = '\C\%(\%([^|]|\@!\|^\)=\|<-\|&&\|||\|<>\|++\|::\|\<and\|\<or\|\<\w\+:\|,\)$'
 const Alone = '\C^\%(else\|rescue\|catch\|after\)$'
 
+# the line that line l goes on from
+def From(l: number, at: number, block: bool): number
+  var above = prevnonblank(l - 1)
+  return above > at && getline(l) =~# '^\s*\%(when\>\||\s\)' ? above : above > at && Bare(getline(above)) =~ Goes && (block || Bare(getline(above)) !~ ',$') ? above : 0
+enddef
+
 export def Elixir(): number
   var step = shiftwidth()
   var p = prevnonblank(v:lnum - 1)
@@ -1147,23 +1155,18 @@ export def Elixir(): number
   if line =~# '^when\>'
     return indent(q) + (before =~ '^@' ? len(matchstr(before, '^@\w\+ ')) : 2 * step)
   endif
-  # the line that one goes on from
-  var From = (l) => {
-    var above = prevnonblank(l - 1)
-    return above > at && getline(l) =~# '^\s*\%(when\>\||\s\)' ? above : above > at && Bare(getline(above)) =~ Goes && (block || Bare(getline(above)) !~ ',$') ? above : 0
-  }
   if line =~ '^|\%(\s\|$\)'
-    return indent(q) + (before =~ '^|\s' || From(q) > 0 ? 0 : len(matchstr(before, '^@\w\+ ')) + step)
+    return indent(q) + (before =~ '^|\s' || From(q, at, block) > 0 ? 0 : len(matchstr(before, '^@\w\+ ')) + step)
   endif
   if before =~ Goes && (block || before !~ ',$')
     # (@spec f(a) ::)
     # (a || raise B, c: two steps)
-    var from = From(q)
+    var from = From(q, at, block)
     return indent(q) + (from > 0 && (before !~ ',$' || Bare(getline(from)) =~ ',$') && before !~ ':$' ? 0 : before =~ '^@\w\+ .*::$' ? len(matchstr(before, '^@\w\+ ')) + step
       : Bare(getline(q)) =~# '^\%(with\|for\|defstruct\) ' ? len(matchstr(getline(q), '\w\+ ')) : step)
   endif
-  while From(q) > 0
-    q = ElixirFirst(From(q))
+  while From(q, at, block) > 0
+    q = ElixirFirst(From(q, at, block))
   endwhile
   return indent(q)
 enddef

@@ -289,7 +289,7 @@ augroup vimzip_indent
         \ && expand('<afile>') !~# '^\a\+://' | execute 'normal! g`"' | endif
 augroup END
 set number cursorline signcolumn=yes scrolloff=5 showmatch
-set hidden autoread mouse=a belloff=all splitright splitbelow
+set hidden mouse=a belloff=all splitright splitbelow
 set laststatus=2 noshowmode showcmd noruler
 " (a terminal under 4 lines refuses the tab line: the settings above are kept all the same, and
 " the tab line comes once it is taller)
@@ -433,11 +433,31 @@ function! s:DiskChanged() abort
     call setbufvar(b, 'vimzip_disk_gone', 1)
     let msg = name . ' was deleted on disk (saving writes it again)'
   else
-    let v:fcs_choice = v:fcs_reason =~# '^\(changed\|mode\)$' && !getbufvar(b, '&modified') ? 'reload' : ''
+    let v:fcs_choice = v:fcs_reason !~# '^\(changed\|mode\)$' || getbufvar(b, '&modified') ? ''
+          \ : s:DiskOther(b) ? 'edit' : 'reload'
     return
   endif
   " (shown once vim may draw: not from inside the check)
   call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
+endfunction
+" whether it has other line ends or another encoding now (dos2unix, a formatter, a git checkout): vim
+" reads a changed file as the one it had, with a ^M at each line's end or its Hangul broken, and the
+" next save wrote the old ones back, or both mixed
+function! s:DiskOther(b) abort
+  let f = fnamemodify(bufname(a:b), ':p')
+  if getbufvar(a:b, '&binary') || !filereadable(f) || getfsize(f) > 3000000
+    return 0
+  endif
+  let [lines, dos] = [readfile(f, 'b'), getbufvar(a:b, '&fileformat') ==# 'dos']
+  let last = len(lines) > 1 && lines[-1] ==# '' ? -2 : -1
+  if !empty(lines) && (len(lines) > 1 || lines[0] !=# '')
+        \ && (match(lines[: last], dos ? '[^\r]$\|^$' : '\%(\r\)\@1<!$') >= 0) == dos
+    return 1
+  endif
+  " (all ASCII is all right in each)
+  let text = join(filter(lines, {_, l -> l =~# '[^\x00-\x7f]'}), "\n")
+  let utf8 = getbufvar(a:b, '&fileencoding') =~# '^\(utf-8\)\=$'
+  return text !=# '' && getbufvar(a:b, '&fileencoding') !~# '^ucs\|^utf-\(16\|32\)' && (list2str(str2list(text)) ==# text) != utf8
 endfunction
 " what the file was on disk when it was read or written here: [time, size, mode, its text's sum (not of
 " a big one: read again for it at each save)], to tell a file changed from one only touched
@@ -461,6 +481,8 @@ function! s:DiskSame(b) abort
 endfunction
 augroup vimzip_disk
   autocmd!
+  " ('autoread' reads it again without asking s:DiskChanged; big ones, a log, are left to it)
+  autocmd BufReadPost * if getfsize(expand('<afile>:p')) > 3000000 | setlocal autoread | endif
   autocmd FileChangedShell * call s:DiskChanged()
   autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed b:vimzip_disk_gone b:vimzip_disk_note
   autocmd BufReadPost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://'
@@ -2692,7 +2714,10 @@ function! s:BufMoved(b, new) abort
       if !edited && readblob(a:new) != bytes
         call writefile(bytes, a:new)
         call win_execute(w, 'noautocmd setlocal nomodified fileencoding=' . enc)
+        let ar = &g:autoread
+        set autoread
         execute 'silent! noautocmd checktime' b
+        let &g:autoread = ar
       endif
     endif
     if a:b.loaded
