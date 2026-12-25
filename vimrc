@@ -7035,13 +7035,21 @@ endfunction
 let s:broke = [0, 0]
 function! s:PairBreak() abort
   let l = line('.')
-  let rest = strpart(getline(l), col('.') - 1)
+  let [own, rest] = [strpart(getline(l), 0, col('.') - 1), strpart(getline(l), col('.') - 1)]
   call setline(l, '')
   call s:Indent(l, '', 1)
-  let n = len(getline(l))
-  call setline(l, getline(l) . rest)
-  call cursor(l, n + 1)
+  call s:TypeIndent(own, getline(l), rest)
   let s:broke = [bufnr(''), l]
+endfunction
+" the indent of the line, where Enter put another: typed, so that "." repeats it (0 Ctrl+d takes away
+" what Enter put there; not always, as vim does not indent again at a } or case typed after it)
+function! s:TypeIndent(own, lead, rest) abort
+  let l = line('.')
+  call setline(l, (a:own ==# a:lead ? a:lead : '') . a:rest)
+  call cursor(l, a:own ==# a:lead ? len(a:lead) + 1 : 1)
+  if a:own !=# a:lead
+    call feedkeys("0\<C-d>" . substitute(a:lead, '\t', "\<C-v>\t", 'g'), 'ni')
+  endif
 endfunction
 function! s:PairOwnLine() abort
   let l = line('.')
@@ -7065,6 +7073,8 @@ function! s:PairBlock(ch) abort
   call add(s:closers, s:PairPlace(a:ch, l + 1, len(line) - c + 1))
   if blank
     call s:Indent(l, '', 1)
+    call s:TypeIndent(before, getline(l), '')
+    return
   endif
   call cursor(l, len(getline(l)) + 1)
 endfunction
