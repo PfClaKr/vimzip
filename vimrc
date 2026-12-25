@@ -6776,6 +6776,7 @@ function! s:ReplaceList(find, with) abort
     return
   endif
   call s:EditWin()
+  let from = win_getid()
   execute 'botright' max([8, min([&lines / 2, len(matches) + 2])]) 'new'
   setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted nowrap nonumber nocursorline signcolumn=no nolist
   setlocal filetype=vimzipreplace
@@ -6783,7 +6784,7 @@ function! s:ReplaceList(find, with) abort
   let files = len(uniq(sort(map(copy(matches), 'v:val[0]'))))
   let head = printf('Replace "%s" with "%s": %s in %s.  Enter: replace  dd: leave one out  q: cancel',
         \ find, with, s:Count(len(matches), 'line'), s:Count(files, 'file'))
-  let b:vimzip_replace = {'find': find, 'with': with, 'head': head, 'at': {}}
+  let b:vimzip_replace = {'find': find, 'with': with, 'head': head, 'at': {}, 'from': from}
   call setline(1, head)
   let n = 1
   for [f, l, t] in matches
@@ -6818,8 +6819,14 @@ function! s:ReplaceList(find, with) abort
   setlocal nomodified
   call cursor(2, 1)
   nnoremap <buffer> <silent> <CR> :<C-u>call <SID>ReplaceApply()<CR>
-  nnoremap <buffer> <silent> q :<C-u>close<CR>
-  nnoremap <buffer> <silent> <Esc> :<C-u>close<CR>
+  nnoremap <buffer> <silent> q :<C-u>call <SID>ReplaceClose()<CR>
+  nnoremap <buffer> <silent> <Esc> :<C-u>call <SID>ReplaceClose()<CR>
+endfunction
+" (back to the file it was asked in: with the tree open the cursor went there)
+function! s:ReplaceClose() abort
+  let from = b:vimzip_replace.from
+  close
+  call win_gotoid(from)
 endfunction
 function! s:ReplaceApply() abort
   let [find, with, at] = [b:vimzip_replace.find, b:vimzip_replace.with, b:vimzip_replace.at]
@@ -6835,7 +6842,7 @@ function! s:ReplaceApply() abort
       let todo[f] = add(get(todo, f, []), lnum)
     endif
   endfor
-  close
+  call s:ReplaceClose()
   let pat = '\V\C' . escape(find, '\')
   let rep = escape(with, '\&~')
   let [done, files, failed] = [0, 0, []]
@@ -6871,7 +6878,8 @@ function! s:ReplaceApply() abort
         continue
       endtry
       if b > 0 && bufloaded(b)
-        execute 'checktime' b
+        " (its "file" 2L, 28B and the line below made two: Press ENTER)
+        execute 'silent checktime' b
       endif
     endif
     let files += done > before
