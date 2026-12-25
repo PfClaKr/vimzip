@@ -331,6 +331,15 @@ def Header(before: string): bool
   return depth == 0
 enddef
 
+# what a line begins in: E in a tag's content (JSX), see Open (for comment.vim here)
+export def Around(lnum: number): string
+  if lnum < 2
+    return ''
+  endif
+  Inside(lnum)
+  return asked != [bufnr(), lnum] || empty(after) || empty(after[-1]) ? '' : after[-1][-1][0]
+enddef
+
 # the indent of a line by what it is in, -1 when that does not say
 # (from: the first line of the code, in a <script>)
 def Inside(lnum: number, from = 0): number

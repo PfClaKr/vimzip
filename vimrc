@@ -98,6 +98,18 @@ function! s:Later() abort
   endfor
 endfunction
 packadd! comment
+" (its keys: see autoload/vimzip/comment.vim)
+if get(g:, 'comment_mappings', 1)
+  let g:comment_mappings = 0
+  nnoremap <silent> <expr> gc vimzip#comment#Toggle()
+  xnoremap <silent> <expr> gc vimzip#comment#Toggle()
+  nnoremap <silent> <expr> gcc vimzip#comment#Toggle() . '_'
+  nnoremap <silent> <expr> gC vimzip#comment#Toggle() . '$'
+  for s:k in ['inner', 'outer']
+    execute 'omap' s:k[0] ==# 'i' ? 'ic' : 'ac' '<Plug>(comment-text-object-' . s:k . ')'
+    execute 'xmap' s:k[0] ==# 'i' ? 'ic' : 'ac' '<Plug>(comment-text-object-' . s:k . ')'
+  endfor
+endif
 packadd! editorconfig
 packadd! matchit
 
