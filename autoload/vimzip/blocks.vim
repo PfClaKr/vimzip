@@ -1,7 +1,7 @@
 vim9script
-# 'indentexpr' for R, Lua, SCSS, Less, CSS: vim's look at the line above alone, or (R) put all of a call's
+# 'indentexpr' for R, Lua, SCSS, Less, CSS, PowerShell, fish, shell: vim's look at the line above alone, or (R) put all of a call's
 # lines under its "(" and took half a minute for a file of 1000 lines.
-# Only brackets, and in Lua its words, are counted, in what is no text and no comment.
+# Only brackets, and in Lua, fish and shell their words, are counted, in what is no text and no comment.
 
 const Texts = {
   'r': '#\|["''`]',
@@ -9,17 +9,27 @@ const Texts = {
   'scss': '/\*\|:\@1<!//\|["'']',
   'less': '/\*\|:\@1<!//\|["'']',
   'css': '/\*\|["'']',
+  'ps1': '<#\|\%(^\|[[:blank:];({]\)\zs#\|@["'']$\|["'']',
+  'fish': '\%(^\|[[:blank:];(]\)\zs#\|["'']',
+  'sh': '\%(^\|[[:blank:];(]\)\zs#\|["'']\|<\@1<!<<<\@!-\=\s*\\\=["'']\=\h\w*["'']\=',
 }
 const Sign = '[][(){}]'
-const Signs = {'lua': Sign .. '\|\<\%(function\|if\|do\|repeat\|end\|until\)\>'}
-const Close = {'lua': '^\%([])}]\|\%(end\|until\|then\|else\|elseif\)\>\)'}
+const Signs = {'lua': Sign .. '\|\<\%(function\|if\|do\|repeat\|end\|until\)\>',
+  'fish': '[()]\|\%(^\|[;(]\s*\|\<\%(and\|or\|not\|if\|while\|command\)\s\+\)\@20<=\%(function\|if\|for\|while\|switch\|begin\|end\)\>',
+  'sh': '[()]\|\%(^\|[[:blank:];&|()]\)\@1<=[{}]\ze\%($\|[[:blank:];&|()]\)\|\%(^\|[;&|(){}!]\s*\|\<\%(then\|do\|else\|elif\|if\|while\|until\|time\)\s\+\)\@20<=\%(if\|case\|do\|fi\|esac\|done\)\>=\@!'}
+const Close = {'lua': '^\%([])}]\|\%(end\|until\|then\|else\|elseif\)\>\)', 'fish': '^\%()\|\%(end\|else\)\>\)',
+  'sh': '^\%()\|}\|\%(fi\|esac\|done\|then\|else\|elif\)\>\)'}
 # it goes on in the next line, it goes on from the last
 const On = {
   'r': '\%(%[^% ]*%\||>\|[-+*/~=^&|<>!:]\|\<function([^()]*)\|\<else\)$',
   'lua': '\%([^=<>~]=\|[=<>~]=\|\.\.\|[-+*/%^<>]\|\<\%(and\|or\|not\|return\)\)$',
+  'ps1': '\%(`\||\|=\|[^+]+\|\s-\%(and\|or\|eq\|ne\|f\|join\|match\|like\)\)$',
+  'fish': '\%(\\\||\)$',
+  'sh': '\%(\\\||\|&&\)$',
 }
 const From = {
   'lua': '^\%(\%(and\|or\)\>\|\.\.\|--\@![-+*/%^]\|[.:]\a\|[<>=~]=\)',
+  'ps1': '^\.\a',
 }
 
 # as read last: what is code in each line, what is open after it: [the sign, its line], [what ends a text, its line]
@@ -37,18 +47,23 @@ def ReadOn(kind: string, line: string, lnum: number, before: list<any>)
     add(open, stack)
     return
   endif
+  if text =~ '^)' && !empty(stack) && len(stack[-1]) > 2
+    # (the end of x="$(: in its text again)
+    stack[-1] = ['"', stack[-1][1]]
+  endif
   var got = ''
+  var doc = ''
   var i = 0
   if !empty(stack) && stack[-1][0] !~ '^' .. Signs->get(kind, Sign) .. '$'
     # (in a text or a comment)
-    i = Past(text, stack[-1][0], 0)
+    i = stack[-1][0][0] ==# "\n" ? ((stack[-1][0][1] ==# '-' ? text : line) ==# strpart(stack[-1][0], 2) ? len(text) : -1) : Past(text, stack[-1][0], 0)
     if i < 0
       add(code, '')
       add(open, stack)
       return
     endif
+    got = stack[-1][0][0] ==# "\n" ? '' : 'x'
     remove(stack, -1)
-    got = 'x'
   endif
   while true
     var at = match(text, Texts[kind], i)
@@ -61,14 +76,26 @@ def ReadOn(kind: string, line: string, lnum: number, before: list<any>)
     if sign ==# '#' || sign ==# '--' || sign ==# '//'
       break
     endif
-    var ends = sign ==# '/*' ? '*/' : sign =~ '\[$' ? substitute(matchstr(sign, '\[=*\[$'), '\[', ']', 'g') : sign
+    if sign =~ '^<<'
+      # (a text of its own from the next line on)
+      doc = "\n" .. (sign[2] ==# '-' ? '-' : ' ') .. matchstr(sign, '\h\w*')
+      got ..= 'x'
+      i = at + len(sign)
+      continue
+    elseif kind ==# 'sh' && sign ==# '"' && strpart(text, at) =~ '^"[^"]*\$($' && matchend(text, '"\%(\\.\|[^\\"]\)*"', at) < 0
+      Count(kind, got, lnum, stack)
+      add(code, trim(got .. strpart(text, at + 1)))
+      add(open, add(stack, ['(', lnum, 1]))
+      return
+    endif
+    var ends = sign ==# '/*' ? '*/' : sign ==# '<#' ? '#>' : sign =~ '^@' ? sign[1] .. '@' : sign =~ '\[$' ? substitute(matchstr(sign, '\[=*\[$'), '\[', ']', 'g') : sign
     i = Past(text, ends, at + len(sign))
-    if sign !~ '^\%(--\|/\*\)'
+    if sign !~ '^\%(--\|/\*\|<#\)'
       got ..= 'x'
     endif
     if i < 0
-      # (a ' or " ends with its line, but in R)
-      if len(ends) > 1 || kind ==# 'r'
+      # (a ' or " ends with its line in some)
+      if len(ends) > 1 || kind =~# '^\%(r\|ps1\|fish\|sh\)$'
         Count(kind, got, lnum, stack)
         add(code, trim(got))
         add(open, add(stack, [ends, lnum]))
@@ -79,22 +106,39 @@ def ReadOn(kind: string, line: string, lnum: number, before: list<any>)
   endwhile
   Count(kind, got, lnum, stack)
   add(code, trim(got))
-  add(open, stack)
+  add(open, doc ==# '' ? stack : add(stack, [doc, lnum]))
 enddef
 
 # the byte after the end of a text
 def Past(text: string, ends: string, from: number): number
-  return len(ends) == 1 ? matchend(text, '\%(\\.\|[^\\' .. ends .. ']\)*' .. ends, from) : stridx(text, ends, from) < 0 ? -1 : stridx(text, ends, from) + len(ends)
+  if ends ==# "'" && &filetype =~# '^\%(sh\|bash\|zsh\|ps1\)$'
+    # (no \' in these)
+    return matchend(text, "'", from)
+  endif
+  return len(ends) == 1 ? matchend(text, '\%(' .. (&filetype ==# 'ps1' ? '`' : '\\') .. '.\|[^' .. (&filetype ==# 'ps1' ? '`' : '\\') .. ends .. ']\)*' .. ends, from) : stridx(text, ends, from) < 0 ? -1 : stridx(text, ends, from) + len(ends)
 enddef
 
-def Count(kind: string, text: string, lnum: number, stack: list<any>)
+def Count(kind: string, all: string, lnum: number, stack: list<any>)
   var i = 0
+  var text = all
+  if kind ==# 'sh'
+    while text =~ '\${[^{}]*}'
+      text = substitute(text, '\${[^{}]*}', 'x', 'g')
+    endwhile
+    # (the ")" of "a)")
+    if !empty(stack) && stack[-1][0] ==# 'case' && Label(lnum)
+      text = substitute(text, '^\s*(\=\%(esac\>\)\@![^();]*)', 'x ;', '')
+    endif
+    text = substitute(text, '\%(;;&\=\|;&\|\<case\s.\{-}\sin\)\s\+\zs(\=\%(esac\>\)\@![^();]*)', 'x ;', 'g')
+  endif
   while true
-    var [sign, from, to] = matchstrpos(text, '\C' .. get(Signs, kind, Sign), i)
+    var [sign, from, to] = matchstrpos(text, '\C' .. get(Signs, kind, Sign), i, 1)
     if from < 0
       return
     endif
-    if sign =~# '^\%([])}]\|end\|until\)$'
+    if sign ==# 'if' && kind ==# 'fish' && strpart(text, 0, from) =~# '\<else\s\+$'
+      # (else if)
+    elseif sign =~# '^\%([])}]\|end\|until\|fi\|esac\|done\)$'
       if !empty(stack)
         remove(stack, -1)
       endif
@@ -103,6 +147,25 @@ def Count(kind: string, text: string, lnum: number, stack: list<any>)
     endif
     i = to
   endwhile
+enddef
+
+# whether a line of a "case" begins with its "a)"
+def Label(lnum: number): bool
+  var above = Above(lnum)
+  return above > 0 && code[above - 1] =~# ';;&\=$\|;&$\|^case\>.*\<in$\||\s*\\\=$'
+enddef
+
+# whether the labels are in line with their "case", by what the file has
+def InLine(at: number): bool
+  for n in range(at - 1, 1, -1) + range(at + 1, min([line('$') - 1, at + 2000]))
+    if getline(n) =~# '^\s*case\>.*\<in\s*$'
+      var next = nextnonblank(n + 1)
+      if next != v:lnum && next > 0
+        return indent(next) <= indent(n)
+      endif
+    endif
+  endfor
+  return false
 enddef
 
 # the line above with code in it (0: none)
@@ -139,7 +202,7 @@ enddef
 
 export def Indent(): number
   var lnum = v:lnum
-  var kind = &filetype
+  var kind = &filetype =~# '^\%(bash\|zsh\)$' ? 'sh' : &filetype
   # (gg=G: the line after the last one asked for)
   if buf != bufnr() || b:changedtick - tick > 1 || len(lines) != lnum - 2 || lnum > 2 && getline(lnum - 2) !=# lines[-1]
     var now = getline(1, lnum - 1)
@@ -168,7 +231,10 @@ export def Indent(): number
   var line = trim(getline(lnum))
   var stack: list<any> = lnum > 1 ? open[lnum - 2] : []
   if !empty(stack) && stack[-1][0] !~ '^' .. get(Signs, kind, Sign) .. '$'
-    # (a text is left as it is)
+    # (a text is left as it is; one of <<EOF begins at the left)
+    if stack[-1][0][0] ==# "\n" && stack[-1][1] == lnum - 1 && mode() ==# 'i'
+      return stack[-1][0][1] ==# '-' ? indent(lnum - 1) : 0
+    endif
     return stack[-1][0] ==# '*/' && line =~ '^\*' ? indent(stack[-1][1]) + 1 : mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : indent(lnum)
   endif
   var depth = len(stack)
@@ -185,15 +251,47 @@ export def Indent(): number
       return indent(from)
     endif
     base = indent(from) + shiftwidth()
-  elseif line =~# get(Close, kind, '^[])}]')
+  elseif line =~# get(Close, kind, '^[])}]') && Above(p + 1) == 0
     return 0
   endif
+  var inside = depth > 0 ? stack[-1][0] : ''
   var s = First(p, depth)
-  const Middle = '^\%(then\|else\|elseif\)\>'
-  if s <= at || kind ==# 'lua' && code[s - 1] =~# Middle
+  if kind ==# 'sh' && line =~# '^do\>'
+    # (the "while" it is of)
+    return s <= at ? base : indent(s)
+  elseif kind ==# 'sh' && inside ==# 'case'
+    var here = Label(lnum) && line !~ '^;'
+    while s > at && !Label(s)
+      s = Above(s) > at ? First(Above(s), depth) : at
+    endwhile
+    if s <= at
+      return InLine(at) ? base - shiftwidth() : base
+    elseif here
+      return indent(s) + (line =~ '^|' ? shiftwidth() : 0)
+    elseif First(p, depth) == s
+      return indent(s) + shiftwidth()
+    endif
+    at = s
+    base = indent(s) + shiftwidth()
+    s = First(p, depth)
+  elseif kind ==# 'fish' && depth > 0 && code[at - 1] =~# '\<switch\>'
+    # (a step in from its "case")
+    while s > at && code[s - 1] !~# '^case\>'
+      s = Above(s) > at ? First(Above(s), depth) : at
+    endwhile
+    if s <= at || line =~# '^case\>'
+      return s <= at ? base : indent(s)
+    elseif First(p, depth) == s
+      return indent(s) + shiftwidth()
+    endif
+    at = s
+    base = indent(s) + shiftwidth()
+    s = First(p, depth)
+  endif
+  const Middle = kind ==# 'lua' ? '^\%(then\|else\|elseif\)\>' : kind ==# 'fish' ? '^else\>' : kind ==# 'sh' ? '^\%(then\|else\|elif\)\>' : '^$'
+  if s <= at || code[s - 1] =~# Middle
     return base
   endif
-  var inside = depth > 0 ? stack[-1][0] : ''
   if at > 0 && code[at - 1] =~# '\%(^\|\s\)if$' && line =~# '^\%(and\|or\)\>'
     # (an "if" alone, its conditions below)
     return base
@@ -208,7 +306,7 @@ export def Indent(): number
     endif
     last = s
     s = First(q, depth)
-    if s <= at || kind ==# 'lua' && code[s - 1] =~# Middle
+    if s <= at || code[s - 1] =~# Middle
       return going ? indent(last) : base
     endif
   endwhile
