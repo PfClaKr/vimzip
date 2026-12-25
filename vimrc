@@ -1490,6 +1490,16 @@ endfunction
 
 " go to definition: the language server, else project tags, else (C/C++) included system headers;
 " on an #include line, that file
+" of tags with one name, those in the language of this file (their places in the list)
+let s:kin = [['c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx', 'inl', 'ipp', 'm', 'mm', 'cu', 'ino'],
+      \ ['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'vue', 'svelte', 'astro'], ['py', 'pyi', 'pyx'],
+      \ ['java', 'kt', 'kts', 'scala', 'groovy', 'gradle'], ['sh', 'bash', 'zsh', ''], ['ml', 'mli'], ['ex', 'exs'],
+      \ ['erl', 'hrl'], ['clj', 'cljs', 'cljc'], ['fs', 'fsi', 'fsx']]
+function! s:OwnTags(tags) abort
+  let ext = expand('%:e')
+  let kin = get(filter(copy(s:kin), 'index(v:val, ext) >= 0'), 0, [ext])
+  return filter(range(len(a:tags)), {_, i -> index(kin, fnamemodify(a:tags[i].filename, ':e')) >= 0})
+endfunction
 function! s:GoDef() abort
   let c = &filetype =~# '^\(c\|cpp\)$'
   if s:LspHere()
@@ -1513,7 +1523,7 @@ function! s:GoDef() abort
     return
   endif
   " (the word as it is, not a pattern: in Lisp *x* and a.b are words, and *x* was not found)
-  let tags = taglist('^\V' . escape(w, '\') . '\$')
+  let tags = taglist('^\V' . escape(w, '\') . '\$', expand('%:p'))
   if empty(tags) && !(c && s:SysTags())
     call s:Say('No definition found: ' . w, 'WarningMsg')
     return
@@ -1521,7 +1531,9 @@ function! s:GoDef() abort
   try
     " (quietly with one place to go: "E435: Couldn't find tag, just guessing!" and Press ENTER, for a
     " definition edited since the tags were made, although it was found)
-    execute (len(tags) == 1 ? 'silent' : '') 'tjump' w
+    " (nor asking which, when the others are of other languages)
+    let own = s:OwnTags(tags)
+    execute len(own) == 1 && len(tags) > 1 ? 'silent ' . (own[0] + 1) . 'tag' : len(tags) == 1 ? 'silent tjump' : 'tjump' w
     " (on the name: vim goes to the line's start, and gr or K next was about its "int")
     call search('\V\C\%(\<\|\k\@<!\)' . escape(w, '\') . '\%(\>\|\k\@!\)', 'c', line('.'))
   catch /E426\|E433/
@@ -1736,6 +1748,7 @@ command! -nargs=* -complete=customlist,VimzipLspComplete Lsp
 let g:gutentags_cache_dir = s:cache . '/tags'
 " index only source files (huge projects also skip test dirs): LLVM 474 MB -> 140 MB of tags
 let g:gutentags_file_list_command = 'vimzip-files'
+let g:gutentags_ctags_executable = 'vimzip-tags'
 " (nor the names ctags makes up for the nameless, which completion then offered: anonymousObjecta4e9f68e0105)
 let g:gutentags_ctags_extra_args = ['--extras=-{anonymous}']
 " gutentags hands a saved file's path to a shell script inside quotes: a ' in the name broke the
@@ -2432,6 +2445,26 @@ let g:tagbar_map_togglepause = ''
 " which ctags alone takes seconds to read
 let g:tagbar_ctags_bin = $VIMZIP . '/bin/vimzip-ctags'
 let g:tagbar_file_size_limit = 3000000
+" (the languages ctags does not know, see langs.ctags: their kinds, read from there)
+function! s:OutlineKinds() abort
+  let [ft, types] = ['', {}]
+  for line in readfile($VIMZIP . '/autoload/vimzip/langs.ctags')
+    let kind = matchlist(line, '^--kinddef-Vz\(\w\+\)=\(\a\),\(\w\+\),\(\w\+\)')
+    if !empty(kind)
+      let ft = tolower(kind[1])
+      let types[ft] = get(types, ft, {'ctagstype': 'Vz' . kind[1], 'sro': '.', 'kinds': [], 'kind2scope': {}})
+      call add(types[ft].kinds, kind[2] . ':' . kind[4] . ':0:1')
+      let types[ft].kind2scope[kind[2]] = kind[3]
+    endif
+  endfor
+  for [ft, type] in items(types) + [['sbt', get(types, 'scala', {})]]
+    let g:tagbar_type_{ft} = get(g:, 'tagbar_type_' . ft, type)
+  endfor
+endfunction
+augroup vimzip_kinds
+  autocmd!
+  autocmd SourcePre */tagbar/autoload/tagbar.vim ++once call s:OutlineKinds()
+augroup END
 " fzf preview beside the list, or above it when it would be under 40 columns wide (a narrow screen)
 let g:fzf_preview_window = ['right,50%,<40(up,50%)', 'ctrl-/']
 " the same keys as in the tree, the problems and a peeked definition: Enter opens, Ctrl+v beside,
@@ -7605,7 +7638,7 @@ function! s:Peek() abort
     return
   endif
   " (no server: the tags, the system headers' too)
-  let tags = taglist('^\V' . escape(w, '\') . '\$')
+  let tags = taglist('^\V' . escape(w, '\') . '\$', expand('%:p'))
   if empty(tags) && &filetype =~# '^\(c\|cpp\)$' && s:SysTags()
     let tags = taglist('^\V' . escape(w, '\') . '\$')
   endif
@@ -7613,7 +7646,7 @@ function! s:Peek() abort
     call s:Say('No definition found: ' . w, 'WarningMsg')
     return
   endif
-  let t = tags[0]
+  let t = tags[get(s:OwnTags(tags), 0, 0)]
   let file = fnamemodify(t.filename, ':p')
   let lines = s:PeekLines(file)
   let lnum = t.cmd =~# '^\d\+$' ? str2nr(t.cmd) : 0

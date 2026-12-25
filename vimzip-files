@@ -2,7 +2,10 @@
 # Source files for the tags index, run in the project root (languages ctags reads).
 # Projects with more than 30000 of them leave out test directories.
 set -- -j "${VIMZIP_JOBS:-0}" -t c -t cpp -t py -t sh -t go -t rust -t java -t js -t ts -t lua -t vim -t cmake \
-  -t kotlin -t ruby -t php -t csharp -t perl -t elixir -t haskell
+  -t kotlin -t ruby -t php -t csharp -t perl -t elixir -t haskell \
+  -t objc -t r -t julia -t ocaml -t erlang -t clojure -t ps -t protobuf -t swift -t dart -t scala -t zig \
+  -t solidity -t graphql -t nix -t nim -t fish -t groovy -t fsharp -t vue -t svelte \
+  --type-add 'more:*.{astro,prisma,sc,gql,tf}' -t more
 if [ "$(rg --files "$@" | head -n 30001 | wc -l)" -gt 30000 ]; then
   set -- "$@" -g '!**/test/**' -g '!**/tests/**'
 fi

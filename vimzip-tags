@@ -1,0 +1,4 @@
+#!/bin/sh
+# ctags with the languages it does not know (Swift, Dart, Scala, Vue ...), for the project's symbols and
+# the outline
+exec "${0%/*}/ctags" --options="${0%/*}/../autoload/vimzip/langs.ctags" "$@"
