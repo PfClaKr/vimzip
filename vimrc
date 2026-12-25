@@ -712,8 +712,18 @@ function! s:CheckShown(...) abort
   endif
 endfunction
 call timer_start(2000, function('s:CheckShown'), {'repeat': -1})
+" a file moved with :GMove or :GRename: vim keeps a buffer of the old name (:saveas), whose tab opened
+" an empty new file
+function! s:OldName(name, ...) abort
+  if a:name !=# '' && a:name !~# '^\a\+://' && !filereadable(a:name) && !isdirectory(a:name)
+    for b in filter(getbufinfo({'buflisted': 1}), 'v:val.name ==# a:name && !v:val.loaded && !v:val.changed')
+      execute 'silent! bwipeout' b.bufnr
+    endfor
+  endif
+endfunction
 augroup vimzip_autosave
   autocmd!
+  autocmd BufFilePre * if &buftype ==# '' | call timer_start(0, function('s:OldName', [expand('%:p')])) | endif
   " ++nested: the write must fire BufWritePost, or linting, git signs and tags never see the save
   autocmd InsertLeave * ++nested call s:AutoSave(0, 1)
   autocmd FocusLost,BufLeave * ++nested call s:AutoSave()
