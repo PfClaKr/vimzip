@@ -176,6 +176,8 @@ function! s:DetectIndent() abort
     endif
   endif
 endfunction
+" (a new main.tf: vim took it for TinyFugue's until there was something in it)
+let g:filetype_tf = get(g:, 'filetype_tf', 'terraform')
 augroup vimzip_indent
   autocmd!
   autocmd FileType yaml,ruby call vimzip#indent#Faster(expand('<amatch>'))
