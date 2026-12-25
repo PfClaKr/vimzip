@@ -89,7 +89,7 @@ export def None()
     return
   elseif file !=# '' && filereadable(file) && ft !=# '' && (has_key(types, ft) || has_key(g:, 'tagbar_type_' .. ft))
     # (back from one without: tagbar draws only for a file other than the last)
-    if empty(tagbar#state#get_current_file(1)) && getbufline(winbufnr(win), 1)[0] =~# '^" No outline'
+    if getbufline(winbufnr(win), 1)[0] =~# '^" No outline'
       tagbar#ForceUpdate()
     endif
     return

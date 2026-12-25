@@ -2499,7 +2499,8 @@ augroup END
 augroup vimzip_kinds
   autocmd!
   autocmd SourcePre */tagbar/autoload/tagbar.vim ++once call vimzip#outline#Kinds()
-  autocmd BufEnter,FileType,BufWritePost * if exists('t:tagbar_buf_name') | call vimzip#outline#None() | endif
+  " (a moment later: a new terminal is an empty file first)
+  autocmd BufEnter,FileType,BufWritePost * if exists('t:tagbar_buf_name') | call timer_start(0, {-> vimzip#outline#None()}) | endif
 augroup END
 " fzf preview beside the list, or above it when it would be under 40 columns wide (a narrow screen)
 let g:fzf_preview_window = ['right,50%,<40(up,50%)', 'ctrl-/']
