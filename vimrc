@@ -189,6 +189,9 @@ augroup vimzip_indent
   autocmd FileType kotlin,swift,dart,scala,java if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
         \ | setlocal indentexpr=vimzip#indent#Braces() indentkeys+=0),0],0.,0=?.,0=...,0=get(,0=set(
         \ | if &filetype ==# 'java' | setlocal indentkeys+=0+,0=++,0-,0=--,0=throws | endif | endif
+  autocmd FileType elixir if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Elixir()
+        \ indentkeys=0),0],0},!^F,o,O,0=end,0=else,0=rescue,0=catch,0=after,0=\\|>,=->,0=when
+        \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
   autocmd BufReadPost * call s:DetectIndent()
   autocmd BufNewFile * if &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$' | call vimzip#indent#ClangWidth() | endif
@@ -7023,7 +7026,7 @@ function! s:PairCR() abort
         \ ? "\<Del>\<CR>\<Cmd>call " . expand('<SID>') . "PairBlock('" . line[c - 1] . "')\<CR>"
         \ : s:PairsOn() && line[c - 1] =~# '[])}]' && strpart(line, 0, c - 1) =~# '\S'
         \ && (s:OpenBefore(line, c) || index(s:closers, s:PairPlace(line[c - 1], line('.'), len(line) - c)) >= 0)
-        \ ? "\<CR>\<Cmd>call " . expand('<SID>') . "PairBreak()\<CR>" : "\<CR>"
+        \ ? "\<Cmd>let b:vimzip_break = 1\<CR>\<CR>\<Cmd>call " . expand('<SID>') . "PairBreak()\<CR>" : "\<CR>"
 endfunction
 let s:block_args = extend({'ruby': '{\s*|[^|]*|\s*$', 'crystal': '{\s*|[^|]*|\s*$', 'swift': '{[^{}]*\<in\s*$'},
       \ {'kotlin': '{[^{}]*->\s*$', 'groovy': '{[^{}]*->\s*$', 'scala': '{[^{}]*=>\s*$'})
@@ -7041,6 +7044,7 @@ endfunction
 " the cursor makes it look like (which put it at foo's own column)
 let s:broke = [0, 0]
 function! s:PairBreak() abort
+  unlet! b:vimzip_break
   let l = line('.')
   let [own, rest] = [strpart(getline(l), 0, col('.') - 1), strpart(getline(l), col('.') - 1)]
   call setline(l, '')

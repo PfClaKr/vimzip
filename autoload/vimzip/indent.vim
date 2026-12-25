@@ -877,3 +877,151 @@ export def Braces(): number
   return n >= 0 ? n : b:vimzip_own_indent !=# '' ? eval(b:vimzip_own_indent)
     : getline(v:lnum) =~ '^\s*\*' ? cindent(v:lnum) : indent(prevnonblank(v:lnum - 1))
 enddef
+
+# Elixir: vim has none
+const Tokens = '\C\<\%(do\|end\)\>:\@!\|\<fn\>\|[][(){}]'
+# a text on several lines
+const Quotes = '\%("""\|' .. "'''" .. '\)'
+# as read last: the lines, after each the lines of what is open and that of an open """ (0: none)
+var e_read: list<string> = []
+var e_open: list<list<number>> = []
+var e_doc: list<number> = []
+var e_buf = 0
+
+def Bare(line: string): string
+  var text = substitute(line, '\\.\|\w\@<!?[][(){}"#]', '', 'g')
+  text = substitute(text, '"[^"]*"', '""', 'g')
+  return trim(substitute(text, '#{\@!.*$', '', ''))
+enddef
+
+def ReadElixir(lnum: number)
+  var lines = getline(1, lnum)
+  var same = e_buf == bufnr() ? min([len(e_read), lnum]) : 0
+  if same > 0 && e_read[: same - 1] != lines[: same - 1]
+    var most = same
+    same = 0
+    while same < most && (e_read[same] ==# lines[same] || trim(e_read[same]) ==# trim(lines[same]))
+      same += 1
+    endwhile
+  endif
+  if len(e_open) > same
+    remove(e_open, same, -1)
+    remove(e_doc, same, -1)
+  endif
+  for n in range(same, lnum - 1)
+    var open = n > 0 ? copy(e_open[n - 1]) : []
+    var doc = n > 0 ? e_doc[n - 1] : 0
+    var text = lines[n]
+    if doc > 0
+      doc = text =~ '^\s*' .. Quotes ? 0 : doc
+      text = doc > 0 ? '' : substitute(text, '^\s*' .. Quotes, '', '')
+    elseif text =~ '^[^#]*' .. Quotes .. '$'
+      doc = n + 1
+      text = strpart(text, 0, len(text) - 3)
+    endif
+    var found: list<string> = []
+    substitute(Bare(text), Tokens, (m) => add(found, m[0])[-1], 'g')
+    for t in found
+      if t !~# '^\%(end\|[])}]\)$'
+        add(open, n + 1)
+      elseif !empty(open)
+        remove(open, -1)
+      endif
+    endfor
+    add(e_open, open)
+    add(e_doc, doc)
+  endfor
+  e_read = lines
+  e_buf = bufnr()
+enddef
+
+# the first line of what ends at a line
+def ElixirFirst(lnum: number, inside = -1): number
+  var depth = inside < 0 ? len(e_open[lnum - 1]) : inside
+  var q = lnum
+  while q > 1
+    if e_doc[q - 2] > 0
+      q = e_doc[q - 2]
+    elseif len(e_open[q - 2]) > depth
+      q = e_open[q - 2][depth]
+    else
+      break
+    endif
+  endwhile
+  return q
+enddef
+
+const Goes = '\C\%(\%([^|]|\@!\|^\)=\|<-\|&&\|||\|<>\|++\|::\|\<and\|\<or\|\<\w\+:\|,\)$'
+const Alone = '\C^\%(else\|rescue\|catch\|after\)$'
+
+export def Elixir(): number
+  var step = shiftwidth()
+  var p = prevnonblank(v:lnum - 1)
+  if p == 0
+    return 0
+  endif
+  ReadElixir(v:lnum - 1)
+  var line = trim(getline(v:lnum))
+  # (the bracket that had closed itself)
+  if exists('b:vimzip_break') && line =~ '^[])}]'
+    line = ''
+  endif
+  if e_doc[-1] > 0
+    # (a """ text: as it is, its end in line with its first)
+    return line =~ '^' .. Quotes ? indent(e_doc[-1]) : mode() ==# 'i' ? indent(p) : indent(v:lnum)
+  endif
+  var open = e_open[-1]
+  var at = empty(open) ? 0 : open[-1]
+  while p > at && p > 1 && getline(p) =~ '^\s*#'
+    p = prevnonblank(p - 1)
+  endwhile
+  # the line that what is open began in: with a <- b,  c <- d do
+  var begin = at
+  while begin > 1
+    begin = ElixirFirst(begin, len(open) - 1)
+    var above = prevnonblank(begin - 1)
+    if above == 0 || Bare(getline(at)) !~# '\<do$' || Bare(getline(above)) !~# '\%(,\|&&\|||\|\<and\|\<or\)$' && getline(begin) !~# '^\s*when\>' || len(e_open[above - 1]) != len(open) - 1
+      break
+    endif
+    begin = above
+  endwhile
+  var opener = at == 0 ? '' : Bare(getline(at))
+  # (@doc a: [, @type t :: %{ and def f(: under the a, t and f)
+  var under = opener =~# '^\%(@\w\+\|def\w*\) \%(\w\+: [[({]\|.*:: .*[[({]\|\w\+[?!]\?(\)$' ? len(matchstr(opener, '^@\?\w\+ ')) : 0
+  if line =~# '^\%(\%(end\|else\|rescue\|catch\|after\)\>:\@!\|[])}]\)'
+    return at == 0 ? 0 : indent(begin) + under
+  endif
+  var block = at == 0 || opener =~# '\%(\<do\|->\|\<fn\)$'
+  var before = Bare(getline(p))
+  if at == p || block && at > 0 && Bare(line) =~ '\%(^\|\s\)->' && line !~# '\<fn\>'
+    return indent(begin) + step + under
+  elseif before =~ '->$' || before =~ Alone
+    return indent(p) + step
+  endif
+  var q = ElixirFirst(p)
+  if line =~ '^|>' || before =~ '^|>'
+    return indent(q)
+  endif
+  if line =~# '^when\>'
+    return indent(q) + (before =~ '^@' ? len(matchstr(before, '^@\w\+ ')) : 2 * step)
+  endif
+  # the line that one goes on from
+  var From = (l) => {
+    var above = prevnonblank(l - 1)
+    return above > at && getline(l) =~# '^\s*\%(when\>\||\s\)' ? above : above > at && Bare(getline(above)) =~ Goes && (block || Bare(getline(above)) !~ ',$') ? above : 0
+  }
+  if line =~ '^|\%(\s\|$\)'
+    return indent(q) + (before =~ '^|\s' || From(q) > 0 ? 0 : len(matchstr(before, '^@\w\+ ')) + step)
+  endif
+  if before =~ Goes && (block || before !~ ',$')
+    # (@spec f(a) ::)
+    # (a || raise B, c: two steps)
+    var from = From(q)
+    return indent(q) + (from > 0 && (before !~ ',$' || Bare(getline(from)) =~ ',$') && before !~ ':$' ? 0 : before =~ '^@\w\+ .*::$' ? len(matchstr(before, '^@\w\+ ')) + step
+      : Bare(getline(q)) =~# '^\%(with\|for\|defstruct\) ' ? len(matchstr(getline(q), '\w\+ ')) : step)
+  endif
+  while From(q) > 0
+    q = ElixirFirst(From(q))
+  endwhile
+  return indent(q)
+enddef
