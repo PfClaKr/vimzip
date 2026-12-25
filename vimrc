@@ -6497,7 +6497,7 @@ function! s:BuildDone(status) abort
   if !bufexists(get(s:, 'build', -1))
     return
   endif
-  let lines = getbufline(s:build, 1, '$')
+  let lines = vimzip#build#Lines(getbufline(s:build, 1, '$'))
   " (its last lines, which say how it went: vim counts none for the long ones folded over, and they were
   " below the panel)
   for w in win_findbuf(s:build)
@@ -6510,7 +6510,7 @@ function! s:BuildDone(status) abort
   " TypeScript's file(line,col))
   let &errorformat = '%f:%l:%c: %trror: %m,%f:%l:%c: fatal %trror: %m,%f:%l:%c: %tarning: %m,'
         \ . '%f:%l:%c: %trror[%*[^]]]: %m,%f:%l:%c: %tarning[%*[^]]]: %m,'
-        \ . '%-G%f:%l:%c: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat
+        \ . '%-G%f:%l:%c: note: %m,%-G%f:%l: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat
   let qf = getqflist({'lines': vimzip#cmake#errors(lines, get(s:, 'build_top', getcwd())) + lines, 'efm': &errorformat}).items
   let &errorformat = efm
   let s:build_problems = map(filter(qf, 'v:val.valid && v:val.bufnr'), 'extend(v:val, {"type": v:val.type ==# "" ? "E" : toupper(v:val.type)})')
