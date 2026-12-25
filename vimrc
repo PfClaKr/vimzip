@@ -3442,6 +3442,15 @@ function! s:BufOf(file) abort
 endfunction
 function! s:Buf(cmd) abort
   call s:EditWin()
+  " (in a commit message with text in it, which vim does not leave: E37 and Press ENTER, or a file picked
+  " and not opened; the lists open it in the window beside)
+  if &modified && &bufhidden ==# 'wipe'
+    let other = filter(range(1, winnr('$')), 'getwinvar(v:val, "&buftype") ==# "" && v:val != winnr()')
+    if a:cmd =~# '^b' || empty(other)
+      return s:NotSaved(bufnr(''))
+    endif
+    execute other[0] 'wincmd w'
+  endif
   execute a:cmd
 endfunction
 function! s:CloseBuf() abort
