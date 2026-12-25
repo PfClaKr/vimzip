@@ -92,22 +92,20 @@ function! ale#code_action#UndoRename(write) abort
   let still = s:Still()
   " (typed in since: its u is not the rename's)
   let since = filter(map(keys(s:renamed), 'str2nr(v:val)'), {_, b -> bufloaded(b) && undotree(b).seq_cur > s:renamed[b]})
-  let [here, view] = [bufnr(''), winsaveview()]
-  if empty(still) || (!empty(getbufvar(here, '&buftype')) && index(still, here) < 0)
-    call s:Say(empty(still) ? 'No rename to undo' : 'Go to a file''s window first', 'WarningMsg')
+  if empty(still)
+    call s:Say('No rename to undo', 'WarningMsg')
     return
   endif
+  let s:Write = a:write
   for b in still
-    if b != bufnr('')
-      execute 'silent keepalt keepjumps buffer' b
+    " (each in its window, or in one not shown: also from the tree or a terminal)
+    let w = bufwinid(b)
+    let id = w > 0 ? w : popup_create(b, {'hidden': 1})
+    call win_execute(id, ['silent undo', 'call s:Write("update")'])  " (not formatted, as the autosave)
+    if w <= 0
+      call popup_close(id)
     endif
-    silent undo
-    call a:write('update')  " (not formatted, as the autosave)
   endfor
-  if bufnr('') != here
-    execute 'silent keepalt keepjumps buffer' here
-  endif
-  call winrestview(view)
   call s:Say(printf('Undid the rename in %d file%s', len(still), len(still) == 1 ? '' : 's')
         \ . (empty(since) ? '' : '; not in ' . fnamemodify(bufname(since[0]), ':t') . ', changed since'), empty(since) ? 'None' : 'WarningMsg')
 endfunction

@@ -2,16 +2,39 @@
 " does, and the others stayed replaced without a word. That is said now, and :UndoReplace takes it
 " back in all of them, also those not open.
 let s:files = {}
+" the ones before it: :UndoReplace again takes those back
+let s:before = []
 
 " files: full path -> 'raw': its lines are as on disk (not a buffer's), 'was': {index: line before},
 " 'now': all its lines after it
 function! vimzip#replaced#Keep(files, say, write) abort
+  if empty(a:files)
+    return
+  endif
+  " (up to five, fewer of them over a big project: each has all the lines of its files)
+  if !empty(s:files)
+    let s:before += [s:files]
+    let s:before = s:before[max([0, len(s:before) - 4]) :]
+  endif
+  let lines = 0
+  for i in range(len(s:before) - 1, 0, -1)
+    for f in values(s:before[i])
+      let lines += len(f.now)
+    endfor
+    if lines > 200000
+      call remove(s:before, 0, i)
+      break
+    endif
+  endfor
   let [s:files, s:Say, s:Write] = [a:files, a:say, a:write]
   for [path, f] in items(s:files)
     let f.buf = s:Loaded(path)
     let f.seq = f.buf > 0 ? undotree(f.buf).seq_cur : -1
     let f.below = 0
   endfor
+  call s:Watch()
+endfunction
+function! s:Watch() abort
   augroup vimzip_replaced
     autocmd!
     if len(s:files) > 1
@@ -134,20 +157,23 @@ function! vimzip#replaced#Undo(say, write) abort
     return
   endif
   call s:Write('wall')
-  let [files, left] = [0, []]
+  let [files, left, failed] = [0, [], []]
   for [path, f] in items(s:files)
     try
       let [back, since] = s:Back(path, f)
     catch
-      let [back, since] = [0, 1]
+      let [back, since] = [0, 0]
+      call add(failed, fnamemodify(path, ':t'))
     endtry
     let files += back > 0
     if since
       call add(left, fnamemodify(path, ':t'))
     endif
   endfor
-  autocmd! vimzip_replaced
-  let s:files = {}
+  let s:files = empty(s:before) ? {} : remove(s:before, -1)
+  call s:Watch()
+  let More = {l -> l[0] . (len(l) > 1 ? ' and ' . (len(l) - 1) . ' more' : '')}
   call s:Say((files ? printf('Undid the replace in %d file%s', files, files == 1 ? '' : 's') : 'Nothing left to undo')
-        \ . (empty(left) ? '' : '; not all in ' . left[0] . (len(left) > 1 ? ' and ' . (len(left) - 1) . ' more' : '') . ', changed since'), empty(left) ? 'None' : 'WarningMsg')
+        \ . (empty(failed) ? '' : '; could not write ' . More(failed))
+        \ . (empty(left) ? '' : '; not all in ' . More(left) . ', changed since'), empty(left + failed) ? 'None' : 'WarningMsg')
 endfunction
