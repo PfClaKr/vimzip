@@ -6776,6 +6776,9 @@ function! s:MultiApply() abort
   let more = line('$') - e.lines
   let now = more < 0 ? [] : getline(e.lnum, e.lnum + more)
   let [before, after] = [strpart(e.line, 0, e.col - 1), strpart(e.line, e.col - 1)]
+  " (Enter takes the blanks after it with it: " = 1" came as "= 1", and only the first place changed)
+  let trim = more > 0 && !empty(now) && strpart(now[-1], len(now[-1]) - len(after)) !=# after ? len(matchstr(after, '^\s\+')) : 0
+  let after = strpart(after, trim)
   if empty(now) || line('.') < e.lnum || line('.') > e.lnum + more
         \ || strpart(now[0], 0, len(before)) !=# before || strpart(now[-1], len(now[-1]) - len(after)) !=# after
         \ || (more == 0 && len(now[0]) < len(e.line))
@@ -6790,7 +6793,7 @@ function! s:MultiApply() abort
   " bottom to top, right to left: the places not done yet keep their columns
   for [l, c] in reverse(e.pos[1 :])
     if l == first[0]
-      let c += end + 1 - e.col - (e.op ==# 'c' ? e.len : 0)
+      let c += end + 1 - e.col - trim - (e.op ==# 'c' ? e.len : 0)
     endif
     let l += more
     let t = getline(l)
@@ -6800,7 +6803,8 @@ function! s:MultiApply() abort
     let own = l == first[0] + more ? indent : matchstr(t, '^\s*')
     call map(new, 'v:key && stridx(v:val, indent) == 0 ? own . strpart(v:val, len(indent)) : v:val')
     let new[0] = strpart(t, 0, at) . new[0]
-    let new[-1] .= strpart(t, e.op ==# 'c' ? at + e.len : at)
+    let rest = strpart(t, e.op ==# 'c' ? at + e.len : at)
+    let new[-1] .= trim ? substitute(rest, '^\s\+', '', '') : rest
     undojoin | call setline(l, new[0])
     if more
       undojoin | call append(l, new[1 :])
