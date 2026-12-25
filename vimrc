@@ -5696,10 +5696,36 @@ function! s:LinkOpen(link) abort
     normal! zz
   endif
 endfunction
+" the file an import names there
+function! s:Import(b, lnum, col, dir) abort
+  let line = get(getbufline(a:b, a:lnum), 0, '')
+  if getbufvar(a:b, '&buftype') !=# '' || len(line) > 1000
+    return ''
+  endif
+  let include = getbufvar(a:b, '&filetype') =~# '^\(c\|cpp\|objc\|objcpp\)$' ? matchstr(line, '^\s*#\s*\(include\|import\)\s*[<"]\zs[^>"]\+') : ''
+  return include !=# '' && a:b == bufnr('') ? s:IncludeFile(include) : vimzip#import#File(line, a:col, a:dir, getbufvar(a:b, '&filetype'))
+endfunction
+" gf: vim's, but for an import it does not know or takes for a folder, "a b.txt" and doc.md#part
+function! s:GoFile(keys) abort
+  let [name, dir] = [expand('<cfile>'), expand('%:p:h')]
+  let link = s:Import(bufnr(''), line('.'), col('.'), dir)
+  if link ==# '' && &buftype ==# '' && name !=# '' && findfile(name) ==# '' && finddir(name) ==# ''
+    let found = s:LinkIn(win_getid(), line('.'), col('.'))
+    let link = get(found, 0, '') ==# 'file' ? found[1] : ''
+  endif
+  return v:count || link ==# '' || !filereadable(link) ? a:keys
+        \ : ":\<C-u>" . (a:keys ==# 'gf' ? 'edit ' : 'split ') . fnameescape(fnamemodify(link, ':~:.')) . "\<CR>"
+endfunction
+nnoremap <silent> <expr> gf <SID>GoFile('gf')
+nnoremap <silent> <expr> <C-w>f <SID>GoFile("\<lt>C-w>f")
 " the link or file name in a window at a line and column
 function! s:LinkIn(win, lnum, col) abort
   let b = winbufnr(a:win)
   let dir = getbufvar(b, '&buftype') ==# 'terminal' ? s:TermCwd(b) : fnamemodify(bufname(b), ':p:h')
+  let import = s:Import(b, a:lnum, a:col, dir)
+  if import !=# ''
+    return ['file', import, 0, 0]
+  endif
   return s:LinkAt(get(getbufline(b, a:lnum), 0, ''), a:col, isdirectory(dir) ? dir : getcwd())
 endfunction
 function! s:CtrlClick() abort
