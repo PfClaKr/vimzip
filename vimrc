@@ -4762,6 +4762,13 @@ function! s:CmdwinKeys() abort
   endfor
 endfunction
 
+function! s:CursorPopupsOff() abort
+  for id in popup_list()
+    if get(get(popup_getoptions(id), 'moved', []), 0) > 0
+      call popup_close(id)
+    endif
+  endfor
+endfunction
 augroup vimzip
   autocmd!
   autocmd CmdwinEnter * call s:CmdwinKeys()
@@ -4781,6 +4788,9 @@ augroup vimzip
   autocmd VimEnter,BufWritePost * if !s:lite | call s:Words() | endif
   autocmd VimLeavePre * call s:SessionSave()
   autocmd TerminalOpen * call s:TermOpen(str2nr(expand('<abuf>')))
+  " (a popup at the cursor closes when the cursor moves; vim compares line and column only, so one on
+  " the first letter of a file, Space gc right after opening it, stayed over F4's terminal)
+  autocmd ModeChanged *:t* call s:CursorPopupsOff()
   autocmd User ALELintPost call s:BarRefresh()
   autocmd BufEnter * call timer_start(0, {-> s:QuitIfOnlyPanels()})
   autocmd WinClosed * call timer_start(0, function({ft, t -> s:AfterClose(ft)}, [getwinvar(+expand('<amatch>'), '&filetype')]))
@@ -8303,6 +8313,10 @@ function! s:GitRun(cmd, ...) abort
       call s:Say('No commits yet: blame shows who changed each line from the first one (Space gs, then cc)')
       return
     endif
+    " (fugitive leaves one more buffer behind with each blame closed)
+    for b in filter(getbufinfo({'bufloaded': 0}), '!v:val.loaded && v:val.name =~# "\\.fugitiveblame$"')
+      execute 'silent! bwipeout' b.bufnr
+    endfor
   endif
   call s:Split(a:cmd)
 endfunction
