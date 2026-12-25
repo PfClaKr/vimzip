@@ -1566,6 +1566,8 @@ augroup END
 " plain checkers in place of a server that is off, or next to one (s:also); ALE skips missing ones
 let s:checkers = {'c': ['cc'], 'cpp': ['cc'], 'sh': ['shellcheck'], 'python': ['ruff', 'flake8'],
   \ 'go': ['gofmt', 'govet'], 'rust': ['cargo', 'rustc'], 'lua': ['luacheck'], 'typescript': ['eslint'], 'javascript': ['eslint']}
+" (a file ESLint is set not to look at is no problem in it: a warning on the first line of each)
+let g:ale_javascript_eslint_suppress_eslintignore = get(g:, 'ale_javascript_eslint_suppress_eslintignore', 1)
 let s:also = {'python': ['ruff'], 'typescript': ['eslint'], 'javascript': ['eslint']}
 let s:lsp_file = expand('~/.config/vimzip/lsp.json')
 let s:lsp_on = {}  " filetype: the ALE linter of its server, while on
