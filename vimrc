@@ -180,12 +180,15 @@ augroup vimzip_indent
   autocmd!
   autocmd FileType yaml,ruby call vimzip#indent#Faster(expand('<amatch>'))
   autocmd FileType javascript,javascriptreact if &l:indentexpr ==# 'GetJavascriptIndent()'
-        \ | setlocal indentexpr=vimzip#indent#Script() indentkeys+=0=</,0=/>,0=> | endif
+        \ | setlocal indentexpr=vimzip#indent#Script() indentkeys+=0=</,0=/>,0=>,0.,0=... | endif
   autocmd FileType typescript,typescriptreact if &l:indentexpr ==# 'GetTypescriptIndent()'
-        \ | setlocal indentexpr=vimzip#indent#Script() indentkeys+=0=</,0=/>,0=> | endif
+        \ | setlocal indentexpr=vimzip#indent#Script() indentkeys+=0=</,0=/>,0=>,0.,0=... | endif
   autocmd FileType python if &l:indentexpr =~# '^python#GetIndent(' | setlocal indentexpr=vimzip#indent#Python() | endif
   autocmd FileType html,vue if &l:indentexpr ==# 'HtmlIndent()' | setlocal indentexpr=vimzip#indent#Html() indentkeys+=0=</,0},0),0]
         \ | call vimzip#indent#HtmlTags() | endif
+  autocmd FileType kotlin,swift,dart,scala,java if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
+        \ | setlocal indentexpr=vimzip#indent#Braces() indentkeys+=0),0],0.,0=?.,0=...,0=get(,0=set(
+        \ | if &filetype ==# 'java' | setlocal indentkeys+=0+,0=++,0-,0=--,0=throws | endif | endif
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
   autocmd BufReadPost * call s:DetectIndent()
   autocmd BufNewFile * if &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$' | call vimzip#indent#ClangWidth() | endif
