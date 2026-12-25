@@ -88,7 +88,7 @@ type Open = list<any>
 const Start = '\C^\%(import\|export\|const\|let\|var\|function\|class\|async\|interface\|type\|enum\|abstract\|declare\|namespace\)\>'
       .. '\|^[[:alnum:]_$.]\+\%((\| = \)'
 # (in the other languages any line that begins with a word)
-const Other = '^\%(kotlin\|swift\|dart\|scala\|java\|cs\|groovy\|solidity\|zig\|proto\)$'
+const Other = '^\%(kotlin\|swift\|dart\|scala\|java\|cs\|groovy\|solidity\|zig\|proto\|rust\)$'
 # (nothing but a comment behind it)
 const Rest = '^\s*\%(//.*\|/\*[^*]*\*/\s*\)\?$'
 # C#'s lines for the compiler
@@ -188,6 +188,10 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
     elseif long && (strpart(text, i, 3) ==# '"""' || strpart(text, i, 3) ==# "'''")
       add(open, [strpart(text, i, 3), lnum, false])
       i += 3
+      continue
+    elseif c ==# "'" && long && &filetype ==# 'rust' && strpart(text, i) !~ '^''\%(\\[^'']\+\|\\''\|[^\\]\)'''
+      # (a lifetime: &'a)
+      i += 1
       continue
     elseif c ==# '"' || c ==# "'"
       var close = matchend(text, c .. '\%(\\.\|[^\\' .. c .. ']\)*' .. c, i)
@@ -323,7 +327,7 @@ def Head(start: number, at: number, p: number, depth: number): number
   while l > start && (depth == 0 || l > at + 1)
     if len(after[l - start - 1]) > depth
       l = after[l - start - 1][depth][1]
-    elseif trim(read[l - start]) =~# '^\%([:?&|.]\|\%(where\|when\|throws\|extends\|implements\|permits\|returns\|is\)\>\)' || read[l - start - 1] =~ '\%(,\|[^<>]=\|&&\|||\)\s*$'
+    elseif trim(read[l - start]) =~# '^\%([:?&|.]\|\%(where\|when\|throws\|extends\|implements\|permits\|returns\|is\|for\s\+[&[:upper:]].*\)\>\)' || read[l - start - 1] =~ '\%(,\|[^<>]=\|&&\|||\|\<where\)\s*$'
       l -= 1
     else
       break
@@ -449,7 +453,7 @@ def Inside(lnum: number, from = 0): number
     origin = after[at - start - 1][len(open) - 1][1]
   endif
   # (class A(...) : B,  C {: from its first line)
-  while other && kind ==# '{' && origin > start && trim(read[origin - start - 1]) =~ ',$'
+  while other && kind ==# '{' && opener !~ '^\s*{' && origin > start && trim(read[origin - start - 1]) =~ ',$'
       && len(after[origin - start - 1]) == len(open) - 1 && (origin == start + 1 || len(after[origin - start - 2]) >= len(open) - 1)
     origin -= 1
   endwhile
@@ -515,9 +519,18 @@ def Inside(lnum: number, from = 0): number
   elseif &filetype ==# 'proto' && (before =~ '^"' && line =~ '^["\]]' || before =~ '\%(=\|\w\|"\)$' && line =~ '^["[[:digit:]]')
     # (a field that goes on: two steps in)
     return indent(p) + (before =~ '^"' ? 0 : 2 * step)
+  elseif &filetype ==# 'rust' && line =~# '^where\>'
+    return indent(Head(start, at, p, len(open)))
+  elseif &filetype ==# 'rust' && before =~# '^where$'
+    return indent(p) + step
+  elseif &filetype ==# 'rust' && line =~ '^\.' && before =~ '^[])}]'
+    # (rustfmt: "}" and ".b()" in line)
+    return indent(p)
+  elseif &filetype ==# 'rust' && (line =~# '^for\>' && before =~# '^\%(unsafe \)\?impl\>[^{]*$' || before =~ '\w:$')
+    return indent(p) + step
   elseif &filetype ==# 'cs' && line =~# '^where\s'
     return indent(Head(start, at, p, len(open))) + step
-  elseif other && line =~ '^{' && before !~ '\%([;{}:,]\|->\)$'
+  elseif other && line =~ '^{' && (before !~ '\%([;{}:,]\|->\)$' || &filetype ==# 'rust' && before =~ '\w: .*,$')
     # (a { on a line of its own: in line with what it belongs to)
     return indent(Head(start, at, p, len(open)))
   elseif other && &filetype !=# 'zig' && before =~# '^@[[:alnum:]_:.]\+\%(([^()]*)\)\?$'
