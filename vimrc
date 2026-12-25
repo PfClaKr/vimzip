@@ -7050,10 +7050,10 @@ nnoremap <silent> [x :<C-u>call <SID>NextConflict(1)<CR>
 " blank, the line's end or a closing bracket, and a quote not right after a letter (don't);
 " g:vimzip_autopairs = 0 turns it off
 let s:pairs = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'", '`': '`'}
-" (languages where a quote is not a pair: Rust's lifetimes 'a, Lisp's 'x, prose's apostrophes;
+" (languages where a quote is not a pair: Rust's lifetimes 'a, Lisp's 'x and `x, TeX's ``x'', prose's apostrophes;
 " vim script's comments start with ")
-let s:no_pair = {"'": '^\(rust\|lisp\|scheme\|clojure\|racket\|text\|markdown\|gitcommit\|tex\|ocaml\)$',
-      \ '"': '^vim$', '`': '^\(c\|cpp\|python\|java\|rust\|lua\|vim\|text\|gitcommit\)$'}
+let s:no_pair = {"'": '^\(rust\|lisp\|scheme\|clojure\|racket\|text\|markdown\|gitcommit\|tex\|ocaml\|fennel\|verilog\|systemverilog\|ada\)$',
+      \ '"': '^vim$', '`': '^\(c\|cpp\|python\|java\|rust\|lua\|vim\|text\|gitcommit\|tex\|lisp\|scheme\|clojure\|racket\|fennel\|ocaml\|verilog\|systemverilog\)$'}
 function! s:PairsOn() abort
   " (not in Replace mode, R: each letter there takes the place of one, Backspace gives it back)
   return get(g:, 'vimzip_autopairs', 1) && &buftype ==# '' && !&paste && mode() ==# 'i'
