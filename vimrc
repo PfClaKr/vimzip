@@ -243,6 +243,8 @@ function! s:DetectIndent() abort
   endif
 endfunction
 " (a new main.tf: vim took it for TinyFugue's until there was something in it)
+" (PHP's case: a step in from its switch, as PSR-12 has it)
+let g:PHP_vintage_case_default_indent = get(g:, 'PHP_vintage_case_default_indent', 1)
 let g:filetype_tf = get(g:, 'filetype_tf', 'terraform')
 augroup vimzip_indent
   autocmd!
@@ -254,7 +256,7 @@ augroup vimzip_indent
   autocmd FileType python if &l:indentexpr =~# '^python#GetIndent(' | setlocal indentexpr=vimzip#indent#Python() | endif
   autocmd FileType html,vue if &l:indentexpr ==# 'HtmlIndent()' | setlocal indentexpr=vimzip#indent#Html() indentkeys+=0=</,0},0),0]
         \ | call vimzip#indent#HtmlTags() | endif
-  autocmd FileType kotlin,swift,dart,scala,java if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
+  autocmd FileType kotlin,swift,dart,scala,java,cs,groovy,solidity,zig,proto if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
         \ | setlocal indentexpr=vimzip#indent#Braces() indentkeys+=0),0],0.,0=?.,0=...,0=get(,0=set(
         \ | if &filetype ==# 'java' | setlocal indentkeys+=0+,0=++,0-,0=--,0=throws | endif | endif
   autocmd FileType elixir if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Elixir()

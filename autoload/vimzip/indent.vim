@@ -88,9 +88,11 @@ type Open = list<any>
 const Start = '\C^\%(import\|export\|const\|let\|var\|function\|class\|async\|interface\|type\|enum\|abstract\|declare\|namespace\)\>'
       .. '\|^[[:alnum:]_$.]\+\%((\| = \)'
 # (in the other languages any line that begins with a word)
-const Other = '^\%(kotlin\|swift\|dart\|scala\|java\)$'
+const Other = '^\%(kotlin\|swift\|dart\|scala\|java\|cs\|groovy\|solidity\|zig\|proto\)$'
 # (nothing but a comment behind it)
 const Rest = '^\s*\%(//.*\|/\*[^*]*\*/\s*\)\?$'
+# C#'s lines for the compiler
+const Directive = '\C^\s*#\s*\%(if\|elif\|else\|endif\|region\|endregion\|pragma\|nullable\|define\|undef\|error\|warning\|line\)\>'
 const Cond = '^\%(}\s*else\s\+\)\?\%(if\|guard\|while\) '
 const Super = '^\s*[])}]\+ : '
 # an operator at a line's end: it goes on in the next
@@ -113,6 +115,10 @@ var tick = 0
 def Read(line: string, lnum: number, before: list<Open>): list<Open>
   # (packed code: read for its brackets it took seconds, and says nothing of the lines after it)
   if len(line) > 5000
+    return copy(before)
+  endif
+  # (a line of Zig's text; C#'s #if, #region)
+  if &filetype ==# 'zig' && line =~ '^\\\\' || &filetype ==# 'cs' && line =~# Directive
     return copy(before)
   endif
   # (text[i] counts characters, match() bytes)
@@ -311,6 +317,21 @@ def OpenAt(line: string): number
   return max([strridx(text, '('), strridx(text, '[')]) + 1
 enddef
 
+# the first line of the statement that ends in line p: "if (a &&", "class A" above ": B,"
+def Head(start: number, at: number, p: number, depth: number): number
+  var l = p
+  while l > start && (depth == 0 || l > at + 1)
+    if len(after[l - start - 1]) > depth
+      l = after[l - start - 1][depth][1]
+    elseif trim(read[l - start]) =~# '^\%([:?&|.]\|\%(where\|when\|throws\|extends\|implements\|permits\|returns\|is\)\>\)' || read[l - start - 1] =~ '\%(,\|[^<>]=\|&&\|||\)\s*$'
+      l -= 1
+    else
+      break
+    endif
+  endwhile
+  return l
+enddef
+
 # whether it is an "if (...)" or "else" alone, its statement on the next line
 def Header(before: string): bool
   if before =~# '^\%(}\s*\)\?else$'
@@ -380,12 +401,16 @@ def Inside(lnum: number, from = 0): number
   var on = &filetype ==# 'dart' || &filetype ==# 'java' && wide ? 2 * step : step
   # the last line of code before it
   var p = lnum - 1
-  while p > start && trim(read[p - start]) =~ '^\%($\|//\|/\*\%(.*\*/\s*\S\)\@!\|\*\)'
+  while p > start && (trim(read[p - start]) =~ '^\%($\|//\|/\*\%(.*\*/\s*\S\)\@!\|\*\)' || &filetype ==# 'cs' && read[p - start] =~# Directive)
     p -= 1
   endwhile
   var before = substitute(trim(read[p - start]), '\s*\%(//[^''"`]*\|/\*[^*]*\*/\)$', '', '')
   var open = after[-1]
   var [kind, at, last] = empty(open) ? ['', start, true] : open[-1]
+  if p == start && kind ==# '' && &filetype =~# Other && trim(read[0]) =~ '^\%(/[/*]\|\*/\)'
+    # (nothing but a comment above it)
+    return indent(start)
+  endif
   var opener = getline(at)
   var other = &filetype =~# Other
   if kind ==# 'E'
@@ -406,6 +431,9 @@ def Inside(lnum: number, from = 0): number
   elseif !last && &filetype ==# 'swift' && before =~ ',$' && line !~ '^[])}]'
     # (under the first argument)
     return p == at ? strdisplaywidth(strpart(opener, 0, OpenAt(opener))) : indent(p)
+  elseif !last && &filetype ==# 'cs' && line =~ '^{' && before =~ '\%(=>\|)\|\w\)$'
+    # (a function given to another, its { below)
+    return indent(p)
   elseif !last && &filetype ==# 'dart' && before =~ ',$' && line !~ '^[])}]'
     return p == at && opener !~ '^\s*[[{]' ? indent(at) + on : indent(p)
   elseif !last
@@ -441,6 +469,9 @@ def Inside(lnum: number, from = 0): number
   if &filetype ==# 'dart' && kind ==# '(' && opener =~ Super
     own += matchend(trim(opener), Super)
   endif
+  if &filetype ==# 'cs' && line =~# '^#\s*\%(\%(end\)\?region\>\)\@!' && line =~# Directive && search('\C^\s\+#\s*if\>', 'nw') == 0
+    return 0
+  endif
   if line =~ '^[])}]' || kind ==# '<' && line =~ '^>'
     return kind ==# '' ? -1 : own
   endif
@@ -462,7 +493,9 @@ def Inside(lnum: number, from = 0): number
   if &filetype ==# 'swift' && kind ==# '{' && opener =~# '\<switch\>' && line =~# '^\%(case\|\%(@unknown \)\?default\)\>'
     return own
   endif
-  if kind ==# '{' && opener =~# (&filetype ==# 'swift' ? '\<switch\>' : '\<switch\s*(')
+  # (its { below it)
+  var owner = other && kind ==# '{' && opener =~ '^\s*{' && at > start ? read[Head(start, at, prevnonblank(at - 1), len(open) - 1) - start] : opener
+  if kind ==# '{' && owner =~# (&filetype ==# 'swift' ? '\<switch\>' : '\<switch\s*(')
     const Case = '^\s*\%(case\>.*\|\%(@unknown \)\?default\s*\):'
     for l in range(p, at + 1, -1)
       if read[l - start] =~# Case && len(after[l - start - 1]) == len(open)
@@ -479,7 +512,15 @@ def Inside(lnum: number, from = 0): number
   endif
   if p == at && kind !=# '' || line =~ '^<\a'
     return base
-  elseif other && before =~# '^@[[:alnum:]_:.]\+\%(([^()]*)\)\?$'
+  elseif &filetype ==# 'proto' && (before =~ '^"' && line =~ '^["\]]' || before =~ '\%(=\|\w\|"\)$' && line =~ '^["[[:digit:]]')
+    # (a field that goes on: two steps in)
+    return indent(p) + (before =~ '^"' ? 0 : 2 * step)
+  elseif &filetype ==# 'cs' && line =~# '^where\s'
+    return indent(Head(start, at, p, len(open))) + step
+  elseif other && line =~ '^{' && before !~ '\%([;{}:,]\|->\)$'
+    # (a { on a line of its own: in line with what it belongs to)
+    return indent(Head(start, at, p, len(open)))
+  elseif other && &filetype !=# 'zig' && before =~# '^@[[:alnum:]_:.]\+\%(([^()]*)\)\?$'
     return indent(p)
   elseif &filetype ==# 'dart' && before =~ Super .. '.*,$'
     return indent(p) + matchend(before, Super)
@@ -494,6 +535,8 @@ def Inside(lnum: number, from = 0): number
     return kind ==# '' && (p == start || trim(read[p - start - 1]) !~ ',$' || len(after[p - start - 1]) != len(open)) ? indent(p) + step : indent(p) + (before =~ '^: ' ? 2 : 0)
   elseif &filetype ==# 'kotlin' && line =~# '^\%(private \|internal \|protected \)\?[gs]et\>' && before =~# '\<va[lr]\>'
     return indent(p) + step
+  elseif &filetype ==# 'java' && line =~# '^\%(implements\|permits\|throws\)\>' && before =~# '^\%(extends\|implements\)\>'
+    return indent(p)
   elseif &filetype ==# 'java' && (line =~# '^\%(throws\|extends\|implements\)\>' || before =~ '\%(\.\|->\)$')
     return indent(p) + on
   elseif &filetype ==# 'java' && line =~ '^[-+*/%<>=!&|]=\?\%(\s\|$\)'
@@ -878,8 +921,11 @@ export def Braces(): number
     hash = &filetype ==# 'swift' && search('\C^\(\s*\)#if\>.*\n\1\s', 'nw') > 0
   endif
   if asked != [bufnr(), v:lnum - 1] && &filetype ==# 'java'
-    # (one step in, where the file's first ".a()" is)
+    # (one step in, where the file's first ".a()" is, or its first "extends")
     var dot = search('^\s*\.\a', 'nw')
+    if dot < 2
+      dot = search('\C^\s\+\%(extends\|implements\|throws\)\>', 'nw')
+    endif
     wide = dot < 2 || indent(dot) - indent(prevnonblank(dot - 1)) != shiftwidth()
   endif
   var n = plain ? -1 : Inside(v:lnum)
