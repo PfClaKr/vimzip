@@ -3138,7 +3138,7 @@ let s:languages = {'c': 'C', 'cpp': 'C++', 'python': 'Python', 'sh': 'Shell Scri
   \ 'zsh': 'Shell Script', 'make': 'Makefile', 'cmake': 'CMake', 'markdown': 'Markdown', 'vim': 'Vim Script',
   \ 'json': 'JSON', 'yaml': 'YAML', 'javascript': 'JavaScript', 'typescript': 'TypeScript', 'go': 'Go',
   \ 'rust': 'Rust', 'java': 'Java', 'lua': 'Lua', 'html': 'HTML', 'css': 'CSS', 'xml': 'XML', 'sql': 'SQL',
-  \ 'dockerfile': 'Dockerfile', 'gitcommit': 'Git Commit', 'gitignore': 'Ignore', 'text': 'Plain Text',
+  \ 'dockerfile': 'Dockerfile', 'gitcommit': 'Git Commit', 'gitrebase': 'Git Rebase', 'gitignore': 'Ignore', 'text': 'Plain Text',
   \ 'cs': 'C#', 'php': 'PHP', 'typescriptreact': 'TypeScript JSX', 'javascriptreact': 'JavaScript JSX',
   \ 'objc': 'Objective-C', 'objcpp': 'Objective-C++', 'cuda': 'CUDA C++', 'toml': 'TOML', 'scss': 'SCSS',
   \ 'dosini': 'Ini', 'tex': 'LaTeX', 'gitconfig': 'Git Config', 'jsonc': 'JSON with Comments',
@@ -6564,24 +6564,29 @@ function! s:BuildCommand() abort
   if own !=# ''
     return own
   endif
-  " (vim started in a folder of the project, src/: its CMake build)
+  " (vim started in a folder of the project, src/, or elsewhere, with a file of it: the project's, its
+  " topmost CMakeLists.txt or the nearest of the others)
   let e = s:EditorWin()
-  let root = e && getbufvar(winbufnr(e), '&buftype') ==# '' ? s:CMakeRoot(fnamemodify(bufname(winbufnr(e)), ':p')) : ''
-  if root !=# '' && stridx(getcwd() . '/', root . '/') == 0
+  let file = e && getbufvar(winbufnr(e), '&buftype') ==# '' ? fnamemodify(bufname(winbufnr(e)), ':p') : ''
+  let root = file ==# '' ? '' : s:CMakeRoot(file)
+  if root !=# '' && root !=# '/'
     let s:build_top = root
     return vimzip#cmake#command(root, s:jobs)
   endif
-  " (the same for the others, up to the project's top)
-  let top = s:GitTop(getcwd())
-  let dir = getcwd()
-  while top !=# '' && dir !=# top && dir !=# '/'
-    let dir = fnamemodify(dir, ':h')
-    let cmd = s:BuildIn(dir)
-    if cmd !=# ''
-      let s:build_top = dir
-      return cmd
-    endif
-  endwhile
+  for from in [getcwd()] + (file ==# '' ? [] : [fnamemodify(file, ':h')])
+    let top = s:GitTop(from)
+    let dir = from
+    while top !=# '' && isdirectory(dir)
+      let cmd = s:BuildIn(dir)
+      if cmd !=# ''
+        let s:build_top = dir
+        return cmd
+      elseif dir ==# top || dir ==# '/'
+        break
+      endif
+      let dir = fnamemodify(dir, ':h')
+    endwhile
+  endfor
   return ''
 endfunction
 function! s:GitTop(dir) abort
@@ -9055,7 +9060,18 @@ endfunction
 function! s:Built() abort
   let [new, at] = ['', -1]
   let below = vimzip#cmake#programs('.')
-  for dir in uniq(sort(['.', expand('%:.:h'), 'build', 'build/bin', 'bin', 'out', 'target/debug', 'zig-out/bin', 'cmake-build-debug']))
+  let dirs = ['build', 'build/bin', 'bin', 'out', 'target/debug', 'zig-out/bin', 'cmake-build-debug']
+  " (vim started in a folder of the project, src/: also what Space cb built, which is above)
+  let top = s:GitTop(getcwd())
+  if (top ==# '' || top ==# getcwd()) && isdirectory(get(s:, 'build_top', ''))
+    let top = s:build_top
+  endif
+  if top !=# '' && top !=# getcwd()
+    let up = stridx(getcwd(), top . '/') == 0 ? repeat('../', len(split(getcwd()[len(top) :], '/'))) : top . '/'
+    let dirs += ['..', up[:-2]] + map(copy(dirs), 'up . v:val')
+    let below += map(vimzip#cmake#programs(top), {_, f -> substitute(f, '^\V' . escape(top . '/', '\'), up, '')})
+  endif
+  for dir in uniq(sort(['.', expand('%:.:h')] + dirs))
     for f in isdirectory(dir) ? readdir(dir, {n -> n !~# '^\.\|\.\%(so\|o\|dylib\)\%(\.\|$\)' && executable(fnamemodify(dir, ':p') . n)}) : []
       call add(below, dir ==# '.' ? './' . f : dir . '/' . f)
     endfor
