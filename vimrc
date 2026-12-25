@@ -6674,20 +6674,22 @@ function! s:BuildDone(status) abort
       call win_execute(w, 'normal! Gzb')
     endif
   endfor
-  let efm = &errorformat
   " (the kind of each message apart from its text, notes left out, Rust's error[E0425], Maven's
   " [ERROR] file:[line,col], .NET's and TypeScript's file(line,col), Kotlin's e: file://, sbt's
   " [error] and OCaml's File "a.ml", line 1)
-  let &errorformat = '%f:%l:%c: %trror: %m,%f:%l:%c: fatal %trror: %m,%f:%l:%c: %tarning: %m,'
+  let efm = '%f:%l:%c: %trror: %m,%f:%l:%c: fatal %trror: %m,%f:%l:%c: %tarning: %m,'
         \ . '%f:%l:%c: %trror[%*[^]]]: %m,%f:%l:%c: %tarning[%*[^]]]: %m,'
         \ . '[%tRROR] %f:[%l\,%c] %m,[%tARNING] %f:[%l\,%c] %m,%\s%#%f(%l\,%c): %trror %m,%\s%#%f(%l\,%c): %tarning %m,'
         \ . '%t: file://%f:%l:%c %m,[%trror] %f:%l:%c: %m,[%tarn] %f:%l:%c: %m,%EFile "%f"\, line %l\, characters %c-%*\d:,%ZError: %m,'
-        \ . '%-G%f:%l:%c: note: %m,%-G%f:%l: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat
+        \ . '%-G%f:%l:%c: note: %m,%-G%f:%l: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat . (&errorformat ==# &g:errorformat ? '' : ',' . &g:errorformat)
   let top = get(s:, 'build_top', getcwd())
   " (built from a folder above this one: its names are from there)
   let from = top ==# getcwd() ? [] : ["make: Entering directory '" . top . "'"]
-  let qf = getqflist({'lines': from + vimzip#cmake#errors(lines, top) + lines, 'efm': &errorformat}).items
-  let &errorformat = efm
+  if !empty(from)
+    " (the file's language may have formats of its own, Rust's, that do not know this line)
+    let efm = "%Dmake: Entering directory '%f'," . efm
+  endif
+  let qf = getqflist({'lines': from + vimzip#cmake#errors(lines, top) + lines, 'efm': efm}).items
   let s:build_problems = map(filter(qf, 'v:val.valid && v:val.bufnr'), 'extend(v:val, {"type": v:val.type ==# "" ? "E" : toupper(v:val.type)})')
   call vimzip#cols#build(s:build_problems, lines)
   let errors = len(filter(copy(s:build_problems), 'v:val.type ==# "E"'))
