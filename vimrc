@@ -8744,6 +8744,12 @@ function! s:Debug() abort
       endif
       return
     endif
+    " (gdb started without a program, and said so in its own window only)
+    let name = substitute(matchstr(run, '^\%(\\.\|\S\)\+'), '\\\(.\)', '\1', 'g')
+    if !executable(name) && !executable(fnamemodify(name, ':p'))
+      call s:Say((filereadable(name) ? 'Not a program: ' : 'No such program: ') . name, 'WarningMsg')
+      return
+    endif
     let was[getcwd()] = run
     let s:debugged = was
     execute 'TermdebugCommand' run
@@ -8776,20 +8782,53 @@ endfunction
 " then the program runs right away (stopping at them) and the cursor goes back to the source
 highlight default VimzipBreak ctermfg=167 guifg=#d75f5f
 call sign_define('vimzip_break', {'text': '●', 'texthl': 'VimzipBreak'})
+call sign_define('vimzip_break_off', {'text': '○', 'texthl': 'VimzipBreak'})
 function! s:ToggleBreak() abort
-  if exists(':ToggleBreak') == 2
+  let placed = sign_getplaced(bufnr(''), {'group': 'vimzip_break', 'lnum': line('.')})[0].signs
+  if exists(':ToggleBreak') == 2 && empty(placed)
     ToggleBreak
     return
   endif
-  let placed = sign_getplaced(bufnr(''), {'group': 'vimzip_break', 'lnum': line('.')})[0].signs
   if empty(placed)
     call sign_place(0, 'vimzip_break', 'vimzip_break', bufnr(''), {'lnum': line('.'), 'priority': 120})
   else
     call sign_unplace('vimzip_break', {'buffer': bufnr(''), 'id': placed[0].id})
   endif
 endfunction
+" the breakpoints gdb took are its own now; those it did not (a program built without -g, a file not
+" in it) stay as ○ for the next run, as VSCode's: they were gone for good
+function! s:BreaksTaken(tries, ...) abort
+  let [left, took] = [[], 0]
+  for b in getbufinfo({'buflisted': 1})
+    let theirs = map(filter(sign_getplaced(b.bufnr, {'group': 'TermDebug'})[0].signs, 'v:val.name =~# "^debugBreakpoint"'), 'v:val.lnum')
+    for sign in sign_getplaced(b.bufnr, {'group': 'vimzip_break'})[0].signs
+      " (on a line without code gdb takes the next one that has some)
+      if !empty(theirs) && max(theirs) >= sign.lnum
+        call sign_unplace('vimzip_break', {'buffer': b.bufnr, 'id': sign.id})
+        let took = 1
+      else
+        call add(left, [b.bufnr, sign.id, sign.lnum])
+      endif
+    endfor
+    let took = took || !empty(theirs)
+  endfor
+  if empty(left) || exists(':Run') != 2
+    return
+  elseif a:tries > 0
+    let s:breaks_timer = timer_start(300, function('s:BreaksTaken', [a:tries - 1]))
+    return
+  endif
+  for [b, id, lnum] in left
+    call sign_place(id, 'vimzip_break', 'vimzip_break_off', b, {'lnum': lnum, 'priority': 120})
+  endfor
+  if !took && a:0  " (not again when gdb ends)
+    call s:Say('gdb knows none of the lines with a breakpoint: build with debug info (-g)', 'WarningMsg')
+  endif
+endfunction
 " (kept for the next run, as VSCode's: they went away with gdb)
 function! s:DebugStop() abort
+  call timer_stop(get(s:, 'breaks_timer', -1))
+  call s:BreaksTaken(0)
   let s:breaks = []
   for b in getbufinfo({'buflisted': 1})
     for sign in sign_getplaced(b.bufnr, {'group': 'TermDebug'})[0].signs
@@ -8800,6 +8839,11 @@ function! s:DebugStop() abort
   endfor
 endfunction
 function! s:BreaksBack() abort
+  for b in getbufinfo({'buflisted': 1})
+    for sign in sign_getplaced(b.bufnr, {'group': 'vimzip_break'})[0].signs
+      call sign_place(sign.id, 'vimzip_break', 'vimzip_break', b.bufnr, {'lnum': sign.lnum, 'priority': 120})
+    endfor
+  endfor
   for [b, lnum] in uniq(sort(get(s:, 'breaks', [])))
     call sign_place(0, 'vimzip_break', 'vimzip_break', b, {'lnum': lnum, 'priority': 120})
   endfor
@@ -8817,7 +8861,7 @@ function! s:DebugStarted() abort
       execute 'Break' '"' . escape(fnamemodify(b.name, ':p') . ':' . sign.lnum, '\"') . '"'
     endfor
   endfor
-  call sign_unplace('vimzip_break')
+  let s:breaks_timer = timer_start(100, function('s:BreaksTaken', [10]))
   " termdebug splits the editor in half for gdb and the program, which next to the tree leaves the
   " source a narrow strip of wrapped lines: the source gets the larger part
   let tree = filter(range(1, winnr('$')), 'getbufvar(winbufnr(v:val), "&filetype") ==# "nerdtree"')
