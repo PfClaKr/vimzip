@@ -7045,15 +7045,15 @@ function! s:PairBreak() abort
   let [own, rest] = [strpart(getline(l), 0, col('.') - 1), strpart(getline(l), col('.') - 1)]
   call setline(l, '')
   call s:Indent(l, '', 1)
-  call s:TypeIndent(own, getline(l), rest)
+  call s:TypeIndent(l, own, getline(l), rest)
   let s:broke = [bufnr(''), l]
 endfunction
 " the indent of the line, where Enter put another: typed, so that "." repeats it (0 Ctrl+d takes away
 " what Enter put there; not always, as vim does not indent again at a } or case typed after it)
-function! s:TypeIndent(own, lead, rest) abort
-  let l = line('.')
-  call setline(l, (a:own ==# a:lead ? a:lead : '') . a:rest)
-  call cursor(l, a:own ==# a:lead ? len(a:lead) + 1 : 1)
+function! s:TypeIndent(l, own, lead, rest) abort
+  " (not the cursor's line: Ruby's indentexpr moves it)
+  call setline(a:l, (a:own ==# a:lead ? a:lead : '') . a:rest)
+  call cursor(a:l, a:own ==# a:lead ? len(a:lead) + 1 : 1)
   if a:own !=# a:lead
     call feedkeys("0\<C-d>" . substitute(a:lead, '\t', "\<C-v>\t", 'g'), 'ni')
   endif
@@ -7080,7 +7080,7 @@ function! s:PairBlock(ch) abort
   call add(s:closers, s:PairPlace(a:ch, l + 1, len(line) - c + 1))
   if blank
     call s:Indent(l, '', 1)
-    call s:TypeIndent(before, getline(l), '')
+    call s:TypeIndent(l, before, getline(l), '')
     return
   endif
   call cursor(l, len(getline(l)) + 1)
