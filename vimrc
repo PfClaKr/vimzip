@@ -120,10 +120,64 @@ let g:python_indent = {'open_paren': 'shiftwidth()', 'closed_paren_align_last_li
 " Vim script: vim gives up on finding a line's block after 0.1 s, and gg=G on a busy computer indented
 " a tenth of the lines wrongly
 let g:vim_indent = {'searchpair_timeout': 2000}
+" files vim does not know, or takes for something else: they opened as plain text, without colors,
+" indents and comments (before vim's own, whose setfiletype then leaves them)
+let g:tex_flavor = get(g:, 'tex_flavor', 'latex')  " (a chapter without \documentclass was plain TeX)
+function! s:FileType(ft, ...) abort
+  " (a:1: what one of its first lines looks like)
+  if !did_filetype() && (!a:0 || !empty(filter(getline(1, 60), 'v:val =~# a:1')))
+    execute 'setfiletype' a:ft
+  endif
+endfunction
+" settings.json.example: as settings.json
+function! s:FileTypeOf(name) abort
+  if !did_filetype() && fnamemodify(a:name, ':t') =~# '\.\|^[A-Z]'
+    execute 'doautocmd <nomodeline> filetypedetect BufRead' fnameescape(a:name)
+  endif
+endfunction
+augroup filetypedetect
+  autocmd BufNewFile,BufRead *.service,*.timer,*.socket call s:FileType('systemd')
+  autocmd BufNewFile,BufRead *.mount,*.automount,*.target,*.path,*.slice,*.network,*.netdev
+        \ call s:FileType('systemd', '^\[\%(Unit\|Mount\|Automount\|Path\|Slice\|Match\|NetDev\|Install\)\]')
+  autocmd BufNewFile,BufRead Podfile,Fastfile,Appfile,Matchfile,Deliverfile,Dangerfile,Guardfile,Berksfile,*.podspec,.pryrc call s:FileType('ruby')
+  autocmd BufNewFile,BufRead *.j2,*.jinja2 call s:FileType('jinja')
+  autocmd BufNewFile,BufRead *.lds,*.ld.S,*.lds.S call s:FileType('ld')
+  autocmd BufNewFile,BufRead *.mdx call s:FileType('markdown')
+  autocmd BufNewFile,BufRead *.har call s:FileType('json')
+  autocmd BufNewFile,BufRead *.ndjson call s:FileType('jsonl')
+  autocmd BufNewFile,BufRead *.code-workspace,devcontainer.json call s:FileType('jsonc')
+  autocmd BufNewFile,BufRead poetry.lock call s:FileType('toml')
+  autocmd BufNewFile,BufRead .gemrc call s:FileType('yaml')
+  autocmd BufNewFile,BufRead .flake8,my.cnf,.my.cnf call s:FileType('dosini')
+  autocmd BufNewFile,BufRead *.inf call s:FileType('dosini', '^\[\w[^]]*\]')
+  autocmd BufNewFile,BufRead .xinitrc,.xprofile,.xsession call s:FileType('sh')
+  autocmd BufNewFile,BufRead .eslintignore,.helmignore,.stylelintignore,.gcloudignore call s:FileType('gitignore')
+  autocmd BufNewFile,BufRead Makefile.inc call s:FileType('make')
+  autocmd BufNewFile,BufRead wscript call s:FileType('python')
+  autocmd BufNewFile,BufRead *.gotmpl call s:FileType('template')
+  autocmd BufNewFile,BufRead *.txx,*.tpp,*.metal call s:FileType('cpp')
+  autocmd BufNewFile,BufRead *.cl call s:FileType('opencl', '\<__\=\%(kernel\|global\|local\)\>')
+  " (qmake's; vim took them for IDL)
+  autocmd BufNewFile,BufRead *.pro,*.pri call s:FileType('conf', '^\s*\%(\%(QT\|CONFIG\|SOURCES\|HEADERS\|TEMPLATE\|TARGET\)\s*[-+*]\==\|include(\)')
+  autocmd BufNewFile,BufRead *.xaml,*.launch,*.urdf,*.qrc,*.vcxproj,*.filters,*.props,*.targets,*.nuspec,*.resx,*.config,*.sdf
+        \ call s:FileType('xml', '^\s*<[?!]\=[[:alpha:]-]')
+  autocmd BufNewFile,BufRead *.example,*.sample,*.dist call s:FileTypeOf(expand('<amatch>:r'))
+  autocmd BufRead * if getline(1) =~# '^#!.*\<\%(deno\|bun\|tsx\|ts-node\)\>' | call s:FileType('typescript') | endif
+augroup END
 filetype plugin indent on
 " (before the colors are first worked out: set later, they were all worked out again)
 set background=dark
 syntax on
+" and colors for those vim has none for, by a language that reads the same; for JSX, whose tags had none
+" (typescriptreact's: JavaScript with tags is a part of it)
+let s:colors_of = {'jsonl': 'json', 'terraform-vars': 'terraform', 'starlark': 'bzl', 'tiltfile': 'bzl', 'razor': 'html',
+      \ 'fsharp': 'ocaml', 'ispc': 'c', 'earthfile': 'dockerfile', 'javascriptreact': 'typescriptreact'}
+augroup vimzip_colors_of
+  autocmd!
+  execute 'autocmd FileType' join(keys(s:colors_of), ',') 'let &l:syntax = s:colors_of[expand("<amatch>")]'
+  autocmd FileType javascript if match(getline(1, 400), '\<\%(from\|require(\)\s*[''"]react\>\|^\s*\%(return (\=\s*\)\=<\%(\a[^<>]*\)\=>') >= 0
+        \ | let &l:syntax = 'typescriptreact' | endif
+augroup END
 
 " ─── basics ──────────────────────────────────────────────────────────────────────────────────────
 " basics
