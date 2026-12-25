@@ -262,7 +262,7 @@ augroup vimzip_indent
   autocmd FileType python if &l:indentexpr =~# '^python#GetIndent(' | setlocal indentexpr=vimzip#indent#Python() | endif
   autocmd FileType html,vue if &l:indentexpr ==# 'HtmlIndent()' | setlocal indentexpr=vimzip#indent#Html() indentkeys+=0=</,0},0),0]
         \ | call vimzip#indent#HtmlTags() | endif
-  autocmd FileType kotlin,swift,dart,scala,java,cs,groovy,solidity,zig,proto,rust if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
+  autocmd FileType kotlin,swift,dart,scala,java,cs,groovy,solidity,zig,proto,rust,objc,objcpp if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
         \ | setlocal indentexpr=vimzip#indent#Braces() indentkeys+=0),0],0.,0=?.,0=...,0=get(,0=set(
         \ | if &filetype ==# 'java' | setlocal indentkeys+=0+,0=++,0-,0=--,0=throws | endif | endif
   autocmd FileType elixir if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Elixir()
@@ -275,6 +275,7 @@ augroup vimzip_indent
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType sql,rst,yaml,nix if &l:indentexpr !~# '^$\|KeepLines' | let b:vimzip_typed_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
         \ | setlocal indentexpr=vimzip#blocks#KeepLines() | endif
+  autocmd FileType nix setlocal indentkeys+=0=in,0]
   autocmd FileType verilog,systemverilog let b:verilog_indent_modules = get(b:, 'verilog_indent_modules', 1)
   autocmd FileType,BufReadPost,BufNewFile * call s:KeepIndent()
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
