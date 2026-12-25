@@ -251,6 +251,7 @@ function! s:DetectIndent() abort
   endif
   " (nothing in it to tell: the project's .clang-format, as in a new file)
   if tabs == 0 && &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$'
+        \ && findfile('.clang-format', vimzip#file#Up(expand('%:p:h'))) . findfile('_clang-format', vimzip#file#Up(expand('%:p:h'))) !=# ''
     call vimzip#indent#ClangWidth()
   endif
 endfunction
