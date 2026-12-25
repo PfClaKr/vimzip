@@ -8938,6 +8938,7 @@ function! s:Info() abort
     echo 'g:vimzip_lite = 0 in ~/.config/vimzip/vimrc turns light mode off'
   endif
 endfunction
+command! -bar UndoRename call ale#code_action#UndoRename()
 command! -bar VimzipInfo call s:Info()
 call s:Highlights()
 if !v:vim_did_enter && has('ttyin') && has('ttyout') && match(v:argv[1 :], '^\%(+\D\|-[cSsqteEvy]\)') < 0

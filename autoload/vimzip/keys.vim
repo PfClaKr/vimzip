@@ -256,6 +256,7 @@ let s:plugin_cmds = [
       \   [':ALELint  :ALEToggle', 'check now / checking on, off'],
       \   [':ALEFindReferences', 'references (language server)'],
       \   [':ALERename', 'rename a symbol (lang. server)'],
+      \   [':UndoRename', 'undo it in all its files'],
       \   [':ALECodeAction', 'quick fixes (language server)']]],
       \ ['Tree, outline, tags', [
       \   [':NERDTreeFind', 'show this file in the tree'],

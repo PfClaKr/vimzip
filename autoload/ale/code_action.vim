@@ -30,11 +30,81 @@ function! ale#code_action#HandleCodeAction(code_action, options) abort
       let n += len(f.textChanges)
     endfor
     let files = len(a:code_action.changes)
-    redraw
     let said = printf('Renamed in %d place%s%s', n, n == 1 ? '' : 's', files > 1 ? ' in ' . files . ' files' : '')
-    echo said
+    call s:Say(said, 'None')
+    call s:Remember(map(copy(a:code_action.changes), 'v:val.fileName'))
     call s:Left(get(g:, 'vimzip_renamed', ''), map(copy(a:code_action.changes), 'resolve(v:val.fileName)'), said)
   endif
+endfunction
+
+" (kept until the cursor moves: what is under the cursor, said a moment later, covered it at once;
+" see autoload/ale/cursor.vim)
+function! s:Say(msg, hl) abort
+  let msg = strdisplaywidth(a:msg) < &columns - 12 ? a:msg : strcharpart(a:msg, 0, &columns - 14) . '…'
+  redraw
+  execute 'echohl' a:hl
+  echo msg
+  echohl None
+  let g:vimzip_said = [bufnr('')] + getpos('.')[1 : 2] + [msg, reltime(), a:hl]
+endfunction
+
+" u takes the rename back in the file it is typed in, as vim's u does, and the others kept the new
+" name without a word: said then, and :UndoRename takes it back in all
+let s:renamed = {}
+function! s:Remember(files) abort
+  let s:renamed = {}
+  if len(a:files) > 1
+    for f in a:files
+      let b = bufnr('^' . escape(fnamemodify(f, ':p'), '\.*$^~[]') . '$')
+      if b > 0 && bufloaded(b)
+        let s:renamed[b] = undotree(b).seq_cur
+      endif
+    endfor
+  endif
+  augroup vimzip_renamed
+    autocmd!
+    if len(s:renamed) > 1
+      autocmd TextChanged * call s:Undone()
+    endif
+  augroup END
+endfunction
+function! s:Still() abort
+  return filter(map(keys(s:renamed), 'str2nr(v:val)'), {_, b -> bufloaded(b) && undotree(b).seq_cur == s:renamed[b]})
+endfunction
+function! s:Undone() abort
+  let b = bufnr('')
+  if !has_key(s:renamed, b) || undotree().seq_cur >= s:renamed[b] || get(b:, 'vimzip_undone') == b:changedtick
+    return
+  endif
+  let still = s:Still()
+  if !empty(still)
+    let b:vimzip_undone = b:changedtick
+    call s:Say('Undone in this file only, not in ' . fnamemodify(bufname(still[0]), ':t')
+          \ . (len(still) > 1 ? ' and ' . (len(still) - 1) . ' more' : '') . ' (:UndoRename: there too)', 'WarningMsg')
+  endif
+endfunction
+function! ale#code_action#UndoRename() abort
+  let still = s:Still()
+  " (typed in since: its u is not the rename's)
+  let since = filter(map(keys(s:renamed), 'str2nr(v:val)'), {_, b -> bufloaded(b) && undotree(b).seq_cur > s:renamed[b]})
+  let [here, view] = [bufnr(''), winsaveview()]
+  if empty(still) || (!empty(getbufvar(here, '&buftype')) && index(still, here) < 0)
+    call s:Say(empty(still) ? 'No rename to undo' : 'Go to a file''s window first', 'WarningMsg')
+    return
+  endif
+  for b in still
+    if b != bufnr('')
+      execute 'silent keepalt keepjumps buffer' b
+    endif
+    silent undo
+    silent update
+  endfor
+  if bufnr('') != here
+    execute 'silent keepalt keepjumps buffer' here
+  endif
+  call winrestview(view)
+  call s:Say(printf('Undid the rename in %d file%s', len(still), len(still) == 1 ? '' : 's')
+        \ . (empty(since) ? '' : '; not in ' . fnamemodify(bufname(since[0]), ':t') . ', changed since'), empty(since) ? 'None' : 'WarningMsg')
 endfunction
 
 " the files that still have the old name, said after it: a server knows the files its settings give it,
@@ -58,8 +128,5 @@ function! s:LeftSay(old, files, said) abort
     return
   endif
   let msg = a:said . '; ' . a:old . ' is still in ' . (len(a:files) == 1 ? fnamemodify(a:files[0], ':.') : len(a:files) . ' other files') . ' (Space fs)'
-  redraw
-  echohl WarningMsg
-  echo strdisplaywidth(msg) < &columns - 12 ? msg : strcharpart(msg, 0, &columns - 14) . '…'
-  echohl None
+  call s:Say(msg, 'WarningMsg')
 endfunction
