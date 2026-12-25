@@ -84,6 +84,7 @@ function! s:Later() abort
     execute 'runtime!' file
   endfor
   let s:later = []
+  call s:GvNames()
   call s:FastNERDTree()
   if exists('s:session')
     " (see s:Start)
@@ -8734,17 +8735,42 @@ function! s:GitLog(cmd) abort
     call s:Say('No file here to show the history of')
     return
   endif
-  " (gv.vim reads git's log with :read !, where a # or ! in the file's name stands for another file
-  " or command: E194, and a tab left empty; the timeline lists the same commits)
-  if a:cmd !=# 'GV' && expand('%') =~# '[#!]'
-    if bufwinnr(s:tl.buf) <= 0 && a:cmd ==# 'GV!'
-      call s:ToggleTimeline()
-    endif
-    call s:Say("The file's history cannot be shown for a name with # or ! in it: the timeline (Space gt) lists its commits", 'WarningMsg')
+  " (from a folder of the project gv.vim goes to its top with a :cd that a # % | or " in the name breaks:
+  " there before it, and back in every window it opened or left)
+  let [cwd, from] = [getcwd(), win_getid()]
+  let root = FugitiveFind(':/')
+  if root !=# cwd && root =~# '[#%|"!<$`*?[{\\]' && isdirectory(root)
+    call chdir(root)
+    try
+      execute a:cmd
+    finally
+      for w in uniq([from, win_getid()])
+        call win_execute(w, 'call chdir(' . string(cwd) . ')')
+      endfor
+    endtry
     return
   endif
   execute a:cmd
 endfunction
+" gv.vim reads git's log with :read !, where a # or ! in the name of the file or the project's folder
+" stands for another file or command ("cannot change to ...", E194), and opens a commit with :e, which
+" a | or " in it ends: both its functions, without that
+function! s:GvNames() abort
+  let sid = get(getscriptinfo({'name': 'gv\.vim/plugin/gv\.vim$'}), 0, {'sid': 0}).sid
+  " (it is read twice: at the start only to say it is there, see s:later)
+  if !sid || !exists('*<SNR>' . sid . '_fill') || !exists('*<SNR>' . sid . '_type')
+    return
+  endif
+  let s:gv_type = funcref('<SNR>' . sid . '_type')
+  execute join(['function! <SNR>' . sid . '_fill(cmd) abort', 'setlocal modifiable', 'silent %delete _',
+        \ 'call setline(1, systemlist(a:cmd))', 'keepjumps normal! gg0', 'setlocal nomodifiable', 'endfunction'], "\n")
+  execute join(['function! <SNR>' . sid . '_type(visual) abort', 'return ' . expand('<SID>') . 'GvType(a:visual)', 'endfunction'], "\n")
+endfunction
+function! s:GvType(visual) abort
+  let [type, target] = s:gv_type(a:visual)
+  return [type, type ==# 'commit' ? escape(target, "\t\n*?[{`$\\%#'\"|!<") : target]
+endfunction
+autocmd SourcePost */gv.vim/plugin/gv.vim call s:GvNames()
 nnoremap <silent> <leader>gh :<C-u>call <SID>EditWin()<Bar>call <SID>GitLog('GV!')<CR>
 xnoremap <silent> <leader>gh :<C-u>call <SID>GitLog("'<,'>GV")<CR>
 nnoremap <silent> <leader>gl :<C-u>call <SID>EditWin()<Bar>call <SID>GitLog('GV')<CR>
@@ -9128,7 +9154,9 @@ function! s:DebugStarted() abort
     for sign in sign_getplaced(b.bufnr, {'group': 'vimzip_break'})[0].signs
       " (quoted for gdb: a name with a space, escaped for vim, was two words to it, "Garbage
       " following <location>", and the breakpoint was not set)
-      execute 'Break' '"' . escape(fnamemodify(b.name, ':p') . ':' . sign.lnum, '\"') . '"'
+      " (and one with a comma or a quote is not read as name:line)
+      let name = fnamemodify(b.name, ':p')
+      execute 'Break' name =~# '[,''":]' ? '--source "' . escape(name, '\"') . '" --line ' . sign.lnum : '"' . escape(name . ':' . sign.lnum, '\"') . '"'
     endfor
   endfor
   let s:breaks_timer = timer_start(100, function('s:BreaksTaken', [10]))
