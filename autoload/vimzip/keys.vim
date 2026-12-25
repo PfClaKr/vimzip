@@ -72,9 +72,11 @@ let s:vimzip = [
       \   ['F12', 'go to definition (as gd)'],
       \   ['Ctrl+click  gx', 'open link or file:line'],
       \   ['', 'on a name: its definition'],
+      \   ['Ctrl+/  gcc', 'comment the line (selection: gc)'],
+      \   ['Alt+Up  Alt+Down', 'move the line or selection'],
       \   ['Space ce', 'error on this line in full'],
       \   ['Space cr', 'rename everywhere (VSCode F2)'],
-      \   ['Space cf', 'format the file'],
+      \   ['Space cf', 'format the file, or the selected lines'],
       \   ['', '(and on save: .clang-format...)'],
       \   ['Space ca  Ctrl+.', 'quick fix for this place'],
       \   ['Space cd  Alt+F12', 'peek the definition'],
@@ -189,7 +191,9 @@ let s:vim = [
       \   ['gd', 'definition (system headers too)'],
       \   ['gr  K', 'references / documentation'],
       \   [']e  [e', 'next / previous error'],
-      \   [']c  [c', 'next / previous change']]],
+      \   [']c  [c', 'next / previous change'],
+      \   ['zc  zo  za', 'fold a block / open / either'],
+      \   ['zM  zR', 'fold everything / open']]],
       \ ['Registers and macros', [
       \   ['"ay  "ap', 'copy to / paste from register a'],
       \   ['qa ... q', 'record keys into a'],
@@ -252,6 +256,8 @@ let s:plugin_cmds = [
       \   [':ALELint  :ALEToggle', 'check now / checking on, off'],
       \   [':ALEFindReferences', 'references (language server)'],
       \   [':ALERename', 'rename a symbol (lang. server)'],
+      \   [':UndoRename', 'undo it in all its files'],
+      \   [':UndoReplace', 'undo Space fc in all its files'],
       \   [':ALECodeAction', 'quick fixes (language server)']]],
       \ ['Tree, outline, tags', [
       \   [':NERDTreeFind', 'show this file in the tree'],
@@ -609,7 +615,12 @@ function! s:LeaderWords() abort
     endfor
   endfor
   " (vim's man page plugin adds Space K)
-  return extend(words, {'K': 'manual page of the word', '?': 'every key and command'})
+  " (one key each: an entry of two keys, 'stage / undo this change', said the same of both)
+  return extend(words, {'K': 'manual page of the word', '?': 'every key and command', 'e': 'file tree',
+        \ 'fb': 'open files', 'fr': 'recent files', 'ga': 'stage this change', 'gu': 'undo this change',
+        \ 'gP': 'push', 'gF': 'pull', 'gd': 'compare with last commit', 'ts': 'new terminal below',
+        \ 'tv': 'new terminal beside', 'mc': 'keep the current change', 'mi': 'keep the incoming change',
+        \ 'mb': 'keep both', 'fS': 'symbol in the project'})
 endfunction
 
 " the Space keys of normal mode that start with prefix: {rest: what it does}

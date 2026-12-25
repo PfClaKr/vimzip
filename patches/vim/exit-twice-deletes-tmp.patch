@@ -1,0 +1,31 @@
+diff --git a/src/fileio.c b/src/fileio.c
+--- a/src/fileio.c
++++ b/src/fileio.c
+@@ -5401,16 +5401,23 @@ vim_tempdir_gone(void)
+     void
+ vim_deltempdir(void)
+ {
+-    if (vim_tempdir == NULL)
++    char_u	*dir = vim_tempdir;
++
++    if (dir == NULL)
+ 	return;
+ 
++    // A deadly signal while the files are being deleted (the terminal is
++    // closed right after ":qa") gets here again.  "vim_tempdir" had lost its
++    // trailing path separator then, the name was cut off as well and what was
++    // deleted was all of "/tmp".
++    vim_tempdir = NULL;
+ # if defined(UNIX) && defined(HAVE_FLOCK) && defined(HAVE_DIRFD)
+     vim_closetempdir();
+ # endif
+     // remove the trailing path separator
+-    gettail(vim_tempdir)[-1] = NUL;
+-    delete_recursive(vim_tempdir);
+-    VIM_CLEAR(vim_tempdir);
++    gettail(dir)[-1] = NUL;
++    delete_recursive(dir);
++    vim_free(dir);
+ }
+ 
+ /*

@@ -37,13 +37,17 @@ Opens the file tree and the files you had open last time. Files save themselves;
 on disk as well (git, another program) is left alone and `Ctrl+s` asks which to keep.
 
 - **Find**: files (`Ctrl+p`), text in the project (`Ctrl+Shift+f` / `Space fs`), symbols; replace in
-  the project with every change listed to check first (`Ctrl+Shift+h` / `Space fc`)
+  the project with every change listed to check first (`Ctrl+Shift+h` / `Space fc`);
+  `:UndoReplace` takes it back in every file
 - **Code**: errors as you save, go to definition (`gd`, system headers too), completion (`Ctrl+n`
-  while typing), rename everywhere (`Space cr`), format (`Space cf`), quick fixes (`Ctrl+.` /
-  `Space ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status
-  bar), build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, zig or npm; errors join the problems)
+  while typing), rename everywhere (`Space cr`), format the file or the selection (`Space cf`), quick fixes (`Ctrl+.` / `Space
+  ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status bar),
+  build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, zig, npm or tsc; errors join the
+  problems)
 - **Edit**: several places at once: `Ctrl+n` on a word picks it and each `Ctrl+n` more the next one
-  (VSCode's `Ctrl+d`), then `c` retypes them all; brackets and quotes close themselves
+  (VSCode's `Ctrl+d`), then `c` retypes them all; `Ctrl+/` comments, `Alt+Up` / `Alt+Down` move the
+  line or the selection; brackets and quotes close themselves
+- **File tree** (`Space e`): `m` on a file or folder: new, rename or move, delete, copy, copy its path
 - **Read**: the word under the cursor marked where else it is, indent guides, brackets colored by
   depth, the function or block you are in kept at the top while scrolling, the definition in a popup
   (`Alt+F12` / `Space cd`), the project's symbols from the language server (`Space fS`), the mouse
@@ -52,13 +56,18 @@ on disk as well (git, another program) is left alone and `Ctrl+s` asks which to 
   language's colors, pictures (also `<img>`, badges and ones on the web, kept in
   `~/.cache/vimzip/md`; SVG with `rsvg-convert` installed), GitHub's `> [!NOTE]` notes and README
   HTML (`<p align>`, `<details>`, `<kbd>`, `<br>`). `let g:vimzip_md_web_images = 0` fetches nothing
-- **Git**: status, line blame, file history, a timeline under the tree, change marks at the window
-  edge, merge conflicts colored with a key for each choice (`Space mc` / `mi` / `mb`), switch branch
-  (`Space go`, or click it in the status bar), push and pull (`Space gP` / `Space gF`)
+- **Git**: status (`Space gs`: `s` stages, `cc` commits), line blame, file history, a timeline under
+  the tree, change marks at the window edge, merge conflicts colored with a key for each choice
+  (`Space mc` / `mi` / `mb`), switch branch (`Space go`, or click it in the status bar), push and
+  pull (`Space gP` / `Space gF`)
 - **Panels**: terminal (`F4`), outline (`F3`), an AI agent on the right (`Space a`)
 - **Links**: `Ctrl+click` (or `gx`) on a link opens it in the browser, on a file name
   (`src/main.c:12:5`, a Python traceback, a diff's `a/` `b/`) opens it at that line, in a file or
-  in the terminal; on a name in the code it goes to its definition
+  in the terminal; on a name in the code it goes to its definition.
+  `vim src/main.c:12:5` opens the file at that line too
+- **Clipboard**: what is copied (`y`, or `Ctrl+c` on a selection, in the terminal panel too after
+  `Ctrl+w N`) also goes to the system's clipboard, over SSH too: by the terminal (OSC 52), and by
+  `wl-copy`, `xclip`, `xsel`, `pbcopy`, `clip.exe` (WSL) or tmux where there is one
 - **Debug**: gdb with breakpoints (`F5`, `F9`, `F10`, `F11`)
 - **Images and PDFs**: open like any file. Pictures are drawn in real pixels in terminals that can
   (sixel: Windows Terminal, Konsole, WezTerm, foot, xterm, GNOME Terminal and Terminator when their
@@ -113,13 +122,15 @@ command. Each of the reading and typing aids can be turned off: `g:vimzip_autopa
 `g:vimzip_word_highlight`, `g:vimzip_indent_guides`, `g:vimzip_bracket_colors`, `g:vimzip_sticky`
 (`= 0`).
 
-C/C++ projects built with CMake get their include paths and defines from it: when the project has
-no `compile_commands.json` of its own, vimzip configures it in the background (into its cache, the
-project folder stays as it is) the first time a C/C++ file opens, and again after a `CMakeLists.txt`
-is saved. If CMake fails (a missing package), the project's folders with headers are used instead
-and `:CMake` tries again; so are they for projects without CMake (as VSCode's default include path
-does). A project's own `compile_commands.json` always comes first. `let g:vimzip_cmake = 0` turns
-this off.
+C/C++ projects built with CMake get their include paths and defines from it: when the project has no
+`compile_commands.json` of its own, vimzip configures it in the background (into its cache, the
+project folder stays as it is) the first time a C/C++ file opens, and again when a file CMake reads
+(`CMakeLists.txt`, `*.cmake`, `config.h.in`) is saved or changed by a `git pull`. What you gave
+CMake for a build folder of your own (`cmake -B build -DWITH_X=ON`, a toolchain) is used here too.
+If CMake fails (a missing package), what it found before is kept, else the project's folders with
+headers are used instead, and `:CMake` tries again; so are they for projects without CMake (as
+VSCode's default include path does). A project's own `compile_commands.json` always comes first.
+`let g:vimzip_cmake = 0` turns this off.
 
 ## Update and uninstall
 
@@ -164,4 +175,4 @@ CC=musl-gcc ./build.sh    # elsewhere (needs musl-tools)
 ```
 
 Versions are pinned in `versions.env`. A weekly workflow opens a pull request with newer ones, and
-every push to main publishes a release. `patches/vim` holds crash fixes vim does not have yet.
+every push to main publishes a release. `patches/vim` holds fixes and speedups vim does not have yet.

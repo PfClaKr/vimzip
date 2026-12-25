@@ -24,10 +24,10 @@ cp vimzip-files vimzip-ctags "$D/bin/"
 (cd tools/vimzip-view && CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$D/bin/vimzip-view" .)
 cp -r autoload colors themes "$D/"
 
-# smoke test + help tags
+# smoke test + help tags (iconv() gives the text back as it is when it cannot convert it)
 VIMZIP=$D VIMRUNTIME=$D/runtime "$D/bin/vim" -u "$D/vimrc" -i NONE -es \
   -c 'helptags ALL' -c 'if !exists(":ALEInfo") | cquit | endif' \
-  -c 'if iconv("\uac00", "utf-8", "cp949") ==# "" | cquit | endif' -c 'qa!'
+  -c 'if iconv("\uac00", "utf-8", "cp949") ==# "\uac00" | cquit | endif' -c 'qa!'
 "$D/bin/vim" --version | head -n 2
 
 cd "$R/build"

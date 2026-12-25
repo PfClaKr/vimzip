@@ -1,0 +1,20 @@
+diff --git a/src/fileio.c b/src/fileio.c
+index a0b28d6..1d0a891 100644
+--- a/src/fileio.c
++++ b/src/fileio.c
+@@ -4406,6 +4406,15 @@ buf_check_timestamp(
+ 		    reload = RELOAD_DETECT;
+ 		else if (STRCMP(s, "ask") == 0)
+ 		    n = FALSE;
++		else if (STRCMP(s, "same") == 0)
++		{
++		    // The same text with another time (touch, a git checkout
++		    // there and back): no "really write?" later, as for
++		    // "time" in a buffer without changes.
++		    buf->b_mtime_read = buf->b_mtime;
++		    buf->b_mtime_read_ns = buf->b_mtime_ns;
++		    return 2;
++		}
+ 		else
+ #endif
+ 		    return 2;

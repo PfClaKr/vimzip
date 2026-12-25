@@ -1,0 +1,39 @@
+diff --git a/runtime/pack/dist/opt/termdebug/plugin/termdebug.vim b/runtime/pack/dist/opt/termdebug/plugin/termdebug.vim
+--- a/runtime/pack/dist/opt/termdebug/plugin/termdebug.vim
++++ b/runtime/pack/dist/opt/termdebug/plugin/termdebug.vim
+@@ -179,6 +179,7 @@
+   ptybufnr = 0
+   commbufname = "gdb-communication"
+   commbufnr = 0
++  comm_rest = ''
+ 
+   gdbjob = null_job
+   gdb_channel = null_channel
+@@ -541,7 +542,7 @@
+ 
+ def CreateCommunicationPty(cmd: list<string> = null_list): string
+   # Create a hidden terminal window to communicate with gdb
+-  var options: dict<any> = { term_name: commbufname, out_cb: CommOutput, hidden: 1 }
++  var options: dict<any> = { term_name: commbufname, out_cb: CommChunk, hidden: 1 }
+ 
+   if !cmd
+     commbufnr = term_start('NONE', options)
+@@ -1339,6 +1340,18 @@
+ 
+ 
+ # Handle a message received from gdb on the GDB/MI interface.
++# A message longer than one read of the pty (long arguments, a breakpoint in a
++# C++ template) comes in parts: keep the last line until it is complete.
++var comm_rest: string
++def CommChunk(chan: channel, message: string)
++  var text = comm_rest .. message
++  var end = strridx(text, "\r")
++  comm_rest = strpart(text, end + 1)
++  if end >= 0
++    CommOutput(chan, strpart(text, 0, end))
++  endif
++enddef
++
+ def CommOutput(chan: channel, message: string)
+   # We may use the standard MI message formats? See #10300 on github that mentions
+   # the following links:

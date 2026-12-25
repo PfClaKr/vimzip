@@ -1,0 +1,64 @@
+diff --git a/src/edit.c b/src/edit.c
+--- a/src/edit.c
++++ b/src/edit.c
+@@ -4652,6 +4652,24 @@
+ }
+ 
+ /*
++ * Insert the pasted text collected in "gap" in one go.  Done for each character
++ * the size of the line was computed every time: slow for a very long line.
++ */
++    static void
++paste_flush(garray_T *gap)
++{
++    if (gap->ga_len == 0)
++	return;
++    if (stop_arrow() == OK)
++    {
++	((char_u *)gap->ga_data)[gap->ga_len] = NUL;
++	ins_str(gap->ga_data, gap->ga_len);
++	AppendToRedobuffLit(gap->ga_data, gap->ga_len);
++    }
++    gap->ga_len = 0;
++}
++
++/*
+  * Handle receiving P_PS: start paste mode.  Inserts the following text up to
+  * P_PE literally.
+  * When "drop" is TRUE then consume the text and drop it.
+@@ -4666,6 +4684,9 @@
+     int		ret_char = -1;
+     int		save_allow_keys = allow_keys;
+     int		save_paste = p_paste;
++    garray_T	text;
++
++    ga_init2(&text, 1, 1000);
+ 
+     // If the end code is too long we can't detect it, read everything.
+     if (end != NULL && STRLEN(end) >= NUMBUFLEN)
+@@ -4721,6 +4742,16 @@
+ 		    break;
+ 
+ 		case PASTE_INSERT:
++		    if (idx == 1 && (buf[0] == CAR || buf[0] == NL))
++			paste_flush(&text);
++		    else if ((State & (REPLACE_FLAG | VREPLACE_FLAG)) == 0
++					    && ga_grow(&text, idx + 1) == OK)
++		    {
++			mch_memmove((char *)text.ga_data + text.ga_len,
++							     buf, (size_t)idx);
++			text.ga_len += idx;
++			break;
++		    }
+ 		    if (stop_arrow() == OK)
+ 		    {
+ 			c = buf[0];
+@@ -4747,6 +4778,8 @@
+ 	}
+ 	idx = 0;
+     }
++    paste_flush(&text);
++    ga_clear(&text);
+ 
+     --no_mapping;
+     allow_keys = save_allow_keys;

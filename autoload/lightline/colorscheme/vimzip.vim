@@ -1,6 +1,6 @@
 " VSCode-like tabs (the status bar itself is drawn by vimrc, see themes/)
 function! s:c(fg, bg) abort
-  return [a:fg, a:bg]
+  return [a:fg[0], a:bg[0], a:fg[1], a:bg[1]]
 endfunction
 let s:white = ['#ffffff', 15]
 let s:grey = ['#969696', 246]
@@ -24,4 +24,4 @@ let s:p.tabline.tabsel = [s:c(s:white, ['#1e1e1e', 234])]
 let s:p.tabline.middle = [s:c(s:grey, ['#252526', 235])]
 let s:p.tabline.right = [s:c(s:grey, ['#2d2d2d', 236])]
 
-let g:lightline#colorscheme#vimzip#palette = lightline#colorscheme#flatten(s:p)
+let g:lightline#colorscheme#vimzip#palette = s:p
