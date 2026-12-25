@@ -7014,12 +7014,16 @@ function! s:PairCR() abort
   let line = getline('.')
   let c = col('.')
   " (not <CR><C-o>O, which starts another change: "." and a count repeated only what came after it)
-  return s:PairsOn() && c > 1 && line[c - 2 : c - 1] =~# '^\%({}\|\[\]\|()\)$'
+  " (a block's arguments, { x -> and { |x|, as well)
+  return s:PairsOn() && c > 1 && (line[c - 2 : c - 1] =~# '^\%({}\|\[\]\|()\)$'
+        \ || line[c - 1] ==# '}' && strpart(line, 0, c - 1) =~# get(s:block_args, &filetype, '\%$x'))
         \ ? "\<Del>\<CR>\<Cmd>call " . expand('<SID>') . "PairBlock('" . line[c - 1] . "')\<CR>"
         \ : s:PairsOn() && line[c - 1] =~# '[])}]' && strpart(line, 0, c - 1) =~# '\S'
         \ && (s:OpenBefore(line, c) || index(s:closers, s:PairPlace(line[c - 1], line('.'), len(line) - c)) >= 0)
         \ ? "\<CR>\<Cmd>call " . expand('<SID>') . "PairBreak()\<CR>" : "\<CR>"
 endfunction
+let s:block_args = extend({'ruby': '{\s*|[^|]*|\s*$', 'crystal': '{\s*|[^|]*|\s*$', 'swift': '{[^{}]*\<in\s*$'},
+      \ {'kotlin': '{[^{}]*->\s*$', 'groovy': '{[^{}]*->\s*$', 'scala': '{[^{}]*=>\s*$'})
 " whether the bracket that ends at the cursor was opened in this line (else one put in by itself)
 function! s:OpenBefore(line, c) abort
   let depth = 0
