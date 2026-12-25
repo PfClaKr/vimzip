@@ -135,6 +135,8 @@ function! s:FileTypeOf(name) abort
     execute 'doautocmd <nomodeline> filetypedetect BufRead' fnameescape(a:name)
   endif
 endfunction
+" (one with a long licence above its #import was nroff)
+let g:filetype_mm = get(g:, 'filetype_mm', 'objcpp')
 augroup filetypedetect
   autocmd BufNewFile,BufRead *.service,*.timer,*.socket call s:FileType('systemd')
   autocmd BufNewFile,BufRead *.mount,*.automount,*.target,*.path,*.slice,*.network,*.netdev
@@ -2467,22 +2469,6 @@ let g:tagbar_map_togglepause = ''
 " which ctags alone takes seconds to read
 let g:tagbar_ctags_bin = $VIMZIP . '/bin/vimzip-ctags'
 let g:tagbar_file_size_limit = 3000000
-" (the languages ctags does not know, see langs.ctags: their kinds, read from there)
-function! s:OutlineKinds() abort
-  let [ft, types] = ['', {}]
-  for line in readfile($VIMZIP . '/autoload/vimzip/langs.ctags')
-    let kind = matchlist(line, '^--kinddef-Vz\(\w\+\)=\(\a\),\(\w\+\),\(\w\+\)')
-    if !empty(kind)
-      let ft = tolower(kind[1])
-      let types[ft] = get(types, ft, {'ctagstype': 'Vz' . kind[1], 'sro': '.', 'kinds': [], 'kind2scope': {}})
-      call add(types[ft].kinds, kind[2] . ':' . kind[4] . ':0:1')
-      let types[ft].kind2scope[kind[2]] = kind[3]
-    endif
-  endfor
-  for [ft, type] in items(types) + [['sbt', get(types, 'scala', {})]]
-    let g:tagbar_type_{ft} = get(g:, 'tagbar_type_' . ft, type)
-  endfor
-endfunction
 " % between {% if %}, {% else %} and {% endif %} (Jinja, Django), {{#if}} and {{/if}} (Handlebars)
 function! s:MatchTags() abort
   " (if and for by themselves: with a \1 in the end, % on an else found nothing)
@@ -2501,7 +2487,8 @@ augroup vimzip_match
 augroup END
 augroup vimzip_kinds
   autocmd!
-  autocmd SourcePre */tagbar/autoload/tagbar.vim ++once call s:OutlineKinds()
+  autocmd SourcePre */tagbar/autoload/tagbar.vim ++once call vimzip#outline#Kinds()
+  autocmd BufEnter,FileType,BufWritePost * if exists('t:tagbar_buf_name') | call vimzip#outline#None() | endif
 augroup END
 " fzf preview beside the list, or above it when it would be under 40 columns wide (a narrow screen)
 let g:fzf_preview_window = ['right,50%,<40(up,50%)', 'ctrl-/']
@@ -3955,6 +3942,7 @@ function! s:Outline() abort
     execute 'autocmd TagbarAutoCmds CursorHold * silent! call <SNR>' . sid
           \ . "_AutoUpdate(fnamemodify(expand('<afile>'), ':p'), 0)"
   endif
+  call vimzip#outline#None()
   call s:Layout()
 endfunction
 " (after dd, p or u the pause came first and the save after it: the outline still had the function

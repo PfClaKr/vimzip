@@ -289,3 +289,64 @@
 --regex-VzAstro=/^[ \t]*(export[ \t]+)?(const|let|var)[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*(:[^=]*)?=[ \t]*(async[ \t]*)?(function([^A-Za-z0-9_$]|$)|\([^()]*(\([^()]*\)[^()]*)*\)[ \t]*(:[^=]*)?=>|[A-Za-z_$][A-Za-z0-9_$]*[ \t]*=>)/\3/f/{exclusive}
 --regex-VzAstro=/^(  |\t)?(export[ \t]+)?(const|let|var)[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*([:=;]|$)/\4/v/{exclusive}
 --regex-VzAstro=/^[ \t]+((async|static|get|set|public|private|protected)[ \t]+)*([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*\([^()]*(\([^()]*\)[^()]*)*\)[ \t]*(:[^{]*)?\{([^}]*\},?)?[ \t]*$/\3/m/{exclusive}
+
+--langdef=VzYaml
+--kinddef-VzYaml=k,key,keys
+--regex-VzYaml=/^(["']?)([A-Za-z0-9_.$\/@*-][^:#"']*)\1:([ \t]|$)/\2/k/{scope=set}{exclusive}
+--regex-VzYaml=/^  (["']?)([A-Za-z0-9_.$\/@*-][^:#"']*)\1:([ \t]|$)/\2/k/{scope=ref}{exclusive}
+
+--langdef=VzJson
+--kinddef-VzJson=k,key,keys
+--regex-VzJson=/^(  |\t)"([^"]+)"[ \t]*:/\2/k/{scope=set}{exclusive}
+--regex-VzJson=/^(    |\t\t)"([^"]+)"[ \t]*:/\2/k/{scope=ref}{exclusive}
+
+--langdef=VzToml
+--kinddef-VzToml=t,table,tables
+--regex-VzToml=/^\[+[ \t]*([^]]+)\]/\1/t/
+
+--langdef=VzDosini
+--kinddef-VzDosini=s,section,sections
+--regex-VzDosini=/^[ \t]*\[([^]]+)\]/\1/s/
+
+--langdef=VzDockerfile
+--kinddef-VzDockerfile=s,stage,stages
+--regex-VzDockerfile=/^[ \t]*FROM[ \t]+.*[ \t]AS[ \t]+([^ \t#]+)/\1/s/{icase}{exclusive}
+--regex-VzDockerfile=/^[ \t]*FROM[ \t]+(--[^ \t]+[ \t]+)*([^ \t#]+)/\2/s/{icase}{exclusive}
+
+--langdef=VzLess
+--kinddef-VzLess=m,mixin,mixins
+--kinddef-VzLess=f,function,functions
+--kinddef-VzLess=r,rule,rules
+--kinddef-VzLess=v,variable,variables
+--regex-VzLess=/^[ \t]*@mixin[ \t]+([A-Za-z_][A-Za-z0-9_-]*)/\1/m/{exclusive}
+--regex-VzLess=/^[ \t]*@function[ \t]+([A-Za-z_][A-Za-z0-9_-]*)/\1/f/{exclusive}
+--regex-VzLess=/^[ \t]*([.#&%][^{;]*[^{; \t])[ \t]*\{/\1/r/
+--regex-VzLess=/^[@$]([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:/\1/v/
+
+--langdef=VzCucumber
+--kinddef-VzCucumber=f,feature,features
+--kinddef-VzCucumber=s,scenario,scenarios
+--regex-VzCucumber=/^[ \t]*Feature:[ \t]*(.*[^ \t])/\1/f/
+--regex-VzCucumber=/^[ \t]*(Scenario|Scenario Outline|Rule|Background):[ \t]*(.*[^ \t])/\2/s/
+
+--langdef=VzHcl
+--kinddef-VzHcl=b,block,blocks
+--regex-VzHcl=/^([A-Za-z_][A-Za-z0-9_-]*([ \t]+"[^"]*")*)[ \t]*\{/\1/b/
+
+--langdef=VzRst
+--kinddef-VzRst=h,heading,headings
+--mline-regex-VzRst=/(^|\n)([^ \n.][^\n]*)\n(={2,}|-{2,}|~{2,}|\^{2,}|[*]{2,}|"{2,}|#{2,}|[+]{2,}|`{2,})[ ]*(\n|$)/\2/h/{mgroup=2}
+
+--langdef=VzTypst
+--kinddef-VzTypst=h,heading,headings
+--regex-VzTypst=/^=+[ \t]+(.*[^ \t])/\1/h/
+
+--langdef=VzJust
+--kinddef-VzJust=r,recipe,recipes
+--regex-VzJust=/^@?([A-Za-z_][A-Za-z0-9_-]*)[^:=]*:([^=]|$)/\1/r/
+
+--langdef=VzBzl
+--kinddef-VzBzl=f,function,functions
+--kinddef-VzBzl=t,target,targets
+--regex-VzBzl=/^def[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/f/
+--regex-VzBzl=/^[ \t]+name[ \t]*=[ \t]*"([^"]+)"/\1/t/
