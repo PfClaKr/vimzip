@@ -873,7 +873,7 @@ enddef
 # a new file's step, in a project with a .clang-format (and no .editorconfig, which says it too)
 export def ClangWidth()
   var style = ClangFormat()
-  if !empty(style) && findfile('.editorconfig', expand('%:p:h') .. ';') ==# ''
+  if !empty(style) && findfile('.editorconfig', vimzip#file#Up(expand('%:p:h'))) ==# ''
     &l:shiftwidth = str2nr(style.step)
     &l:softtabstop = &l:shiftwidth
     &l:expandtab = style.tabs ==# ''
@@ -882,9 +882,9 @@ enddef
 
 # the same of the project's .clang-format
 def ClangFormat(): dict<string>
-  var file = findfile('.clang-format', expand('%:p:h') .. ';')
+  var file = findfile('.clang-format', vimzip#file#Up(expand('%:p:h')))
   if file ==# ''
-    file = findfile('_clang-format', expand('%:p:h') .. ';')
+    file = findfile('_clang-format', vimzip#file#Up(expand('%:p:h')))
   endif
   if file ==# '' || !filereadable(file)
     return {}

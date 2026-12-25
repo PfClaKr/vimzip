@@ -232,7 +232,9 @@ function! s:DetectIndent() abort
   endfor
   if tabs > spaces
     setlocal noexpandtab
-  elseif spaces > tabs && spaces >= 2
+    return
+  " (one line is enough if it is all there is: Enter gave a tab in a {"a": 1} of two spaces)
+  elseif spaces > tabs && (spaces >= 2 || &filetype !~# '^\%(go\|make\|gitconfig\)$' && (has_key(steps, 2) || has_key(steps, 4)))
     let best = 0
     for n in [2, 4, 3, 8]
       if get(steps, n, 0) > get(steps, best, 0)
@@ -241,7 +243,12 @@ function! s:DetectIndent() abort
     endfor
     if best
       execute 'setlocal expandtab shiftwidth=' . best . ' softtabstop=' . best
+      return
     endif
+  endif
+  " (nothing in it to tell: the project's .clang-format, as in a new file)
+  if tabs == 0 && &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$'
+    call vimzip#indent#ClangWidth()
   endif
 endfunction
 " (a new main.tf: vim took it for TinyFugue's until there was something in it)
@@ -1172,8 +1179,8 @@ let s:cmake_later = []  " (files opened while vim starts: looked at once it has,
 function! s:CMakeRoot(file) abort
   " the topmost folder with a CMakeLists.txt, up to the git work tree's root
   let dir = fnamemodify(a:file, ':p:h')
-  let git = finddir('.git', dir . ';')
-  let git = git !=# '' ? git : findfile('.git', dir . ';')
+  let git = finddir('.git', vimzip#file#Up(dir))
+  let git = git !=# '' ? git : findfile('.git', vimzip#file#Up(dir))
   let stop = git !=# '' ? fnamemodify(git, ':p:h:h') : '/'
   let found = ''
   while 1
@@ -1200,8 +1207,8 @@ function! s:CMake(buf) abort
   if root ==# ''
     " no CMake: a project without a compile_commands.json gets its folders with headers as include
     " paths (clangd found none at all, ALE's checks only an include/ at the root)
-    let git = finddir('.git', fnamemodify(file, ':h') . ';')
-    let git = git !=# '' ? git : findfile('.git', fnamemodify(file, ':h') . ';')
+    let git = finddir('.git', vimzip#file#Up(fnamemodify(file, ':h')))
+    let git = git !=# '' ? git : findfile('.git', vimzip#file#Up(fnamemodify(file, ':h')))
     let root = git !=# '' ? fnamemodify(git, ':p:h:h') : stridx(file, getcwd() . '/') == 0 ? getcwd() : ''
     if root ==# '' || root ==# expand('~')
       return
@@ -1438,7 +1445,7 @@ function! s:CppHeader() abort
   if expand('<afile>:e') !=# 'h' || &buftype !=# '' || file =~# '^/usr/'
     return
   endif
-  let git = finddir('.git', fnamemodify(file, ':h') . ';')
+  let git = finddir('.git', vimzip#file#Up(fnamemodify(file, ':h')))
   let root = git !=# '' ? fnamemodify(git, ':p:h:h') : fnamemodify(file, ':h')
   if !has_key(s:cpp_project, root)
     let n = {}
@@ -2344,7 +2351,7 @@ function! s:Tags(query, bang) abort
     return
   endif
   " (in a folder of the project: the others' from there, ../web/app.js)
-  let git = finddir('.git', getcwd() . ';') ?? findfile('.git', getcwd() . ';')
+  let git = finddir('.git', vimzip#file#Up(getcwd())) ?? findfile('.git', vimzip#file#Up(getcwd()))
   let root = git ==# '' ? '' : fnamemodify(git, ':p:s?/$??:h')
   let up = root !=# '' && stridx(getcwd(), root . '/') == 0 ? repeat('../', len(split(getcwd()[len(root) :], '/'))) : ''
   let list = 'LC_ALL=C awk ' . s:Sh('/^!/ { next } /^(__anon|[Aa]nonymous[A-Za-z]*)[0-9a-f]+\t/ { next } '
@@ -6036,12 +6043,12 @@ function! s:Formatter() abort
   let own = len(progs) > 1 ? filter(copy(progs), 's:FormatAsked(v:val)') : []
   for prog in own + progs
     " (a project's own prettier first)
-    let exe = prog ==# 'prettier' ? findfile('node_modules/.bin/prettier', dir . ';') : ''
+    let exe = prog ==# 'prettier' ? findfile('node_modules/.bin/prettier', vimzip#file#Up(dir)) : ''
     let exe = exe !=# '' ? fnamemodify(exe, ':p') : exepath(prog)
     if exe ==# ''
       continue
     endif
-    let edition = prog ==# 'rustfmt' ? matchstr(join(readfile(findfile('Cargo.toml', dir . ';') ?? '/dev/null'), "\n"), 'edition\s*=\s*"\zs\d\+') : ''
+    let edition = prog ==# 'rustfmt' ? matchstr(join(readfile(findfile('Cargo.toml', vimzip#file#Up(dir)) ?? '/dev/null'), "\n"), 'edition\s*=\s*"\zs\d\+') : ''
     let cmd = {'clang-format': [exe, '--assume-filename=' . file],
           \ 'google-java-format': [exe, '-'],
           \ 'ruff': [exe, 'format', '--stdin-filename', file, '-'],
@@ -6076,7 +6083,7 @@ function! s:FormatAsked(prog) abort
         \   '.prettierrc.js', '.prettierrc.cjs', '.prettierrc.mjs', '.prettierrc.toml',
         \   'prettier.config.js', 'prettier.config.cjs', 'prettier.config.mjs']}
   for f in get(files, a:prog, [])
-    if findfile(f, dir . ';') !=# ''
+    if findfile(f, vimzip#file#Up(dir)) !=# ''
       return 1
     endif
   endfor
@@ -6085,7 +6092,7 @@ function! s:FormatAsked(prog) abort
   let section = {'ruff': '^\[\(tool\.ruff\.\)\=format\]', 'black': '^\[tool\.black\]', 'prettier': '"prettier"\s*:'}
   let in = {'prettier': ['package.json'], 'ruff': ['pyproject.toml', 'ruff.toml', '.ruff.toml'], 'black': ['pyproject.toml']}
   for name in get(in, a:prog, [])
-    let f = findfile(name, dir . ';')
+    let f = findfile(name, vimzip#file#Up(dir))
     if f !=# '' && match(readfile(f), section[a:prog]) >= 0
       return 1
     endif
@@ -6536,26 +6543,17 @@ augroup END
 " cargo, go, zig or npm's build script; g:vimzip_build sets the command. Its errors join the
 " problems (Space cp, ]q).
 function! s:BuildCommand() abort
+  let s:build_top = getcwd()
   if get(g:, 'vimzip_build', '') !=# ''
     return g:vimzip_build
   endif
-  let s:build_top = getcwd()
   let cmake = vimzip#cmake#command('.', s:jobs)
   if cmake !=# ''
     return cmake
-  elseif filereadable('Makefile') || filereadable('makefile') || filereadable('GNUmakefile')
-    return 'make -j' . s:jobs
-  elseif filereadable('Cargo.toml')
-    return 'cargo build --message-format short'
-  elseif filereadable('go.mod')
-    return 'go build ./...'
-  elseif filereadable('build.zig')
-    return 'zig build'
-  elseif filereadable('package.json') && match(readfile('package.json'), '"build"\s*:') >= 0
-    return 'npm run build'
-  elseif filereadable('tsconfig.json') && (executable('node_modules/.bin/tsc') || executable('tsc'))
-    " (no build of its own: the types checked, nothing written)
-    return (executable('node_modules/.bin/tsc') ? 'node_modules/.bin/tsc' : 'tsc') . ' --noEmit --pretty false -p .'
+  endif
+  let own = s:BuildIn(getcwd())
+  if own !=# ''
+    return own
   endif
   " (vim started in a folder of the project, src/: its CMake build)
   let e = s:EditorWin()
@@ -6564,12 +6562,59 @@ function! s:BuildCommand() abort
     let s:build_top = root
     return vimzip#cmake#command(root, s:jobs)
   endif
+  " (the same for the others, up to the project's top)
+  let top = s:GitTop(getcwd())
+  let dir = getcwd()
+  while top !=# '' && dir !=# top && dir !=# '/'
+    let dir = fnamemodify(dir, ':h')
+    let cmd = s:BuildIn(dir)
+    if cmd !=# ''
+      let s:build_top = dir
+      return cmd
+    endif
+  endwhile
+  return ''
+endfunction
+function! s:GitTop(dir) abort
+  let git = finddir('.git', vimzip#file#Up(a:dir)) ?? findfile('.git', vimzip#file#Up(a:dir))
+  return git ==# '' ? '' : fnamemodify(git, ':p:s?/$??:h')
+endfunction
+" the build of what is in a folder: [files, command, the programs it needs (none: any)]
+let s:builds = [
+      \ [['Makefile', 'makefile', 'GNUmakefile'], 'make -j' . s:jobs, []],
+      \ [['Cargo.toml'], 'cargo build --message-format short', []], [['go.mod'], 'go build ./...', []], [['build.zig'], 'zig build', []],
+      \ [['mvnw'], 'sh ./mvnw -q -B compile', []], [['pom.xml'], 'mvn -q -B compile', []],
+      \ [['gradlew'], 'sh ./gradlew classes --console=plain', []], [['build.gradle', 'build.gradle.kts'], 'gradle classes --console=plain', []],
+      \ [['Package.swift'], 'swift build', []], [['build.sbt'], 'sbt -no-colors compile', []], [['mix.exs'], 'mix compile', []],
+      \ [['dune-project'], 'dune build', []], [['stack.yaml'], 'stack build', []], [['cabal.project', '*.cabal'], 'cabal build', []],
+      \ [['*.sln', '*.slnx', '*.csproj', '*.fsproj', '*.vbproj'], 'dotnet build --nologo', []],
+      \ [['build.ninja'], 'ninja', []], [['build/build.ninja'], 'ninja -C build', []], [['justfile', 'Justfile', '.justfile'], 'just', ['just']]]
+function! s:BuildIn(dir) abort
+  let d = a:dir . '/'
+  for [files, cmd, needs] in s:builds
+    if !empty(filter(copy(files), {_, f -> f =~# '^\*' ? !empty(globpath(escape(a:dir, ',\ *?[{`$'), f, 1, 1)) : filereadable(d . f)}))
+          \ && (empty(needs) || executable(needs[0]))
+      return cmd
+    endif
+  endfor
+  if filereadable(d . 'package.json') && match(readfile(d . 'package.json'), '"build"\s*:') >= 0
+    " (by the one the project is kept with)
+    for [lock, npm] in [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['bun.lock', 'bun'], ['bun.lockb', 'bun']]
+      if filereadable(d . lock) && executable(npm)
+        return npm . ' run build'
+      endif
+    endfor
+    return 'npm run build'
+  elseif filereadable(d . 'tsconfig.json') && (executable(d . 'node_modules/.bin/tsc') || executable('tsc'))
+    " (no build of its own: the types checked, nothing written)
+    return (executable(d . 'node_modules/.bin/tsc') ? 'node_modules/.bin/tsc' : 'tsc') . ' --noEmit --pretty false -p .'
+  endif
   return ''
 endfunction
 function! s:Build() abort
   let cmd = s:BuildCommand()
   if cmd ==# ''
-    call s:Say('No build file here (Makefile, CMake, cargo, go, zig, npm): or set g:vimzip_build')
+    call s:Say('No build file here (Makefile, CMake, cargo, go, npm, Maven, Gradle, .NET ...): or set g:vimzip_build')
     return
   endif
   call s:QuietWrite('wall')
@@ -6587,7 +6632,7 @@ function! s:Build() abort
   endif
   let blank = bufnr('')
   " (the CMake setting for every build: a Makefile or script that runs CMake gets it too)
-  let s:build = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_name': 'Build: ' . cmd,
+  let s:build = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_name': 'Build: ' . cmd, 'cwd': get(s:, 'build_top', getcwd()),
         \ 'env': s:CMakeEnv(), 'term_kill': 'hup', 'exit_cb': {_, status -> timer_start(100, {-> s:BuildDone(status)})}})
   if bufexists(blank) && blank != s:build
     execute 'silent! bwipeout' blank
@@ -6616,12 +6661,18 @@ function! s:BuildDone(status) abort
     endif
   endfor
   let efm = &errorformat
-  " (the kind of each message apart from its text, notes left out, Rust's error[E0425], and
-  " TypeScript's file(line,col))
+  " (the kind of each message apart from its text, notes left out, Rust's error[E0425], Maven's
+  " [ERROR] file:[line,col], .NET's and TypeScript's file(line,col), Kotlin's e: file://, sbt's
+  " [error] and OCaml's File "a.ml", line 1)
   let &errorformat = '%f:%l:%c: %trror: %m,%f:%l:%c: fatal %trror: %m,%f:%l:%c: %tarning: %m,'
         \ . '%f:%l:%c: %trror[%*[^]]]: %m,%f:%l:%c: %tarning[%*[^]]]: %m,'
+        \ . '[%tRROR] %f:[%l\,%c] %m,[%tARNING] %f:[%l\,%c] %m,%\s%#%f(%l\,%c): %trror %m,%\s%#%f(%l\,%c): %tarning %m,'
+        \ . '%t: file://%f:%l:%c %m,[%trror] %f:%l:%c: %m,[%tarn] %f:%l:%c: %m,%EFile "%f"\, line %l\, characters %c-%*\d:,%ZError: %m,'
         \ . '%-G%f:%l:%c: note: %m,%-G%f:%l: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat
-  let qf = getqflist({'lines': vimzip#cmake#errors(lines, get(s:, 'build_top', getcwd())) + lines, 'efm': &errorformat}).items
+  let top = get(s:, 'build_top', getcwd())
+  " (built from a folder above this one: its names are from there)
+  let from = top ==# getcwd() ? [] : ["make: Entering directory '" . top . "'"]
+  let qf = getqflist({'lines': from + vimzip#cmake#errors(lines, top) + lines, 'efm': &errorformat}).items
   let &errorformat = efm
   let s:build_problems = map(filter(qf, 'v:val.valid && v:val.bufnr'), 'extend(v:val, {"type": v:val.type ==# "" ? "E" : toupper(v:val.type)})')
   call vimzip#cols#build(s:build_problems, lines)

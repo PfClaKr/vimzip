@@ -30,7 +30,7 @@ enddef
 
 # the project's folder of a file: with .git, else vim's
 def Root(dir: string): string
-  var git = finddir('.git', dir .. ';') ?? findfile('.git', dir .. ';')
+  var git = finddir('.git', vimzip#file#Up(dir)) ?? findfile('.git', vimzip#file#Up(dir))
   return git ==# '' ? getcwd() : fnamemodify(git, ':p:s?/$??:h')
 enddef
 
@@ -41,7 +41,7 @@ def OfScript(name: string, dir: string): string
   else
     # tsconfig.json's "paths": {"@/*": ["./src/*"]}
     for conf in ['tsconfig.json', 'jsconfig.json', 'tsconfig.app.json']
-      var file = findfile(conf, dir .. ';')
+      var file = findfile(conf, vimzip#file#Up(dir))
       if file !=# ''
         var text = join(filter(readfile(file, '', 2000), (_, l) => l !~ '^\s*//'), ' ')
         var home = fnamemodify(file, ':p:h')
@@ -66,7 +66,7 @@ def OfScript(name: string, dir: string): string
     # (Vite's, Nuxt's and Next.js' usual ones, set in a file that is a program)
     if name =~ '^[@~]/'
       var root = Root(dir)
-      var pack = findfile('package.json', dir .. ';')
+      var pack = findfile('package.json', vimzip#file#Up(dir))
       for r in uniq([pack ==# '' ? root : fnamemodify(pack, ':p:h'), root])
         bases += [r .. '/src' .. name[1 :], r .. name[1 :], r .. '/app' .. name[1 :]]
       endfor
@@ -166,7 +166,7 @@ export def File(line: string, col: number, dir: string, type: string): string
     return name ==# '' ? '' : First([dir .. '/' .. name, Root(dir) .. '/' .. name])
   elseif type ==# 'dart'
     var name = matchstr(text, '^package:[^/]*/\zs.*')
-    var pub = findfile('pubspec.yaml', dir .. ';')
+    var pub = findfile('pubspec.yaml', vimzip#file#Up(dir))
     return name ==# '' ? '' : First([(pub ==# '' ? Root(dir) : fnamemodify(pub, ':p:h')) .. '/lib/' .. name])
   elseif type ==# 'php'
     return text =~ '^/' && line =~# '__DIR__' ? First([dir .. text]) : ''
