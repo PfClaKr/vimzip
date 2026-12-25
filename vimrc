@@ -6845,9 +6845,10 @@ function! s:ReplaceApply() abort
   call s:ReplaceClose()
   let pat = '\V\C' . escape(find, '\')
   let rep = escape(with, '\&~')
-  let [done, files, failed] = [0, 0, []]
+  let [done, files, failed, kept] = [0, 0, [], {}]
   for [f, lnums] in items(todo)
     let path = fnamemodify(f, ':p')
+    let was = {}
     let b = s:BufOf(path)
     let before = done
     if b > 0 && bufloaded(b) && (getbufvar(b, '&modified') || bufwinid(b) > 0)
@@ -6855,11 +6856,13 @@ function! s:ReplaceApply() abort
       for l in lnums
         let t = get(getbufline(b, l), 0, '')
         let done += len(split(t, pat, 1)) - 1
+        let was[l - 1] = t
         call setbufline(b, l, substitute(t, pat, rep, 'g'))
       endfor
       if bufwinid(b) > 0
         call win_execute(bufwinid(b), 'call s:QuietWrite("update")')
       endif
+      let kept[path] = {'raw': 0, 'was': was, 'now': getbufline(b, 1, '$')}
     else
       " the others on disk (as they are: line endings and encoding kept), then read again if loaded
       " (one gone since, or not ours to write, is left out: its error stopped the rest half way)
@@ -6868,10 +6871,12 @@ function! s:ReplaceApply() abort
         for l in lnums
           if l <= len(lines)
             let done += len(split(lines[l - 1], pat, 1)) - 1
+            let was[l - 1] = lines[l - 1]
             let lines[l - 1] = substitute(lines[l - 1], pat, rep, 'g')
           endif
         endfor
         call writefile(lines, path, 'b')
+        let kept[path] = {'raw': 1, 'was': was, 'now': lines}
       catch
         let done = before
         call add(failed, f)
@@ -6884,7 +6889,8 @@ function! s:ReplaceApply() abort
     endif
     let files += done > before
   endfor
-  call s:Say(printf('Replaced %d in %s', done, s:Count(files, 'file'))
+  call vimzip#replaced#Keep(kept, function('s:Say'), function('s:QuietWrite'))
+  call s:Say(printf('Replaced %d in %s', done, s:Count(files, 'file')) . (files > 1 ? ' (:UndoReplace takes it back)' : '')
         \ . (empty(failed) ? '' : ', could not write ' . join(failed, ', ')), empty(failed) ? 'None' : 'WarningMsg')
 endfunction
 
@@ -9004,7 +9010,8 @@ function! s:Info() abort
     echo 'g:vimzip_lite = 0 in ~/.config/vimzip/vimrc turns light mode off'
   endif
 endfunction
-command! -bar UndoRename call ale#code_action#UndoRename()
+command! -bar UndoRename call ale#code_action#UndoRename(function('s:QuietWrite'))
+command! -bar UndoReplace call vimzip#replaced#Undo(function('s:Say'), function('s:QuietWrite'))
 command! -bar VimzipInfo call s:Info()
 call s:Highlights()
 if !v:vim_did_enter && has('ttyin') && has('ttyout') && match(v:argv[1 :], '^\%(+\D\|-[cSsqteEvy]\)') < 0

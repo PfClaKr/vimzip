@@ -37,7 +37,8 @@ Opens the file tree and the files you had open last time. Files save themselves;
 on disk as well (git, another program) is left alone and `Ctrl+s` asks which to keep.
 
 - **Find**: files (`Ctrl+p`), text in the project (`Ctrl+Shift+f` / `Space fs`), symbols; replace in
-  the project with every change listed to check first (`Ctrl+Shift+h` / `Space fc`)
+  the project with every change listed to check first (`Ctrl+Shift+h` / `Space fc`);
+  `:UndoReplace` takes it back in every file
 - **Code**: errors as you save, go to definition (`gd`, system headers too), completion (`Ctrl+n`
   while typing), rename everywhere (`Space cr`), format the file or the selection (`Space cf`), quick fixes (`Ctrl+.` / `Space
   ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status bar),

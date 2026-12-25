@@ -58,6 +58,7 @@ function! s:Remember(files) abort
       let b = bufnr('^' . escape(fnamemodify(f, ':p'), '\.*$^~[]') . '$')
       if b > 0 && bufloaded(b)
         let s:renamed[b] = undotree(b).seq_cur
+        call setbufvar(b, 'vimzip_undone', 0)
       endif
     endfor
   endif
@@ -73,17 +74,21 @@ function! s:Still() abort
 endfunction
 function! s:Undone() abort
   let b = bufnr('')
-  if !has_key(s:renamed, b) || undotree().seq_cur >= s:renamed[b] || get(b:, 'vimzip_undone') == b:changedtick
+  if !has_key(s:renamed, b)
+    return
+  endif
+  " (said once, not at each u after it)
+  let [was, b:vimzip_undone] = [get(b:, 'vimzip_undone'), undotree().seq_cur < s:renamed[b]]
+  if was || !b:vimzip_undone
     return
   endif
   let still = s:Still()
   if !empty(still)
-    let b:vimzip_undone = b:changedtick
     call s:Say('Undone in this file only, not in ' . fnamemodify(bufname(still[0]), ':t')
           \ . (len(still) > 1 ? ' and ' . (len(still) - 1) . ' more' : '') . ' (:UndoRename: there too)', 'WarningMsg')
   endif
 endfunction
-function! ale#code_action#UndoRename() abort
+function! ale#code_action#UndoRename(write) abort
   let still = s:Still()
   " (typed in since: its u is not the rename's)
   let since = filter(map(keys(s:renamed), 'str2nr(v:val)'), {_, b -> bufloaded(b) && undotree(b).seq_cur > s:renamed[b]})
@@ -97,7 +102,7 @@ function! ale#code_action#UndoRename() abort
       execute 'silent keepalt keepjumps buffer' b
     endif
     silent undo
-    silent update
+    call a:write('update')  " (not formatted, as the autosave)
   endfor
   if bufnr('') != here
     execute 'silent keepalt keepjumps buffer' here

@@ -257,6 +257,7 @@ let s:plugin_cmds = [
       \   [':ALEFindReferences', 'references (language server)'],
       \   [':ALERename', 'rename a symbol (lang. server)'],
       \   [':UndoRename', 'undo it in all its files'],
+      \   [':UndoReplace', 'undo Space fc in all its files'],
       \   [':ALECodeAction', 'quick fixes (language server)']]],
       \ ['Tree, outline, tags', [
       \   [':NERDTreeFind', 'show this file in the tree'],
