@@ -246,6 +246,12 @@ endfunction
 " (PHP's case: a step in from its switch, as PSR-12 has it)
 let g:PHP_vintage_case_default_indent = get(g:, 'PHP_vintage_case_default_indent', 1)
 let g:filetype_tf = get(g:, 'filetype_tf', 'terraform')
+function! s:KeepIndent() abort
+  if &buftype ==# '' && &l:indentexpr ==# '' && !&cindent && !&lisp && !&smartindent && &equalprg ==# ''
+    setlocal indentexpr=vimzip#blocks#Keep() indentkeys=!^F
+    let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<'
+  endif
+endfunction
 augroup vimzip_indent
   autocmd!
   autocmd FileType yaml,ruby call vimzip#indent#Faster(expand('<amatch>'))
@@ -262,11 +268,15 @@ augroup vimzip_indent
   autocmd FileType elixir if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Elixir()
         \ indentkeys=0),0],0},!^F,o,O,0=end,0=else,0=rescue,0=catch,0=after,0=\\|>,=->,0=when
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
-  autocmd FileType r,lua,scss,less,css,ps1,fish,sh,bash,zsh if &l:indentexpr !~# '^vimzip#' | setlocal indentexpr=vimzip#blocks#Indent()
+  autocmd FileType r,lua,scss,less,css,ps1,fish,sh,bash,zsh,nix,prisma,dot,cue if &l:indentexpr !~# '^vimzip#' | setlocal indentexpr=vimzip#blocks#Indent()
         \ indentkeys=0{,0},0),0],!^F,o,O,e,0=end,0=until,0=elseif,0=then,0=and,0=or,0=..
         \ | if &filetype ==# 'fish' | setlocal indentkeys+=0=else,0=case | endif
         \ | if &filetype =~# 'sh$' && &filetype !=# 'fish' | setlocal indentkeys=0{,0},0),!^F,o,O,e,0=fi,0=esac,0=done,0=then,0=else,0=elif,0=do,;; | endif
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
+  autocmd FileType sql,rst,yaml,nix if &l:indentexpr !~# '^$\|KeepLines' | let b:vimzip_typed_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
+        \ | setlocal indentexpr=vimzip#blocks#KeepLines() | endif
+  autocmd FileType verilog,systemverilog let b:verilog_indent_modules = get(b:, 'verilog_indent_modules', 1)
+  autocmd FileType,BufReadPost,BufNewFile * call s:KeepIndent()
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
   autocmd BufReadPost * call s:DetectIndent()
   autocmd BufNewFile * if &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$' | call vimzip#indent#ClangWidth() | endif

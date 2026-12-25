@@ -1,5 +1,5 @@
 vim9script
-# 'indentexpr' for R, Lua, SCSS, Less, CSS, PowerShell, fish, shell: vim's look at the line above alone, or (R) put all of a call's
+# 'indentexpr' for R, Lua, SCSS, Less, CSS, PowerShell, fish, shell, Nix, Prisma, DOT, CUE: vim's look at the line above alone, or (R) put all of a call's
 # lines under its "(" and took half a minute for a file of 1000 lines.
 # Only brackets, and in Lua, fish and shell their words, are counted, in what is no text and no comment.
 
@@ -11,18 +11,25 @@ const Texts = {
   'css': '/\*\|["'']',
   'ps1': '<#\|\%(^\|[[:blank:];({]\)\zs#\|@["'']$\|["'']',
   'fish': '\%(^\|[[:blank:];(]\)\zs#\|["'']',
+  'nix': '#\|/\*\|"\|''''',
+  'prisma': '//\|"',
+  'dot': '/\*\|//\|^#\|"',
+  'cue': '//\|"""\|"',
   'sh': '\%(^\|[[:blank:];(]\)\zs#\|["'']\|<\@1<!<<<\@!-\=\s*\\\=["'']\=\h\w*["'']\=',
 }
 const Sign = '[][(){}]'
 const Signs = {'lua': Sign .. '\|\<\%(function\|if\|do\|repeat\|end\|until\)\>',
+  'nix': Sign .. '\|\<\%(let\|in\)\>',
   'fish': '[()]\|\%(^\|[;(]\s*\|\<\%(and\|or\|not\|if\|while\|command\)\s\+\)\@20<=\%(function\|if\|for\|while\|switch\|begin\|end\)\>',
   'sh': '[()]\|\%(^\|[[:blank:];&|()]\)\@1<=[{}]\ze\%($\|[[:blank:];&|()]\)\|\%(^\|[;&|(){}!]\s*\|\<\%(then\|do\|else\|elif\|if\|while\|until\|time\)\s\+\)\@20<=\%(if\|case\|do\|fi\|esac\|done\)\>=\@!'}
 const Close = {'lua': '^\%([])}]\|\%(end\|until\|then\|else\|elseif\)\>\)', 'fish': '^\%()\|\%(end\|else\)\>\)',
+  'nix': '^\%([])}]\|in\>\)',
   'sh': '^\%()\|}\|\%(fi\|esac\|done\|then\|else\|elif\)\>\)'}
 # it goes on in the next line, it goes on from the last
 const On = {
   'r': '\%(%[^% ]*%\||>\|[-+*/~=^&|<>!:]\|\<function([^()]*)\|\<else\)$',
   'lua': '\%([^=<>~]=\|[=<>~]=\|\.\.\|[-+*/%^<>]\|\<\%(and\|or\|not\|return\)\)$',
+  'nix': '\%([^=<>!]=\|[^+]+\|++\|//\|&&\|||\|->\|\<\%(then\|else\|or\)\|\<inherit\%(\s*([^()]*)\)\=\)$',
   'ps1': '\%(`\||\|=\|[^+]+\|\s-\%(and\|or\|eq\|ne\|f\|join\|match\|like\)\)$',
   'fish': '\%(\\\||\)$',
   'sh': '\%(\\\||\|&&\)$',
@@ -30,6 +37,7 @@ const On = {
 const From = {
   'lua': '^\%(\%(and\|or\)\>\|\.\.\|--\@![-+*/%^]\|[.:]\a\|[<>=~]=\)',
   'ps1': '^\.\a',
+  'nix': '^\%(++\|//\|&&\|||\|->\|==\)',
 }
 
 # as read last: what is code in each line, what is open after it: [the sign, its line], [what ends a text, its line]
@@ -111,7 +119,10 @@ enddef
 
 # the byte after the end of a text
 def Past(text: string, ends: string, from: number): number
-  if ends ==# "'" && &filetype =~# '^\%(sh\|bash\|zsh\|ps1\)$'
+  if ends ==# "''"
+    # (Nix: ''' and ''$ are in it)
+    return matchend(text, '\%(''''[$''\\]\|''\=[^'']\)*''''\%([$''\\]\)\@!', from)
+  elseif ends ==# "'" && &filetype =~# '^\%(sh\|bash\|zsh\|ps1\)$'
     # (no \' in these)
     return matchend(text, "'", from)
   endif
@@ -138,7 +149,7 @@ def Count(kind: string, all: string, lnum: number, stack: list<any>)
     endif
     if sign ==# 'if' && kind ==# 'fish' && strpart(text, 0, from) =~# '\<else\s\+$'
       # (else if)
-    elseif sign =~# '^\%([])}]\|end\|until\|fi\|esac\|done\)$'
+    elseif sign =~# '^\%([])}]\|end\|until\|fi\|esac\|done\|in\)$'
       if !empty(stack)
         remove(stack, -1)
       endif
@@ -197,7 +208,10 @@ def Goes(kind: string, line: string, above: number, inside: string): bool
       && (code[above - 1] =~ '^[-$@[:alnum:]_]\+\s*:\%(\s\|$\)' || above > 1 && code[above - 1] =~ ',$' && Above(above) > 0
         && Depth(above) == Depth(Above(above)) && code[Above(above) - 1] =~ '\%(^[-$@[:alnum:]_]\+\s*:.*,\|:\)$')
   endif
-  return code[above - 1] =~# On[kind] || line =~# get(From, kind, '^$a')
+  if kind ==# 'nix' && inside =~# '^\%({\|let\)$' && code[above - 1] !~ '[;,]$'
+    return true
+  endif
+  return code[above - 1] =~# get(On, kind, '^$a') || line =~# get(From, kind, '^$a')
 enddef
 
 export def Indent(): number
@@ -311,4 +325,39 @@ export def Indent(): number
     endif
   endwhile
   return -1
+enddef
+
+# the ones no rule is known of (Markdown, plain text, a patch, Dockerfile, Nim, Haskell ...): = took them
+# for C, and a list lost its levels, the Python of a ``` block its indent. They stay as they are
+export def Keep(): number
+  return -1
+enddef
+
+# SQL, reStructuredText, Nix, YAML: = has as many styles to break as there are, and in YAML the meaning (a
+# "---" went into the list above it, a script in a "|" lost its levels). Enter goes by vim's
+export def KeepLines(): number
+  if mode() !=# 'i'
+    return -1
+  elseif &filetype ==# 'yaml'
+    var line = trim(getline(v:lnum))
+    var p = prevnonblank(v:lnum - 1)
+    if line =~ '^\%(---\|\.\.\.\)\%(\s\|$\)'
+      return 0
+    elseif line =~ '^-\%(\s\|$\)' && getline(p) =~ ':\s*\%(#.*\)\?$' && Flat(p)
+      # (the lists in line with their key, as Kubernetes' files have them)
+      return len(matchstr(getline(p), '^\s*\%(-\s\+\)*'))
+    endif
+  endif
+  return eval(b:vimzip_typed_indent)
+enddef
+
+# whether the list nearest above, else below, is in line with its key
+def Flat(p: number): bool
+  const Key = '^\s*\%(-\s\+\)*[^#[:blank:]-].*:\s*\%(#.*\)\?$'
+  for l in range(p - 1, max([1, p - 2000]), -1) + range(p + 2, min([line('$') - 1, p + 2000]))
+    if getline(l) =~ Key && getline(l + 1) =~ '^\s*-\s'
+      return indent(l + 1) <= len(matchstr(getline(l), '^\s*\%(-\s\+\)*'))
+    endif
+  endfor
+  return false
 enddef
