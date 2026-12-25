@@ -145,6 +145,8 @@ augroup filetypedetect
   autocmd BufNewFile,BufRead *.j2,*.jinja2 call s:FileType('jinja')
   autocmd BufNewFile,BufRead *.lds,*.ld.S,*.lds.S call s:FileType('ld')
   autocmd BufNewFile,BufRead *.mdx call s:FileType('markdown')
+  " (one without an #import was Matlab's)
+  autocmd BufNewFile,BufRead *.m call s:FileType('objc', '^\s*@\%(interface\|implementation\|protocol\|class\)\>')
   autocmd BufNewFile,BufRead *.har call s:FileType('json')
   autocmd BufNewFile,BufRead *.ndjson call s:FileType('jsonl')
   autocmd BufNewFile,BufRead *.code-workspace,devcontainer.json call s:FileType('jsonc')
@@ -3139,7 +3141,13 @@ let s:languages = {'c': 'C', 'cpp': 'C++', 'python': 'Python', 'sh': 'Shell Scri
   \ 'cs': 'C#', 'php': 'PHP', 'typescriptreact': 'TypeScript JSX', 'javascriptreact': 'JavaScript JSX',
   \ 'objc': 'Objective-C', 'objcpp': 'Objective-C++', 'cuda': 'CUDA C++', 'toml': 'TOML', 'scss': 'SCSS',
   \ 'dosini': 'Ini', 'tex': 'LaTeX', 'gitconfig': 'Git Config', 'jsonc': 'JSON with Comments',
-  \ 'vimzipimage': 'Image', 'vimzippdf': 'PDF'}
+  \ 'vimzipimage': 'Image', 'vimzippdf': 'PDF', 'ocaml': 'OCaml', 'dosbatch': 'Batch', 'ps1': 'PowerShell', 'proto': 'Protocol Buffers',
+  \ 'postscr': 'PostScript', 'systemverilog': 'SystemVerilog', 'vhdl': 'VHDL', 'sbt': 'Scala', 'bzl': 'Starlark', 'rst': 'reStructuredText',
+  \ 'fsharp': 'F#', 'graphql': 'GraphQL', 'glsl': 'GLSL', 'hlsl': 'HLSL', 'wgsl': 'WGSL', 'gdscript': 'GDScript', 'csv': 'CSV', 'tsv': 'TSV',
+  \ 'hcl': 'HCL', 'cue': 'CUE', 'dot': 'DOT', 'asm': 'Assembly', 'nasm': 'Assembly', 'asciidoc': 'AsciiDoc', 'conf': 'Config', 'json5': 'JSON5',
+  \ 'dts': 'Device Tree', 'ld': 'Linker Script', 'llvm': 'LLVM IR', 'objdump': 'Object Dump', 'pyrex': 'Cython', 'rmd': 'R Markdown', 'jinja': 'Jinja',
+  \ 'htmldjango': 'Django HTML', 'eruby': 'ERB', 'gomod': 'Go Module', 'gosum': 'Go Checksums', 'gowork': 'Go Work', 'gotmpl': 'Go Template',
+  \ 'sshconfig': 'SSH Config', 'systemd': 'systemd', 'matlab': 'MATLAB', 'elm': 'Elm', 'awk': 'AWK', 'svg': 'SVG', 'less': 'Less', 'requirements': 'Pip Requirements'}
 function! VimzipProblems(...) abort
   let b = a:0 ? a:1 : bufnr('')
   if getbufvar(b, '&buftype') !=# '' || !exists('g:loaded_ale') && string(s:later) !~# 'ale\.vim' | return '' | endif
