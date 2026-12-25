@@ -6648,7 +6648,7 @@ function! s:Build() abort
   let blank = bufnr('')
   " (the CMake setting for every build: a Makefile or script that runs CMake gets it too)
   let s:build = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_name': 'Build: ' . cmd, 'cwd': get(s:, 'build_top', getcwd()),
-        \ 'env': s:CMakeEnv(), 'term_kill': 'hup', 'exit_cb': {_, status -> timer_start(100, {-> s:BuildDone(status)})}})
+        \ 'env': s:CMakeEnv(), 'term_kill': 'hup', 'exit_cb': {job, status -> timer_start(100, {-> s:BuildDone(status, job)})}})
   if bufexists(blank) && blank != s:build
     execute 'silent! bwipeout' blank
   endif
@@ -6663,8 +6663,9 @@ endfunction
 function! s:Count(n, what) abort
   return a:n . ' ' . a:what . (a:n == 1 ? '' : 's')
 endfunction
-function! s:BuildDone(status) abort
-  if !bufexists(get(s:, 'build', -1))
+function! s:BuildDone(status, job) abort
+  " (the one another Space cb stopped said "Build failed" while the new one ran)
+  if !bufexists(get(s:, 'build', -1)) || term_getjob(s:build) isnot a:job
     return
   endif
   let lines = vimzip#build#Lines(getbufline(s:build, 1, '$'))
