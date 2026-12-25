@@ -2483,6 +2483,22 @@ function! s:OutlineKinds() abort
     let g:tagbar_type_{ft} = get(g:, 'tagbar_type_' . ft, type)
   endfor
 endfunction
+" % between {% if %}, {% else %} and {% endif %} (Jinja, Django), {{#if}} and {{/if}} (Handlebars)
+function! s:MatchTags() abort
+  " (if and for by themselves: with a \1 in the end, % on an else found nothing)
+  let own = &filetype =~# 'handlebars\|mustache'
+        \ ? join(map(['if', 'unless', 'each', 'with'], {_, w -> '{{\~\=#\s*' . w . '\>:{{\~\=\s*else\>:{{\~\=/\s*' . w . '\>'}), ',')
+        \   . ',{{\~\=[#^]>\=\s*\(\%(if\|unless\|each\|with\)\>\)\@![[:alnum:]_.-]\+:{{\~\=/'
+        \ : join(map(['if', 'for'], {_, w -> '{%[-+]\=\s*' . w . '\>:{%[-+]\=\s*\%(elif\|else\|empty\)\>:{%[-+]\=\s*end' . w . '\>'}), ',')
+        \   . ',{%[-+]\=\s*\(block\|macro\|call\|filter\|with\|raw\|trans\|autoescape\|blocktrans\|comment\|ifchanged\)\>:{%[-+]\=\s*end\1\>'
+  if stridx(get(b:, 'match_words', ''), own) < 0
+    let b:match_words = own . (get(b:, 'match_words', '') ==# '' ? '' : ',' . b:match_words)
+  endif
+endfunction
+augroup vimzip_match
+  autocmd!
+  autocmd FileType jinja,htmldjango,*handlebars*,*mustache* call s:MatchTags()
+augroup END
 augroup vimzip_kinds
   autocmd!
   autocmd SourcePre */tagbar/autoload/tagbar.vim ++once call s:OutlineKinds()
