@@ -6823,7 +6823,7 @@ function! s:Save() abort
         silent edit!
         call setline(1, lines)
         if line('$') > len(lines)
-          silent execute (len(lines) + 1) . ',$delete _'
+          silent call deletebufline('', len(lines) + 1, '$')
         endif
         let [&l:fileformat, &l:fileencoding, &l:bomb, &l:endofline] = opts
         silent write
@@ -7303,7 +7303,8 @@ function! s:Resolve(which) abort
   let keep = a:which ==# 'current' ? current : a:which ==# 'incoming' ? incoming : current + incoming
   " (added below it first: a file that was only the conflict would keep an empty line)
   call append(end, keep)
-  silent execute 'keepjumps' start . ',' . end . 'delete _'
+  " (not :delete, which takes the whole of a closed fold one of these lines is in: code around it was gone)
+  silent call deletebufline('', start, end)
   call cursor(start, 1)
   call s:ConflictMarks()
 endfunction
