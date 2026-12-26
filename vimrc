@@ -5013,7 +5013,7 @@ endfunction
 
 " Space fp: the projects listed in ~/.config/vimzip/projects (added with Ctrl+a, typed or picked in
 " a folder tree, or by editing the file with Ctrl+e: one folder per line, in that order), then the
-" recent ones (folders with a saved session, newest first). Ctrl+x takes one off the list (out of the file, and hidden from the
+" recent ones (folders with a saved session, newest first). Ctrl+d takes one off the list (out of the file, and hidden from the
 " recent ones until it is opened again).
 let s:projects_file = expand('~/.config/vimzip/projects')
 let s:projects_hidden = s:cache . '/projects-hidden'

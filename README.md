@@ -34,7 +34,9 @@ vim .
 ```
 
 Opens the file tree and the files you had open last time. Files save themselves; one that changed
-on disk as well (git, another program) is left alone and `Ctrl+s` asks which to keep.
+on disk as well (git, another program) is left alone and `Ctrl+s` asks which to keep. What another
+program waits for (a commit message, `crontab -e`, `kubectl edit`, bash's `Ctrl+x Ctrl+e`) is saved
+by `:wq` only, and `:q!` cancels it.
 
 - **Find**: files (`Ctrl+p`), text in the project (`Ctrl+Shift+f` / `Space fs`), symbols; replace in
   the project with every change listed to check first (`Ctrl+Shift+h` / `Space fc`);
