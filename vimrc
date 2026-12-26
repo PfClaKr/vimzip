@@ -460,6 +460,10 @@ augroup vimzip_undo
   " to open 260 MB, and again with each save)
   autocmd BufReadPre * if getfsize(expand('<afile>')) > 67108864 | setlocal noundofile | endif
   autocmd BufReadPost * call s:LongUndo('read')
+  " (nor for what another program waits for, gone when it is done: `pass edit` and `sops` left the old
+  " passwords in the cache; and one from memory, /dev/shm, leaves what was copied in it in no file)
+  autocmd BufReadPost * if argc() && s:Handed(bufnr('')) | setlocal noundofile
+        \ | if expand('<afile>:p') =~# '^/dev/shm/' | set viminfofile=NONE | endif | endif
   autocmd BufWritePre * call s:LongUndo('before')
   " (a file in an archive: see autoload/vimzip/archive.vim)
   autocmd BufReadCmd tarfile:///* call vimzip#archive#Read(expand('<amatch>'))
@@ -671,18 +675,18 @@ function! s:Handed(b) abort
   if getbufvar(a:b, '&filetype') =~# '^\%(gitcommit\|gitrebase\|gitsendemail\|hgcommit\|svn\|jjdescription\)$'
     return 1
   endif
-  let is = getbufvar(a:b, 'vimzip_handed', -1)
-  if is < 0
-    let file = fnamemodify(bufname(a:b), ':p')
+  let file = fnamemodify(bufname(a:b), ':p')
+  let [of, is] = getbufvar(a:b, 'vimzip_handed', ['', 0])
+  if of !=# file  " (:saveas: a file of one's own from then on)
     let is = file =~# '/\%(bash-fc[.-]\w\+\|command-line\.fish\|sudoers\.tmp\|\%(passwd\|shadow\|group\|gshadow\)\.edit\|ADD_EDIT\.patch'
-          \ . '\|addp-hunk-edit\.diff\|svn-commit[^/]*\.tmp\|\.#[^/]*\)$\|/sudoers\.d/[^/]*\.tmp$'
+          \ . '\|addp-hunk-edit\.diff\|svn-commit[^/]*\.tmp\|[A-Z]\+_EDITMSG\|\.#[^/]*\)$\|/sudoers\.d/[^/]*\.tmp$\|/\.ansible/tmp/'
     let top = filter(map([$TMPDIR, '/tmp', '/var/tmp', '/dev/shm', '/private/tmp', '/private/var/tmp'], 'substitute(v:val, "/*$", "/", "")'),
           \ {_, d -> d !=# '/' && stridx(file, d) == 0})
     if !is && !empty(top) && file[len(top[0]) :] =~# '^[^/]\+\%(/[^/]\+\)\=$'
           \ && index(map(v:argv[1 :], 'fnamemodify(v:val, ":t")'), fnamemodify(file, ':t')) >= 0
       let is = fnamemodify(file, ':t') =~# '^zsh\w\{6}' || $SUDO_COMMAND =~# '^\S*sudoedit\>' || !s:FromShell()
     endif
-    call setbufvar(a:b, 'vimzip_handed', is)
+    call setbufvar(a:b, 'vimzip_handed', [file, is])
   endif
   return is
 endfunction
