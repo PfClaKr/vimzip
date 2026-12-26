@@ -1,4 +1,9 @@
 #!/bin/sh
 # ctags with the languages it does not know (Swift, Dart, Scala, Vue ...), for the project's symbols and
 # the outline
-exec "${0%/*}/ctags" --options="${0%/*}/../autoload/vimzip/langs.ctags" "$@"
+# (of one's own ~/.ctags.d and the project's only the files that define a language: --sort=no, json,
+# --exclude or qualified names there broke gd, Space ft and the outline)
+for f in "$HOME"/.ctags.d/*.ctags .ctags.d/*.ctags; do
+  if [ -f "$f" ] && grep -q '^--langdef' "$f"; then set -- --options="$f" "$@"; fi
+done
+exec "${0%/*}/ctags" --options=NONE --options="${0%/*}/../autoload/vimzip/langs.ctags" "$@"

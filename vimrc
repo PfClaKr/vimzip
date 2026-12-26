@@ -3,6 +3,14 @@
 set nocompatible
 let &packpath = $VIMZIP . ',' . $VIMRUNTIME
 let &runtimepath = $VIMZIP . ',' . $VIMRUNTIME . ',' . $VIMRUNTIME . '/after'
+" (vim's own files for shell commands under a $TMPDIR with a blank or a quote in its name: not quoted for
+" the shell, and every command failed, E282: searches, formatting, builds. Those go to /tmp)
+if $TMPDIR =~# '[^[:alnum:]/._+,@%=:-]' && !v:vim_did_enter
+  let s:tmpdir = $TMPDIR
+  let $TMPDIR = '/tmp'
+  call tempname()
+  let $TMPDIR = s:tmpdir
+endif
 let s:cache = expand('~/.cache/vimzip')
 function! s:CacheDirs() abort
   for d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
@@ -1538,7 +1546,7 @@ endfunction
 " as include paths, one entry per source folder (clangd and ALE use it for the folder's other files)
 function! s:GuessJob(root, dir) abort
   let out = tempname()
-  return job_start(['rg', '--files', '--sort', 'path', '-t', 'c', '-t', 'cpp', '-t', 'h', a:root], {'in_io': 'null', 'err_io': 'null',
+  return job_start(['rg', '--no-config', '--files', '--sort', 'path', '-t', 'c', '-t', 'cpp', '-t', 'h', a:root], {'in_io': 'null', 'err_io': 'null',
         \ 'out_io': 'file', 'out_name': out, 'exit_cb': {_ -> s:Guessed(a:root, a:dir, out)}})
 endfunction
 function! s:Guessed(root, dir, out) abort
@@ -1556,7 +1564,7 @@ function! s:Guessed(root, dir, out) abort
   endif
 endfunction
 function! s:GuessIncludes(root, dir, ...) abort
-  let db = vimzip#cproj#Guess(a:root, a:0 ? a:1 : systemlist('rg --files -t c -t cpp -t h ' . shellescape(a:root)))
+  let db = vimzip#cproj#Guess(a:root, a:0 ? a:1 : systemlist('rg --no-config --files -t c -t cpp -t h ' . shellescape(a:root)))
   if empty(db)
     return 0
   endif
@@ -1627,7 +1635,7 @@ function! s:CppHeader() abort
   if !has_key(s:cpp_project, root)
     let n = {}
     for ext in ['c', 'cpp']
-      let n[ext] = len(systemlist('rg --files -t ' . ext . ' -g "!*.h" ' . shellescape(root) . ' | head -n 5000'))
+      let n[ext] = len(systemlist('rg --no-config --files -t ' . ext . ' -g "!*.h" ' . shellescape(root) . ' | head -n 5000'))
     endfor
     let s:cpp_project[root] = n.cpp > n.c
   endif
@@ -1717,6 +1725,7 @@ function! s:GoDef() abort
   let c = &filetype =~# '^\(c\|cpp\)$'
   if s:LspHere()
     let s:uses_of = s:Word()
+    let s:def_at = [bufnr(''), line('.'), col('.')]
     ALEGoToDefinition
     return
   endif
@@ -1728,6 +1737,19 @@ function! s:GoDef() abort
       return
     endif
   endif
+  call s:GoTag()
+endfunction
+" (the server knows of none: an import it could not find, a file it has not read. ALE's line for that was
+" gone at once, under the server's next answer; the project's tags may have it)
+function! VimzipNoDefinition() abort
+  if exists('s:def_at') && remove(s:, 'def_at') == [bufnr(''), line('.'), col('.')] && mode() ==# 'n'
+    call s:GoTag()
+  else
+    call s:Say('No definition found', 'WarningMsg')
+  endif
+endfunction
+function! s:GoTag() abort
+  let c = &filetype =~# '^\(c\|cpp\)$'
   let w = s:Word()
   if w ==# '' | return | endif
   " (on punctuation: no name; :tjump took a quote for a comment, E73, and | for the next command)
@@ -1889,6 +1911,25 @@ function! s:LspOmni(buf) abort
     call setbufvar(a:buf, '&omnifunc', '')
   endif
 endfunction
+" Python's server looked for modules in the file's own folder, where no pyproject.toml or the like says
+" where the project begins: "from lib import x" in scripts/run.py was a problem ("could not be resolved"),
+" gd and renaming did not reach the rest. The git repository's top, or vim's folder, is it (as VSCode's
+" open folder is; not the home folder: it would read all of it)
+function! VimzipPythonRoot(buffer) abort
+  let root = ale#python#FindProjectRootIni(a:buffer)
+  let dir = fnamemodify(bufname(a:buffer), ':p:h')
+  if root ==# ''
+    let git = finddir('.git', vimzip#file#Up(dir))
+    let git = git ==# '' ? findfile('.git', vimzip#file#Up(dir)) : git
+    let root = git !=# '' ? fnamemodify(git, ':p:s?/$??:h') : ''
+    if (root ==# '' || resolve(root) ==# resolve($HOME)) && stridx(dir . '/', getcwd() . '/') == 0
+      let root = getcwd()
+    endif
+  endif
+  return root ==# '' || root ==# '/' || resolve(root) ==# resolve($HOME) ? ale#python#FindProjectRoot(a:buffer) : resolve(root)
+endfunction
+let g:ale_root = extend({'pyright': function('VimzipPythonRoot'), 'pylsp': function('VimzipPythonRoot')},
+      \ type(get(g:, 'ale_root', {})) == v:t_dict ? get(g:, 'ale_root', {}) : {})
 let g:ale_rust_ignore_secondary_spans = 1  " (what an error refers to was an error of its own)
 augroup vimzip_lsp
   autocmd!
@@ -2495,20 +2536,22 @@ augroup END
 
 " ─── search ──────────────────────────────────────────────────────────────────────────────────────
 " fzf
-let $FZF_DEFAULT_COMMAND = 'rg -j ' . s:jobs . ' --files --hidden --glob "!.git"'
+" (--no-config, here and at each call of rg: one's own ~/.ripgreprc with --heading, --glob or -w in it broke
+" the lists, or nothing was found)
+let $FZF_DEFAULT_COMMAND = 'rg --no-config -j ' . s:jobs . ' --files --hidden --glob "!.git"'
 
 " project search: run rg only while there is a query (fzf.vim's :RG greps every line on an empty one)
 function! s:Find(query, bang, ...) abort
   " a:1: match the text as typed (no regex)
   " a:2: a name in the code, in its own case (gr on cart listed every Cart too)
   let name = get(a:, 2, 0)
-  let rg = 'rg -j ' . s:jobs . ' --column --line-number --no-heading --color=always ' . (name ? '--case-sensitive' : '--smart-case') . ' --hidden --glob "!.git" '
+  let rg = 'rg --no-config -j ' . s:jobs . ' --column --line-number --no-heading --color=always ' . (name ? '--case-sensitive' : '--smart-case') . ' --hidden --glob "!.git" '
   " a query that is no valid regex (foo( or a[i), or that finds nothing as one ($name, call(1, 2)):
   " found as typed. (rg's 2 is also a folder it may not read, with all the rest found.) By sh, as fzf
   " runs it in the user's own shell: fish knows no { }, and nothing was found.
   let reload = 'sh -c ''[ -n "$1" ] || exit 0; ' . (get(a:, 1, 0) ? ''
         \ : rg . '-- "$1" 2>/dev/null; case $? in 0) exit;; 1) case $1 in *[!A-Za-z0-9_]*);; *) exit;; esac;; '
-        \ . '*) rg -q -- "$1" /dev/null 2>/dev/null; [ $? = 2 ] || exit 0;; esac; ')
+        \ . '*) rg --no-config -q -- "$1" /dev/null 2>/dev/null; [ $? = 2 ] || exit 0;; esac; ')
         \ . rg . '-F -- "$1" 2>/dev/null; :'' sh {q}'
   call fzf#vim#grep(':', fzf#vim#with_preview({'options': ['--disabled', '--query', a:query,
     \ '--prompt', name ? 'Uses> ' : 'Find> ', '--bind', 'start:reload:' . reload, '--bind', 'change:reload:' . reload]}), a:bang)
@@ -2692,8 +2735,11 @@ let g:fzf_layout = {'window': {'width': 0.9, 'height': 0.8}}
 " a page, Shift+Up / Down a line (the mouse wheel over it works too)
 " (Tab marks a result and goes on to the next, upwards: fzf's goes down, from the first, at the
 " bottom, nowhere, and a second Tab took the mark off again; before the user's own options, which win)
+" (but for those that change what fzf gives back: with -1 -0 or --print-query for the shell a list of one
+" opened by itself, and Enter opened nothing)
 let $FZF_DEFAULT_OPTS = trim('--bind=tab:toggle-out ' . $FZF_DEFAULT_OPTS . ' --bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up'
-      \ . ',ctrl-f:preview-page-down,ctrl-b:preview-page-up,shift-down:preview-down,shift-up:preview-up')
+      \ . ',ctrl-f:preview-page-down,ctrl-b:preview-page-up,shift-down:preview-down,shift-up:preview-up'
+      \ . ' --no-select-1 --no-exit-0 --no-print-query --no-print0 --no-expect --no-header-lines')
 let g:NERDTreeGitStatusConcealBrackets = 1
 let g:NERDTreeGitStatusShowIgnored = 1
 let g:NERDTreeGitStatusIndicatorMapCustom = {
@@ -4368,7 +4414,7 @@ function! s:Words() abort
     call s:UseWords(f)
   endif
   let cmd = 'root=$(git -C ' . shellescape(getcwd()) . ' rev-parse --show-toplevel 2>/dev/null) || exit 1; '
-        \ . (s:lite ? 'nice -n 10 ' : '') . 'rg -j ' . s:jobs
+        \ . (s:lite ? 'nice -n 10 ' : '') . 'rg --no-config -j ' . s:jobs
         \ . ' --no-filename --no-line-number --only-matching --max-filesize 1M' . s:src_types
         \ . ' "[A-Za-z_][A-Za-z0-9_]{2,39}\b" "$root" | LC_ALL=C sort -u > ' . shellescape(f . '.tmp')
         \ . ' && mv ' . shellescape(f . '.tmp') . ' ' . shellescape(f)
@@ -7273,7 +7319,7 @@ function! s:ReplaceList(find, with) abort
   call s:QuietWrite('wall')
   " (the files the search looks in: hidden ones too, not .git, in order of their paths; long lines
   " shown in part; -0: the path ends in a NUL, a line end here, not at the first :12: in a file's name)
-  let out = systemlist('rg -n -H -0 --no-heading --color=never --fixed-strings --case-sensitive --hidden --glob "!.git" --sort path -- '
+  let out = systemlist('rg --no-config -n -H -0 --no-heading --color=never --fixed-strings --case-sensitive --hidden --glob "!.git" --sort path -- '
         \ . shellescape(find) . ' .')
   let matches = []
   for l in out
@@ -9517,7 +9563,7 @@ let s:blame_default = g:vimzip_blame
 " vimzip's own, and an update took them away; in a shared install there was none (E764)
 let s:spell_dir = expand('~/.config/vimzip/spell')
 function! s:SpellDir(key) abort
-  if &spell && &spellfile ==# ''
+  if &spellfile ==# ''
     silent! call mkdir(s:spell_dir, 'p')
     if filewritable(s:spell_dir) == 2
       let &spellfile = s:spell_dir . '/words.utf-8.add'

@@ -7,6 +7,15 @@ function! ale#util#Input(...) abort
   return call('VimzipAleInput', a:000)
 endfunction
 
+let s:Execute = funcref('ale#util#Execute')
+function! ale#util#Execute(expr) abort
+  if a:expr ==# "echom 'No definitions found'"
+    call VimzipNoDefinition()
+  else
+    call s:Execute(a:expr)
+  endif
+endfunction
+
 def! ale#util#LocItemCompare(left: dict<any>, right: dict<any>): number
   if left.bufnr != right.bufnr
     return left.bufnr < right.bufnr ? -1 : 1

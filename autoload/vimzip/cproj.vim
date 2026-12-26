@@ -68,7 +68,7 @@ export def Headers(root: string, db: list<any>): number
   var from = filter(copy(have), (_, v) => v.file =~# lang)
   from = empty(from) ? have : from
   var folders: dict<bool> = {}
-  for f in systemlist('rg --files -g "*.{h,hh,hpp,hxx,inl}" ' .. shellescape(root))
+  for f in systemlist('rg --no-config --files -g "*.{h,hh,hpp,hxx,inl}" ' .. shellescape(root))
     folders[Dir(f)] = true
   endfor
   # the nearest source folder: one under the deepest folder the two share (not a test's, if one as

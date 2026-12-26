@@ -173,7 +173,7 @@ function! s:Left(old, changed, said) abort
   let git = finddir('.git', vimzip#file#Up(dir))
   let root = git ==# '' ? dir : fnamemodify(git, ':p:h:h')
   let lines = []
-  call job_start(['rg', '-lwF', '-g', kinds, '--', a:old, root], {'in_io': 'null', 'err_io': 'null',
+  call job_start(['rg', '--no-config', '-lwF', '-g', kinds, '--', a:old, root], {'in_io': 'null', 'err_io': 'null',
         \ 'out_cb': {_, l -> add(lines, resolve(l))}, 'close_cb': {_ -> s:LeftSay(a:old, filter(lines, 'index(a:changed, v:val) < 0'), a:said)}})
 endfunction
 function! s:LeftSay(old, files, said) abort
