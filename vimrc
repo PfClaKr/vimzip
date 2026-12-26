@@ -9449,6 +9449,16 @@ function! s:Debug() abort
     endif
     let was[getcwd()] = run
     let s:debugged = was
+    " (Rust's own gdb, which comes with rustup, for a Rust program: K on a Vec or a String showed the
+    " pointers it is made of, not what is in it)
+    let rust = &filetype ==# 'rust' || name =~# '\<target/\%([^/]\+/\)\=\%(debug\|release\)/'
+    if get(g:termdebug_config, 'command', 'rust-gdb') ==# 'rust-gdb'
+      if rust && s:Installed('rust-gdb') && s:Installed('rustc')
+        let g:termdebug_config.command = 'rust-gdb'
+      else
+        silent! call remove(g:termdebug_config, 'command')
+      endif
+    endif
     execute 'TermdebugCommand' run
   endif
 endfunction
