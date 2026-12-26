@@ -355,9 +355,10 @@ set laststatus=2 noshowmode showcmd noruler
 " (a terminal under 4 lines refuses the tab line: the settings above are kept all the same, and
 " the tab line comes once it is taller)
 silent! set showtabline=2
+let s:tabline_due = &showtabline != 2  " (not when it is one's own choice, set showtabline=0)
 augroup vimzip_tabline
   autocmd!
-  autocmd VimResized * if &showtabline != 2 | silent! set showtabline=2 | endif
+  autocmd VimResized * if s:tabline_due | silent! set showtabline=2 | let s:tabline_due = &showtabline != 2 | endif
 augroup END
 " long lines wrap at word boundaries, continued under their own indent
 set linebreak breakindent breakindentopt=shift:4
@@ -1812,7 +1813,9 @@ function! s:Installed(prog) abort
 endfunction
 " [on/off/missing, program (or how to install), ALE linter]; :Lsp choices win over g:vimzip_lsp
 function! s:LspState(lang) abort
-  let want = get(extend(copy(get(g:, 'vimzip_lsp', {})), s:LspSaved()), a:lang[0], -1)
+  " (let g:vimzip_lsp = 0: none of them)
+  let set = get(g:, 'vimzip_lsp', {})
+  let want = get(extend(type(set) == v:t_dict ? copy(set) : {a:lang[0]: set}, s:LspSaved()), a:lang[0], -1)
   let servers = copy(a:lang[3])
   if type(want) == v:t_string  " a server by name: let g:vimzip_lsp = {'python': 'pylsp'}
     call filter(servers, 'v:val[0] ==# want')
@@ -9494,6 +9497,9 @@ nnoremap <silent> <leader>do :silent! Finish<CR>
 let s:blame_default = g:vimzip_blame
 if filereadable(expand('~/.config/vimzip/vimrc'))
   execute 'source' fnameescape(expand('~/.config/vimzip/vimrc'))
+  if &showtabline != 2 && !s:tabline_due
+    let g:lightline#bufferline#min_buffer_count = 0  " (it set the tab line back to 2)
+  endif
 endif
 " termdebug's commands until it is loaded (see "termdebug" above), unless the vimrc loaded it
 if exists(':Termdebug') != 2
