@@ -171,6 +171,7 @@ function! s:FileTypeOf(name) abort
 endfunction
 " (one with a long licence above its #import was nroff)
 let g:filetype_mm = get(g:, 'filetype_mm', 'objcpp')
+if !v:vim_did_enter  " (once: they are in vim's own group, which reading this again does not clear)
 augroup filetypedetect
   autocmd BufNewFile,BufRead *.service,*.timer,*.socket call s:FileType('systemd')
   autocmd BufNewFile,BufRead *.mount,*.automount,*.target,*.path,*.slice,*.network,*.netdev
@@ -202,6 +203,7 @@ augroup filetypedetect
   autocmd BufNewFile,BufRead *.example,*.sample,*.dist call s:FileTypeOf(expand('<amatch>:r'))
   autocmd BufRead * if getline(1) =~# '^#!.*\<\%(deno\|bun\|tsx\|ts-node\)\>' | call s:FileType('typescript') | endif
 augroup END
+endif
 filetype plugin indent on
 " (before the colors are first worked out: set later, they were all worked out again)
 set background=dark
@@ -586,6 +588,7 @@ augroup vimzip_disk
   autocmd FileChangedShellPost * if exists('*vimzip#reread#After') | call vimzip#reread#After(str2nr(expand('<abuf>'))) | endif
   autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed b:vimzip_disk_gone b:vimzip_disk_note
   autocmd BufReadPost * let b:vimzip_was_file = 1
+  autocmd BufReadPost * let b:vimzip_binary = &buftype ==# '' && match(getline(1, 50), "\n") >= 0
   autocmd BufReadPost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://'
         \ | call timer_start(200, function({b, stat, _ -> s:DiskNote(b, stat)}, [str2nr(expand('<abuf>')), s:DiskStat(expand('<afile>:p'))])) | endif
   autocmd BufWritePost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://' && !&modified
@@ -703,13 +706,16 @@ function! s:AutoSave(...) abort
 endfunction
 " a file of more than 64 MB (a log, a dump): saved with Ctrl+s, not after each change, which froze
 " vim for seconds each time (3 s for 260 MB); said once
+" (nor a binary, a program or a picture looked at with :%!xxd: the hex text was saved over it, and :q!
+" did not bring it back)
 function! s:TooBigToAutoSave() abort
-  if line2byte(line('$') + 1) <= 67108864
+  if !get(b:, 'vimzip_binary', 0) && !&binary && line2byte(line('$') + 1) <= 67108864
     return 0
   endif
   if !get(b:, 'vimzip_big_said', 0)
     let b:vimzip_big_said = 1
-    let msg = expand('%:t') . ' is too big to save after each change: Ctrl+s saves it'
+    let msg = expand('%:t') . (&binary || get(b:, 'vimzip_binary', 0) ? ' is a binary, not saved by itself: Ctrl+s saves it'
+          \ : ' is too big to save after each change: Ctrl+s saves it')
     call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
   endif
   return 1
@@ -9507,6 +9513,43 @@ nnoremap <silent> <leader>do :silent! Finish<CR>
 " ─── personal overrides ──────────────────────────────────────────────────────────────────────────
 " personal overrides
 let s:blame_default = g:vimzip_blame
+" words added to the dictionary (zg): vim keeps them in the first folder of 'runtimepath' it may write to,
+" vimzip's own, and an update took them away; in a shared install there was none (E764)
+let s:spell_dir = expand('~/.config/vimzip/spell')
+function! s:SpellDir(key) abort
+  if &spell && &spellfile ==# ''
+    silent! call mkdir(s:spell_dir, 'p')
+    if filewritable(s:spell_dir) == 2
+      let &spellfile = s:spell_dir . '/words.utf-8.add'
+    endif
+  endif
+  return a:key
+endfunction
+" (the words kept there until now, a while after the start)
+function! s:SpellMove(...) abort
+  let file = s:spell_dir . '/words.utf-8.add'
+  for d in filter([$VIMZIP . '/spell', $VIMZIP . '.old/spell'], 'filewritable(v:val) == 2')
+    for f in glob(d . '/*.utf-8.add', 1, 1)
+      try
+        call mkdir(s:spell_dir, 'p')
+        call writefile(readfile(f), file, 'a')
+        call rename(f, f . '.moved')
+        call delete(f . '.spl')
+        execute 'silent mkspell!' fnameescape(file)
+        let &spellfile = file
+      catch
+      endtry
+    endfor
+  endfor
+endfunction
+autocmd VimEnter * ++once call timer_start(4000, function('s:SpellMove'))
+for s:k in ['zg', 'zw']
+  execute 'nnoremap <silent> <expr>' s:k '<SID>SpellDir("' . s:k . '")'
+  execute 'xnoremap <silent> <expr>' s:k '<SID>SpellDir("' . s:k . '")'
+endfor
+if filereadable(s:spell_dir . '/words.utf-8.add')
+  let &spellfile = s:spell_dir . '/words.utf-8.add'
+endif
 if filereadable(expand('~/.config/vimzip/vimrc'))
   execute 'source' fnameescape(expand('~/.config/vimzip/vimrc'))
   if &showtabline != 2 && !s:tabline_due
