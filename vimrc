@@ -1526,8 +1526,8 @@ endfunction
 " go to definition: the language server, else project tags, else (C/C++) included system headers;
 " on an #include line, that file
 " of tags with one name, those in the language of this file (their places in the list)
-let s:kin = [['c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx', 'inl', 'ipp', 'm', 'mm', 'cu', 'ino'],
-      \ ['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'vue', 'svelte', 'astro'], ['py', 'pyi', 'pyx'],
+let s:kin = [['c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx', 'inl', 'ipp', 'm', 'mm', 'cu', 'ino', 'tpp', 'txx', 'cppm', 'ixx', 'c++', 'h++', 'cuh', 'C', 'H'],
+      \ ['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'vue', 'svelte', 'astro', 'es6'], ['py', 'pyi', 'pyx', 'pyw', 'pxd'],
       \ ['java', 'kt', 'kts', 'scala', 'groovy', 'gradle'], ['sh', 'bash', 'zsh', ''], ['ml', 'mli'], ['ex', 'exs'],
       \ ['erl', 'hrl'], ['clj', 'cljs', 'cljc'], ['fs', 'fsi', 'fsx']]
 function! s:OwnTags(tags) abort
@@ -1786,33 +1786,23 @@ let g:gutentags_file_list_command = 'vimzip-files'
 let g:gutentags_ctags_executable = 'vimzip-tags'
 " (nor the names ctags makes up for the nameless, which completion then offered: anonymousObjecta4e9f68e0105)
 let g:gutentags_ctags_extra_args = ['--extras=-{anonymous}']
-" gutentags hands a saved file's path to a shell script inside quotes: a ' in the name broke the
-" script (the project's tags stopped updating) and a $ named another file. Those files wait for the
-" next full index (which reads the file list from a file, see autoload/gutentags/ctags.vim), but in
-" them too the project's symbols are there: Space ft was empty in $id.tsx
-function! VimzipTagsName(path) abort
-  return a:path !~# '[''"$`\\]'
-endfunction
+" (its shell script takes a \ in the project's folder as an escape: no symbols are kept there)
 function! VimzipTagsFor(path) abort
-  if !VimzipTagsName(a:path)
-    try
-      let b:gutentags_root = gutentags#get_project_root(fnamemodify(a:path, ':h'))
-    catch /^gutentags/
-      return 0
-    endtry
-    return VimzipTagsName(b:gutentags_root)
-  endif
-  return 1
+  try
+    return stridx(gutentags#get_project_root(fnamemodify(a:path, ':h')), '\') < 0
+  catch /^gutentags/
+    return 0
+  endtry
 endfunction
 let g:gutentags_init_user_func = 'VimzipTagsFor'
 " (its own looks in the folder's name for wildcards: E220 as a file opened in a template's folder,
-" {{cookiecutter.name}} or x{a,b}, and no tags in one like x[1])
+" {{cookiecutter.name}} or x{a,b}, and no tags in one like x[1] or it's)
 let g:gutentags_project_root_finder = 'VimzipTagsRoot'
 function! VimzipTagsRoot(path) abort
   let dir = a:path
-  while dir =~# '[][{}*?]'
+  while dir =~# '[][{}*?''"$`]'
     for m in g:gutentags_project_root
-      if !empty(glob(escape(dir, '[]*?{}\') . '/' . m, 1))
+      if isdirectory(dir . '/' . m) || filereadable(dir . '/' . m)
         return dir
       endif
     endfor
@@ -2349,7 +2339,7 @@ function! s:Tags(query, bang) abort
   let files = map(tagfiles(), 'fnamemodify(v:val, ":p")')
   if empty(files)
     " (fzf.vim asked to write a tags file in the project)
-    call s:Say(!VimzipTagsName(getcwd()) ? 'No symbols: none are kept in a folder with '' " $ ` or \ in its name'
+    call s:Say(getcwd() =~# '\\' ? 'No symbols: none are kept in a folder with \ in its name'
           \ : gutentags#inprogress() == [] ? 'No symbols: they are kept for projects (folders with git)'
           \ : 'The project''s symbols are still being read: again in a moment', 'WarningMsg')
     return

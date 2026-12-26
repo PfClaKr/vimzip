@@ -5,6 +5,20 @@
 # what follows up to the } in the first column
 
 --map-Forth=-.fs
+# (and endings it does not give its own languages: a React project in TypeScript had no symbols)
+--map-TypeScript=+.tsx
+--map-TypeScript=+.mts
+--map-TypeScript=+.cts
+--map-JavaScript=+.cjs
+--map-JavaScript=+.es6
+--map-Python=+.pyi
+--map-C++=+.ino
+--map-C++=+.ipp
+--map-C++=+.tpp
+--map-C++=+.txx
+--map-C++=+.cppm
+--map-C++=+.ixx
+
 --langdef=VzSwift
 --map-VzSwift=+.swift
 --kinddef-VzSwift=c,class,classes
