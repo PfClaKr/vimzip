@@ -464,8 +464,29 @@ let &backupdir = s:cache . '/backup//'
 " saving a new file creates its folders, like VSCode
 augroup vimzip_mkdir
   autocmd!
+  autocmd BufWritePre * call s:CwdBack(!get(s:, 'autosaving', 0))
   autocmd BufWritePre * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://' && !isdirectory(expand('<afile>:p:h'))
         \ | call mkdir(expand('<afile>:p:h'), 'p') | endif
+augroup END
+" the folder vim is in deleted and made again (a branch without it and back, a new clone): vim stayed in
+" the deleted one, where nothing could be saved (E212), opened or found, until it was started again
+let s:cwd = getcwd()
+function! s:CwdBack(...) abort
+  let d = getcwd()
+  if d !=# ''
+    let s:cwd = d
+    return
+  endif
+  if a:0 && a:1 && !isdirectory(s:cwd)
+    silent! call mkdir(s:cwd, 'p')
+  endif
+  if isdirectory(s:cwd)
+    execute 'silent!' ['cd', 'lcd', 'tcd'][haslocaldir()] fnameescape(s:cwd)
+  endif
+endfunction
+augroup vimzip_cwd
+  autocmd!
+  autocmd VimEnter,DirChanged,FocusGained,CursorHold,CursorHoldI,WinEnter,CmdlineEnter,FileChangedShell * call s:CwdBack()
 augroup END
 " a file changed on disk while it has changes here (another vim, git, a formatter): no question
 " (vim's OK / Load, then "really write? (y/n)"), which the autosave asked on leaving vim's window
@@ -473,6 +494,7 @@ augroup END
 " the autosave leaves the file alone, and Ctrl+s asks which to keep. Changed and not edited here:
 " read again, as 'autoread' does.
 function! s:DiskChanged() abort
+  call s:CwdBack()
   let b = str2nr(expand('<abuf>'))
   let name = fnamemodify(bufname(b), ':~:.')
   if v:fcs_reason ==# 'conflict' && !getbufvar(b, 'vimzip_disk_changed', 0) && s:DiskSame(b)
@@ -595,6 +617,19 @@ function! s:AutoSave(...) abort
   if expand('%') ==# ''
     call s:KeepUnnamed(bufnr(''))
     return
+  endif
+  call s:CwdBack()
+  if &modified && &buftype ==# '' && (getcwd() ==# '' || isdirectory(expand('%:p')))
+    " (its folder deleted: not made again unasked; or a folder of its name there now)
+    let f = getbufinfo('%')[0].name
+    let why = isdirectory(f) ? 'a folder has its name now' : !isdirectory(fnamemodify(f, ':h')) ? 'its folder was deleted (Ctrl+s makes it again)' : ''
+    if why !=# ''
+      if get(b:, 'vimzip_bad_said', '') !=# why
+        let b:vimzip_bad_said = why
+        call s:Say('Not saved: ' . why, 'WarningMsg')
+      endif
+      return
+    endif
   endif
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
         \ && (expand('%') !~# '^fugitive://' || expand('%') =~# '^fugitive://.*//[0-3]/')
