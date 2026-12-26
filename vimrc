@@ -4540,13 +4540,25 @@ function! s:Explore(dir) abort
 endfunction
 function! s:TreeFind(path) abort
   let find = 'silent! NERDTreeFind ' . s:TreeArg(a:path)
-  execute find
-  if exists('b:NERDTree') && !s:TreeAt(a:path)
-    " (one in folders made since the tree was read, by a save as :e new/dir/x.c or in a terminal:
-    " NERDTree looked for them in what it had read before, and failed)
-    call b:NERDTree.root.refresh()
-    execute find
+  " (a linked file or one in a linked folder, where it is in the project: the plugin looks where the link
+  " leads, and the tree became that folder's)
+  let [top, Resolve] = [g:NERDTree.ExistsForTab() ? g:NERDTree.ForCurrentTab().root.path.str() : getcwd(), g:NERDTreePath.Resolve]
+  let once = [a:path]  " (the plugin's first question; the next are which files are links)
+  if stridx(a:path, substitute(top, '/\=$', '/', '')) == 0
+    let g:NERDTreePath.Resolve = {path -> path ==# get(once, 0, '') ? remove(once, 0) : Resolve(path)}
   endif
+  try
+    execute find
+    if exists('b:NERDTree') && !s:TreeAt(a:path)
+      " (one in folders made since the tree was read, by a save as :e new/dir/x.c or in a terminal:
+      " NERDTree looked for them in what it had read before, and failed)
+      call b:NERDTree.root.refresh()
+      let once = [a:path]
+      execute find
+    endif
+  finally
+    let g:NERDTreePath.Resolve = Resolve
+  endtry
 endfunction
 " is the tree's cursor on the file? (v:errmsg said no after a harmless error too, and the whole tree
 " was read again, 0.3 s in a large project)
@@ -4555,6 +4567,12 @@ function! s:TreeAt(path) abort
   return !empty(n) && resolve(n.path.str()) ==# resolve(fnamemodify(a:path, ':p'))
 endfunction
 
+" the current file's path for the tree: in a linked folder of the project by that folder ('%:p' says where
+" the link leads)
+function! s:TreePath() abort
+  let [f, n] = [expand('%:p'), bufname('')]
+  return stridx(f, getcwd() . '/') == 0 || n ==# '' || n =~# '^/\|^\~\|^\.\./\|^\a\+://' ? f : getcwd() . '/' . n
+endfunction
 " keep the open tree pointed at the current file, like VSCode's explorer (focus stays in the editor)
 function! s:RevealInTree() abort
   if &buftype !=# '' || !exists('g:NERDTree') || !g:NERDTree.IsOpen()
@@ -4569,7 +4587,7 @@ function! s:RevealInTree() abort
     augroup END
     return
   endif
-  let f = expand('%:p')
+  let f = s:TreePath()
   try
     let root = g:NERDTree.ForCurrentTab().root.path.str()
   catch
@@ -4599,10 +4617,10 @@ function! s:Explorer() abort
   elseif getcwd() ==# ''
     " (the tree of / opened, and stayed when the folder was back)
     call s:Say('The folder was deleted: ' . fnamemodify(s:cwd, ':~'), 'WarningMsg')
-  elseif &buftype ==# '' && stridx(expand('%:p'), getcwd() . '/') == 0 && filereadable(expand('%:p'))
+  elseif &buftype ==# '' && stridx(s:TreePath(), getcwd() . '/') == 0 && filereadable(expand('%:p'))
     " (not a new file not saved yet: NERDTree did not find it and made the project's parent folder
     " the tree's top, or in a new folder did not open at all)
-    call s:TreeFind(expand('%:p'))
+    call s:TreeFind(s:TreePath())
   else
     NERDTreeFocus
   endif
