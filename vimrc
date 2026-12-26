@@ -985,9 +985,29 @@ endif
 " use the terminal's own background so its edge padding blends in (no side bars in fullscreen)
 augroup vimzip_bg
   autocmd!
+  autocmd ColorSchemePre * if v:vim_did_enter | let s:own_hl = s:OwnHl() | endif
+  autocmd ColorScheme * if exists('s:own_hl') | call s:BackHl(remove(s:, 'own_hl')) | endif
   autocmd ColorScheme * for s:g in ['Normal', 'NonText', 'EndOfBuffer', 'SignColumn', 'LineNr', 'FoldColumn']
         \ | execute 'highlight' s:g 'ctermbg=NONE guibg=NONE' | endfor
 augroup END
+" another colorscheme (or 'background') while files are open cleared what syntax files and plugins had
+" set, not the scheme: the problems' signs and underlines, bold and italic in Markdown, until the file
+" was opened again. Those the new scheme leaves cleared are put back
+function! s:OwnHl() abort
+  let [own, name] = [[], '']
+  for l in split(execute('verbose highlight'), "\n")
+    if l =~# '^\S'
+      let name = matchstr(l, '^\S\+')
+    elseif name !=# '' && l =~# '^\s*Last set from ' && l !~# '/\%(colors\|themes\)/[^/]*$'
+      call extend(own, filter(hlget(name), '!has_key(v:val, "cleared")'))
+      let name = ''
+    endif
+  endfor
+  return own
+endfunction
+function! s:BackHl(own) abort
+  call hlset(filter(a:own, {_, h -> has_key(get(hlget(h.name), 0, {'cleared': 1}), 'cleared')}))
+endfunction
 function! s:Highlights() abort
   highlight VimzipTreeIgnored ctermfg=242 guifg=#666666
   highlight VimzipBlame ctermfg=243 guifg=#767676 cterm=italic gui=italic
