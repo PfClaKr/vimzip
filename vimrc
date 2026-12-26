@@ -6029,9 +6029,10 @@ endfunction
 let s:formatters = {'c': ['clang-format'], 'cpp': ['clang-format'], 'objc': ['clang-format'],
       \ 'cuda': ['clang-format'], 'java': ['google-java-format'], 'python': ['ruff', 'black'],
       \ 'go': ['gofmt'], 'rust': ['rustfmt'], 'sh': ['shfmt'], 'bash': ['shfmt'], 'lua': ['stylua'],
-      \ 'zig': ['zig'], 'cmake': ['cmake-format'], 'json': ['prettier', 'jq']}
+      \ 'zig': ['zig'], 'cmake': ['cmake-format'], 'json': ['prettier', 'jq'], 'proto': ['clang-format'],
+      \ 'terraform': ['terraform', 'tofu'], 'terraform-vars': ['terraform', 'tofu'], 'dart': ['dart'], 'toml': ['taplo']}
 for s:ft in ['javascript', 'typescript', 'javascriptreact', 'typescriptreact', 'css', 'scss', 'less',
-      \ 'html', 'vue', 'yaml', 'markdown', 'graphql']
+      \ 'html', 'vue', 'yaml', 'markdown', 'graphql', 'jsonc', 'json5', 'handlebars']
   let s:formatters[s:ft] = ['prettier']
 endfor
 " the file whose project's settings count: of a staged version (fugitive://) the file itself. Vim's
@@ -6065,16 +6066,38 @@ function! s:Formatter() abort
           \ 'ruff': [exe, 'format', '--stdin-filename', file, '-'],
           \ 'black': [exe, '-q', '--stdin-filename', file, '-'],
           \ 'gofmt': [exe],
-          \ 'rustfmt': [exe, '--edition', edition !=# '' ? edition : '2021'],
-          \ 'shfmt': [exe] + (&expandtab ? ['-i', string(shiftwidth())] : []),
-          \ 'stylua': [exe, '--stdin-filepath', file, '-'],
+          \ 'rustfmt': [exe, '--edition', edition !=# '' ? edition : '2021'] + s:FormatConf(prog, dir, '--config-path'),
+          \ 'shfmt': [exe] + (s:ShfmtConf(dir) ? ['--filename', file] : &expandtab ? ['-i', string(shiftwidth())] : []),
+          \ 'stylua': [exe] + s:FormatConf(prog, dir, '--config-path') + ['--stdin-filepath', file, '-'],
           \ 'zig': [exe, 'fmt', '--stdin'],
-          \ 'cmake-format': [exe, '-'],
+          \ 'cmake-format': [exe] + s:FormatConf(prog, dir, '-c') + ['--', '-'],
+          \ 'terraform': [exe, 'fmt', '-'], 'tofu': [exe, 'fmt', '-'], 'dart': [exe, 'format'],
+          \ 'taplo': [exe, 'fmt'] + s:FormatConf(prog, dir, '--config') + ['--stdin-filepath', file, '-'],
           \ 'prettier': [exe, '--stdin-filepath', file],
           \ 'jq': [exe, '--indent', string(min([7, max([1, shiftwidth()])])), '.']}[prog]
     return [prog, cmd]
   endfor
   return ['', []]
+endfunction
+" the settings files of each
+let s:format_files = {'clang-format': ['.clang-format', '_clang-format'],
+      \ 'rustfmt': ['rustfmt.toml', '.rustfmt.toml'], 'stylua': ['stylua.toml', '.stylua.toml'], 'taplo': ['.taplo.toml', 'taplo.toml'],
+      \ 'cmake-format': ['.cmake-format', '.cmake-format.py', '.cmake-format.yaml', '.cmake-format.json'],
+      \ 'prettier': ['.prettierrc', '.prettierrc.json', '.prettierrc.yaml', '.prettierrc.yml',
+      \   '.prettierrc.js', '.prettierrc.cjs', '.prettierrc.mjs', '.prettierrc.toml',
+      \   'prettier.config.js', 'prettier.config.cjs', 'prettier.config.mjs']}
+" (rustfmt, stylua and cmake-format look for their settings from the folder vim is in when they are given the
+" text: a project elsewhere was formatted, on every save too, as if it had none)
+function! s:FormatConf(prog, dir, flag) abort
+  let here = map(copy(get(s:format_files, a:prog, [])), 'findfile(v:val, vimzip#file#Up(a:dir))')
+  " (the nearest one)
+  let found = sort(map(filter(here, 'v:val !=# ""'), 'fnamemodify(v:val, ":p")'), {a, b -> len(fnamemodify(b, ':h')) - len(fnamemodify(a, ':h'))})
+  return empty(found) ? [] : [a:flag, found[0]]
+endfunction
+" (shfmt's own settings in the .editorconfig count only without an -i)
+function! s:ShfmtConf(dir) abort
+  let file = findfile('.editorconfig', vimzip#file#Up(a:dir))
+  return file !=# '' && match(readfile(file), '^\s*\%(shell_variant\|binary_next_line\|switch_case_indent\|space_redirects\|keep_padding\|function_next_line\|simplify\)\s*=') >= 0
 endfunction
 " does the project ask for its formatter (a settings file for it above this file)?
 function! s:FormatWanted(prog) abort
@@ -6087,13 +6110,7 @@ endfunction
 " (the project has that formatter's settings)
 function! s:FormatAsked(prog) abort
   let dir = fnamemodify(s:FormatName(), ':h')
-  let files = {'clang-format': ['.clang-format', '_clang-format'],
-        \ 'rustfmt': ['rustfmt.toml', '.rustfmt.toml'], 'stylua': ['stylua.toml', '.stylua.toml'],
-        \ 'cmake-format': ['.cmake-format', '.cmake-format.py', '.cmake-format.yaml', '.cmake-format.json'],
-        \ 'prettier': ['.prettierrc', '.prettierrc.json', '.prettierrc.yaml', '.prettierrc.yml',
-        \   '.prettierrc.js', '.prettierrc.cjs', '.prettierrc.mjs', '.prettierrc.toml',
-        \   'prettier.config.js', 'prettier.config.cjs', 'prettier.config.mjs']}
-  for f in get(files, a:prog, [])
+  for f in get(s:format_files, a:prog, [])
     if findfile(f, vimzip#file#Up(dir)) !=# ''
       return 1
     endif
