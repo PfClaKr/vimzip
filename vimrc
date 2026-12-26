@@ -682,9 +682,12 @@ function! s:Handed(b) abort
           \ . '\|addp-hunk-edit\.diff\|svn-commit[^/]*\.tmp\|[A-Z]\+_EDITMSG\|\.#[^/]*\)$\|/sudoers\.d/[^/]*\.tmp$\|/\.ansible/tmp/'
     let top = filter(map([$TMPDIR, '/tmp', '/var/tmp', '/dev/shm', '/private/tmp', '/private/var/tmp'], 'substitute(v:val, "/*$", "/", "")'),
           \ {_, d -> d !=# '/' && stridx(file, d) == 0})
-    if !is && !empty(top) && file[len(top[0]) :] =~# '^[^/]\+\%(/[^/]\+\)\=$'
-          \ && index(map(v:argv[1 :], 'fnamemodify(v:val, ":t")'), fnamemodify(file, ':t')) >= 0
-      let is = fnamemodify(file, ':t') =~# '^zsh\w\{6}' || $SUDO_COMMAND =~# '^\S*sudoedit\>' || !s:FromShell()
+    let name = fnamemodify(file, ':t')
+    if !is && (!empty(top) && file[len(top[0]) :] =~# '^[^/]\+\%(/[^/]\+\)\=$' || name =~# '\.tmp$')
+          \ && index(map(v:argv[1 :], 'fnamemodify(v:val, ":t")'), name) >= 0
+      " (the shells' own editing of a command, zsh's, fish's and nu's, and what mktemp and python name)
+      let is = !empty(top) && name =~# '^zsh\w\{6}\|^tmp\.\w\{10}\%(\.\w\+\)\=$\|^tmp[a-z0-9_]\{8}\%(\.\w\+\)\=$\|\.nu$'
+            \ || $SUDO_COMMAND =~# '^\S*sudoedit\>' || !s:FromShell()
     endif
     call setbufvar(a:b, 'vimzip_handed', [file, is])
   endif
