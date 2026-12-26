@@ -5966,9 +5966,11 @@ function! s:AskOver(prompt, text, cancel) abort
 endfunction
 " (and the language server's rename)
 function! VimzipAleInput(message, value, ...) abort
-  let s:answer = trim(a:0 ? input(a:message, a:value, a:1) : s:AskOver(a:message, a:value, ''))
+  " (the whole name: ALE has "el" for $el)
+  let old = a:message =~# '^New name' ? g:vimzip_renamed : a:value
+  let s:answer = trim(a:0 ? input(a:message, old, a:1) : s:AskOver(a:message, old, ''))
   " (the old name again changes nothing: as Esc, not "Renamed in 3 places")
-  if s:answer ==# a:value
+  if s:answer ==# old
     let s:answer = ''
   elseif a:message =~# '^New name' && s:answer =~# '\s\|^\d'
     " (TypeScript's and Python's servers put any text there, "1 a" too)
@@ -5979,15 +5981,27 @@ function! VimzipAleInput(message, value, ...) abort
 endfunction
 " Space cr: rename the symbol at the cursor everywhere (VSCode's F2; vimzip's F2 is the tree): the
 " language server's rename, or without one the word in this file
+" the name at the cursor and what its letters are, 'iskeyword' alone: vim ends a word where Korean
+" meets a digit, and 이름 to 성명 made 성명2 of 이름2, as x did of Julia's x₁. ($ is a letter in
+" JavaScript; ok and ok? are two names in Ruby)
+function! s:NameHere() abort
+  let [l, c] = [getline('.'), col('.')]
+  let k = &filetype =~# '^\(java\|type\)script' ? '\%(\k\|\$\)' : '\k'
+  let [w, at, _] = matchstrpos(l, k . '*\%' . c . 'c' . k . '\+')
+  if at < 0
+    let [w, at, _] = matchstrpos(l, k . '\+', c - 1)
+  endif
+  return [w . (&filetype ==# 'ruby' && at >= 0 ? matchstr(l, '^[?!][=~]\@!', at + len(w)) : ''), k]
+endfunction
 function! s:Rename() abort
-  let w = expand('<cword>')
+  let [w, k] = s:NameHere()
   if !&modifiable
     " (the tree, a help page: asked for the new name, then E21)
     call s:Say('Nothing to rename here: this cannot be changed')
     return
   endif
-  " (a name in Korean is one too in Python, Rust and others, and $x in JavaScript)
-  if w !~# '^\%(\h\|\$\|[^\x00-\x7f]\)\k*$' || w !~# '^\k\+$'
+  " (a name in Korean is one too in Python, Rust and others, $x in JavaScript, --color in CSS)
+  if w =~# '^\d' || w !~# '\a\|_\|\$\|[^\x00-\x7f]'
     call s:Say('No name under the cursor')
     return
   endif
@@ -6007,13 +6021,14 @@ function! s:Rename() abort
     endif
     return
   endif
-  let new = s:AskOver('Rename ' . w . ' in this file (no language server: :Lsp) to: ', w, '')
+  let new = trim(s:AskOver('Rename ' . w . ' in this file (no language server: :Lsp) to: ', w, ''))
   if new ==# '' || new ==# w
     return
   endif
   let view = winsaveview()
-  let n = len(filter(getline(1, '$'), 'v:val =~# ''\V\C\<'' . escape(w, ''\'') . ''\>'''))
-  execute 'keeppatterns %s/\V\C\<' . escape(w, '/\') . '\>/' . escape(new, '/\&~') . '/ge'
+  let pat = '\C' . k . '\@1<!\V' . escape(w, '/\') . '\m' . (&filetype ==# 'ruby' && w !~# '[?!]$' ? '\%(\k\|[?!][=~]\@!\)' : k) . '\@!'
+  let n = len(filter(getline(1, '$'), 'v:val =~# pat'))
+  execute 'keeppatterns %s/' . pat . '/' . escape(new, '/\&~') . '/ge'
   call winrestview(view)
   redraw
   call s:Say(printf('Renamed %s to %s on %d line%s', w, new, n, n == 1 ? '' : 's'))
