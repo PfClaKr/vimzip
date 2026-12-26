@@ -151,7 +151,8 @@ function! s:MatchOp(name, ...) abort
   endif
 endfunction
 function! s:MatchOps() abort
-  onoremap <silent> <Plug>(MatchitOperationForward) :<C-u>call <SID>MatchOp('matchit#Match_wrapper', '', 1, 'o')<CR>
+  " (d50%, y3%: whole lines, up to that far into the file, as in vim)
+  onoremap <silent> <expr> <Plug>(MatchitOperationForward) v:count ? '%' : ':<C-u>call <SID>MatchOp("matchit#Match_wrapper", "", 1, "o")<CR>'
   onoremap <silent> <Plug>(MatchitOperationBackward) :<C-u>call <SID>MatchOp('matchit#Match_wrapper', '', 0, 'o')<CR>
   onoremap <silent> <Plug>(MatchitOperationMultiBackward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'bW', 'o')<CR>
   onoremap <silent> <Plug>(MatchitOperationMultiForward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'W', 'o')<CR>
