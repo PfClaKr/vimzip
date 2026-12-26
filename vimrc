@@ -6807,7 +6807,8 @@ function! s:CodeActionMenu() abort
     call s:Say('No quick fixes here')
     return
   endif
-  let titles = map(copy(items), {i, v -> printf('%d  %s', i + 1, substitute(trim(get(v[2], 'title', get(v[2], 'description', '?'))), '\_s\+', ' ', 'g'))})
+  " (name: TypeScript's refactorings, as "Convert to ..."; they were listed as "?")
+  let titles = map(copy(items), {i, v -> printf('%d  %s', i + 1, substitute(trim(get(v[2], 'title', get(v[2], 'description', get(v[2], 'name', '?')))), '\_s\+', ' ', 'g'))})
   call popup_menu(titles, {'title': ' Quick fix  Enter: apply  Esc: close ', 'filter': function('s:PopupMenuKey'), 'callback': function('s:CodeActionPicked'),
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1],
         \ 'pos': 'topleft', 'line': 'cursor+1', 'col': 'cursor', 'maxwidth': &columns - 4})
