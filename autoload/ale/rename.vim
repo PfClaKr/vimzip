@@ -17,5 +17,12 @@ function! ale#rename#HandleLSPResponse(conn_id, response) abort
     call ale#code_action#Say('Not renamed' . (why !=# '' ? ': ' . substitute(why, '\_s\+', ' ', 'g') : ': the server knows no such name here'))
     return
   endif
+  " (Rust's module is a file too: its name after the text)
+  let moves = []
+  if type(get(a:response.result, 'documentChanges')) == v:t_list
+    let moves = filter(copy(a:response.result.documentChanges), 'get(v:val, "kind", "") ==# "rename"')
+    call filter(a:response.result.documentChanges, '!has_key(v:val, "kind")')
+  endif
+  call ale#code_action#Moving(map(moves, '[ale#util#ToResource(v:val.oldUri), ale#util#ToResource(v:val.newUri)]'))
   call s:Handle(a:conn_id, a:response)
 endfunction

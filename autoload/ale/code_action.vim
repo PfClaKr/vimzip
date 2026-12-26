@@ -34,6 +34,18 @@ function! ale#code_action#ApplyChanges(filename, changes, options) abort
   endtry
 endfunction
 
+let [s:moving, s:moved] = [[], []]
+function! s:NameNow(file) abort
+  for [old, new] in s:moved
+    if stridx(a:file . '/', old . '/') == 0
+      return new . a:file[strlen(old) :]
+    endif
+  endfor
+  return a:file
+endfunction
+function! ale#code_action#Moving(moves) abort
+  let s:moving = a:moves
+endfunction
 let s:Handle = funcref('ale#code_action#HandleCodeAction')
 function! ale#code_action#HandleCodeAction(code_action, options) abort
   let rename = get(a:code_action, 'description', '') ==# 'rename'
@@ -53,17 +65,30 @@ function! ale#code_action#HandleCodeAction(code_action, options) abort
       endif
     endfor
   endif
+  let moves = rename ? s:moving : []
+  let s:moving = []
+  for [old, new] in moves
+    if filereadable(new) || isdirectory(new)
+      call s:Say('Not renamed: ' . fnamemodify(new, ':~:.') . ' is there already', 'WarningMsg')
+      return
+    endif
+  endfor
   call s:Handle(a:code_action, a:options)
   if rename
+    let s:moved = filter(copy(moves), 'VimzipMoveFile(v:val[0], v:val[1])')
     let n = 0
     for f in a:code_action.changes
       let n += len(f.textChanges)
     endfor
     let files = len(a:code_action.changes)
     let said = printf('Renamed in %d place%s%s', n, n == 1 ? '' : 's', files > 1 ? ' in ' . files . ' files' : '')
+    if !empty(s:moved)
+      let said .= '; ' . fnamemodify(s:moved[0][0], ':t') . ' is ' . fnamemodify(s:moved[0][1], ':t') . ' now'
+    endif
     call s:Say(said, 'None')
-    call s:Remember(map(copy(a:code_action.changes), 'v:val.fileName'))
-    call s:Left(get(g:, 'vimzip_renamed', ''), map(copy(a:code_action.changes), 'resolve(v:val.fileName)'), said)
+    let names = map(copy(a:code_action.changes), 's:NameNow(v:val.fileName)')
+    call s:Remember(names)
+    call s:Left(get(g:, 'vimzip_renamed', ''), map(copy(names), 'resolve(v:val)'), said)
   endif
 endfunction
 
@@ -103,7 +128,7 @@ endfunction
 let s:renamed = {}
 function! s:Remember(files) abort
   let s:renamed = {}
-  if len(a:files) > 1
+  if len(a:files) > 1 || !empty(s:moved)
     for f in a:files
       let b = vimzip#file#Buf(f)
       if b > 0 && bufloaded(b)
@@ -114,7 +139,7 @@ function! s:Remember(files) abort
   endif
   augroup vimzip_renamed
     autocmd!
-    if len(s:renamed) > 1
+    if len(s:renamed) > 1 || !empty(s:moved)
       autocmd TextChanged * call s:Undone()
     endif
   augroup END
@@ -133,6 +158,11 @@ function! s:Undone() abort
     return
   endif
   let still = s:Still()
+  " (a file renamed with it: not by halves)
+  if !empty(s:moved)
+    UndoRename
+    return
+  endif
   if !empty(still)
     call s:Say('Undone in this file only, not in ' . fnamemodify(bufname(still[0]), ':t')
           \ . (len(still) > 1 ? ' and ' . (len(still) - 1) . ' more' : '') . ' (:UndoRename: there too)', 'WarningMsg')
@@ -142,7 +172,7 @@ function! ale#code_action#UndoRename(write) abort
   let still = s:Still()
   " (typed in since: its u is not the rename's)
   let since = filter(map(keys(s:renamed), 'str2nr(v:val)'), {_, b -> bufloaded(b) && undotree(b).seq_cur > s:renamed[b]})
-  if empty(still)
+  if empty(still) && empty(s:moved)
     call s:Say('No rename to undo', 'WarningMsg')
     return
   endif
@@ -156,7 +186,12 @@ function! ale#code_action#UndoRename(write) abort
       call popup_close(id)
     endif
   endfor
-  call s:Say(printf('Undid the rename in %d file%s', len(still), len(still) == 1 ? '' : 's')
+  let [moved, s:moved] = [s:moved, []]
+  for [old, new] in moved
+    call VimzipMoveFile(new, old)
+  endfor
+  let n = len(still) + (empty(still) && !empty(moved))
+  call s:Say(printf('Undid the rename in %d file%s', n, n == 1 ? '' : 's')
         \ . (empty(since) ? '' : '; not in ' . fnamemodify(bufname(since[0]), ':t') . ', changed since'), empty(since) ? 'None' : 'WarningMsg')
 endfunction
 

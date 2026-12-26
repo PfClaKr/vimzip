@@ -1761,6 +1761,19 @@ function! s:GoTag() abort
   let tags = s:TagsOf(w)
   let w = empty(tags) ? w : tags[0].name
   if empty(tags) && !(c && s:SysTags())
+    " (no tags for this file, outside git or with no name: vim's own gd, in the file)
+    let at = getpos('.')[1 : 2]
+    if empty(tagfiles()) || bufname('') ==# '' || bufname('') =~# '^\a\+://'
+      silent! keepjumps normal! gd
+      nohlsearch
+      if getpos('.')[1 : 2] != at
+        let to = getpos('.')
+        call cursor(at)
+        normal! m'
+        call cursor(to[1], to[2])
+        return
+      endif
+    endif
     call s:Say('No definition found: ' . w, 'WarningMsg')
     return
   endif
@@ -1901,7 +1914,17 @@ function! s:LspFor(ft) abort
 endfunction
 function! s:LspHere() abort
   call s:LspFor(&filetype)
-  return has_key(s:lsp_on, &filetype)
+  if !has_key(s:lsp_on, &filetype) || bufname('') ==# '' || bufname('') =~# '^\a\+://'
+    return 0
+  endif
+  " (a file its server is not started for, as one with no name yet or a commit's: gd, gr and K did
+  " nothing at all)
+  for linter in exists('g:loaded_ale') ? ale#linter#Get(&filetype) : []
+    if linter.name ==# s:lsp_on[&filetype]
+      return linter.lsp ==# 'tsserver' || ale#lsp_linter#FindProjectRoot(bufnr(''), linter) !=# ''
+    endif
+  endfor
+  return 1
 endfunction
 " the server's completion on Ctrl+x Ctrl+o
 function! s:LspOmni(buf) abort
@@ -2889,6 +2912,33 @@ endfunction
 " and for a folder looked for every file right in it: one from a folder further down came up empty
 " under a path that is not there, and saving it made a second file)
 function! s:TreeMoveTo(node, old, new) abort
+  let failed = s:MoveWith(a:old, a:new, {-> a:node.rename(a:new)})
+  if failed < 0
+    return
+  endif
+  let g:NERDTreeOldSortOrder = []
+  call b:NERDTree.root.refresh()
+  call NERDTreeRender()
+  call a:node.putCursorHere(1, 0)
+  call s:BarRefresh()
+  redraw!
+  if failed
+    call s:Say(s:Count(failed, 'open file') . ' kept under the old name', 'WarningMsg')
+  endif
+endfunction
+" a module renamed by the language server (Rust's: mod util; is util.rs), see autoload/ale/code_action.vim
+function! VimzipMoveFile(old, new) abort
+  if filereadable(a:new) || isdirectory(a:new)
+    call s:Say('Not renamed: ' . fnamemodify(a:new, ':~:.') . ' is there already', 'WarningMsg')
+    return 0
+  endif
+  call mkdir(fnamemodify(a:new, ':h'), 'p')
+  let ok = s:MoveWith(a:old, a:new, {-> rename(a:old, a:new) ? execute('throw "it could not be renamed"') : 0}) >= 0
+  call s:BarRefresh()
+  return ok
+endfunction
+" (how many open files could not follow; -1: not moved)
+function! s:MoveWith(old, new, Move) abort
   let bufs = filter(getbufinfo(), {_, b -> (b.name ==# a:old || stridx(b.name, a:old . '/') == 0) && getbufvar(b.bufnr, '&buftype') ==# ''})
   " (not read yet, a tab of the last session: read now, or vim holds the file under its new name for
   " another one, and refuses to save it)
@@ -2899,10 +2949,10 @@ function! s:TreeMoveTo(node, old, new) abort
   endfor
   redraw
   try
-    call a:node.rename(a:new)
+    call a:Move()
   catch
     call s:Say('Not moved: ' . (v:exception =~# '^NERDTree' ? fnamemodify(a:old, ':~:.') : v:exception), 'ErrorMsg')
-    return
+    return -1
   endtry
   let failed = 0
   for b in bufs
@@ -2912,15 +2962,7 @@ function! s:TreeMoveTo(node, old, new) abort
       let failed += 1
     endtry
   endfor
-  let g:NERDTreeOldSortOrder = []
-  call b:NERDTree.root.refresh()
-  call NERDTreeRender()
-  call a:node.putCursorHere(1, 0)
-  call s:BarRefresh()
-  redraw!
-  if failed
-    call s:Say(s:Count(failed, 'open file') . ' kept under the old name', 'WarningMsg')
-  endif
+  return failed
 endfunction
 function! s:BufMoved(b, new) abort
   let b = a:b.bufnr
@@ -8039,10 +8081,8 @@ endif
 let s:lsp_waiting = {}
 function! s:LspAsk(capability, Message, Callback) abort
   for linter in exists('g:loaded_ale') ? ale#lsp_linter#GetEnabled(bufnr('')) : []
-    if linter.lsp !=# 'tsserver'
-      call ale#lsp_linter#StartLSP(bufnr(''), linter, function('s:LspReady', [a:capability, a:Message, a:Callback]))
-      return 1
-    endif
+    call ale#lsp_linter#StartLSP(bufnr(''), linter, function('s:LspReady', [a:capability, a:Message, a:Callback]))
+    return 1
   endfor
   return 0
 endfunction
@@ -8054,12 +8094,21 @@ function! s:LspReady(capability, Message, Callback, linter, details) abort
   endif
   call ale#lsp#NotifyForChanges(id, a:details.buffer)
   call ale#lsp#RegisterCallback(id, function('s:LspAnswer'))
-  let s:lsp_waiting[ale#lsp#Send(id, a:Message(a:details.buffer))] = a:Callback
+  let s:lsp_waiting[ale#lsp#Send(id, a:Message(a:details.buffer, a:linter.lsp ==# 'tsserver'))] = a:Callback
 endfunction
 function! s:LspAnswer(conn_id, response) abort
   if has_key(a:response, 'id') && !has_key(a:response, 'method') && has_key(s:lsp_waiting, a:response.id)
     call call(remove(s:lsp_waiting, a:response.id), [get(a:response, 'result', v:null)])
+  elseif get(a:response, 'type', '') ==# 'response' && has_key(s:lsp_waiting, get(a:response, 'request_seq', 0))
+    " (TypeScript's, in its own form: Alt+F12 and Space fS had only the tags there, none outside git)
+    let body = get(a:response, 'body', [])
+    call call(remove(s:lsp_waiting, a:response.request_seq), [map(type(body) == v:t_list ? copy(body) : [], 's:TsPlace(v:val)')])
   endif
+endfunction
+function! s:TsPlace(item) abort
+  let place = {'uri': ale#util#ToURI(a:item.file), 'range': {'start': {'line': a:item.start.line - 1, 'character': a:item.start.offset - 1}}}
+  return extend({'location': place, 'name': get(a:item, 'name', ''), 'kind': get(a:item, 'kind', ''),
+        \ 'containerName': get(a:item, 'containerName', '')}, place)
 endfunction
 
 " Alt+F12 / Space cd: the definition in a popup at the cursor, without leaving (VSCode's Peek):
@@ -8070,7 +8119,7 @@ function! s:Peek() abort
     return
   endif
   let [l, c] = [line('.'), min([col('.'), len(getline('.'))])]
-  if s:LspHere() && s:LspAsk('definition', {b -> ale#lsp#message#Definition(b, l, c)},
+  if s:LspHere() && s:LspAsk('definition', {b, ts -> ts ? ale#lsp#tsserver_message#Definition(b, l, c) : ale#lsp#message#Definition(b, l, c)},
         \ function('s:PeekLsp', [w, [bufnr(''), l, col('.')]]))
     return
   endif
@@ -8201,7 +8250,8 @@ function! s:Symbols() abort
   if q ==# "\x01" || q ==# ''
     return
   endif
-  if !s:LspAsk('symbol_search', {b -> ale#lsp#message#Symbol(q)}, function('s:SymbolsGot', [q]))
+  if !s:LspAsk('symbol_search', {b, ts -> ts ? [0, 'ts@navto', {'searchValue': q, 'maxResultCount': 1000, 'file': fnamemodify(bufname(b), ':p')}]
+        \ : ale#lsp#message#Symbol(q)}, function('s:SymbolsGot', [q]))
     call s:Buf('Tags')
   endif
 endfunction
@@ -8211,6 +8261,9 @@ function! s:SymbolsGot(query, result) abort
     return
   endif
   let items = type(a:result) == v:t_list ? a:result : []
+  " (TypeScript's come with those of every library, the browser's hundreds before one's own)
+  let own = filter(copy(items), 'get(get(v:val, "location", {}), "uri", "") !~# "/node_modules/"')
+  let items = empty(own) ? items : own
   if empty(items)
     call s:Say('No symbols found: ' . a:query . ' (the server may still be reading the project)', 'WarningMsg')
     return
@@ -8220,7 +8273,7 @@ function! s:SymbolsGot(query, result) abort
     let loc = get(i, 'location', {})
     let file = fnamemodify(ale#util#ToResource(get(loc, 'uri', '')), ':~:.')
     let line = get(get(get(loc, 'range', {}), 'start', {}), 'line', 0) + 1
-    call add(rows, printf("%s\t%s\t%s\t%s:%d", i.name, get(s:symbol_kinds, get(i, 'kind', 0), ''),
+    call add(rows, printf("%s\t%s\t%s\t%s:%d", i.name, get(s:symbol_kinds, get(i, 'kind', 0), type(get(i, 'kind')) == v:t_string ? i.kind : ''),
           \ get(i, 'containerName', ''), file, line))
   endfor
   call s:EditWin()

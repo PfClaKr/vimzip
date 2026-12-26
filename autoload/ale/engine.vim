@@ -32,6 +32,10 @@ function! ale#engine#FixLocList(buffer, linter_name, from_other_source, loclist)
   else
     let list = copy(a:loclist)
   endif
+  " (a buffer with no name yet is checked under its folder's: "The file is executable but ...")
+  if a:linter_name ==# 'ruff' && bufname(a:buffer) ==# ''
+    call filter(list, 'get(v:val, "code", "") !~# "^\\%(EXE\\|INP\\)"')
+  endif
   call ale#engine#First(list, 'type', 'E')
   let fixed = s:Fix(a:buffer, a:linter_name, a:from_other_source, list)
   " (a problem in a.ts, not open, was shown in a.tsx: bufnr() takes a name as a pattern)
