@@ -38,6 +38,51 @@ endfunction
 function! ale#lsp#About(id, uri) abort
   let s:asked[a:id] = ['completionItem/resolve', a:uri]
 endfunction
+" A server that ends as it starts (a broken install), or again and again: each check, so each edit, began it
+" anew, and gd, gr and K did nothing, without a word. It is tried twice (five times in three minutes when
+" it ran before, as VSCode does), then said why, and left; :Lsp {language} on tries again
+let s:ends = {}
+let s:begun = {}
+function! ale#lsp#Broken(conn_id) abort
+  return get(get(s:ends, a:conn_id, {}), 'broken', 0)
+endfunction
+function! ale#lsp#Again() abort
+  let s:ends = {}
+endfunction
+let s:Start = funcref('ale#lsp#StartProgram')
+function! ale#lsp#StartProgram(conn_id, executable, command) abort
+  if ale#lsp#Broken(a:conn_id)
+    call s:Stop(a:conn_id)
+    return 0
+  endif
+  if !has_key(get(ale#lsp#GetConnections(), a:conn_id, {}), 'job_id')
+    let s:begun[a:conn_id] = reltime()
+  endif
+  return s:Start(a:conn_id, a:executable, a:command)
+endfunction
+let s:Stop = funcref('ale#lsp#Stop')
+function! ale#lsp#Stop(conn_id) abort
+  let conn = get(ale#lsp#GetConnections(), a:conn_id, {})
+  let job = get(conn, 'job_id', 0)
+  let died = job > 0 && !ale#job#IsRunning(job) && !v:exiting
+  call s:Stop(a:conn_id)
+  if !died
+    return
+  endif
+  let end = get(s:ends, a:conn_id, {'at': []})
+  let end.at = filter(end.at, 'localtime() - v:val < 180') + [localtime()]
+  let s:ends[a:conn_id] = end
+  let early = !conn.initialized || reltimefloat(reltime(get(s:begun, a:conn_id, reltime()))) < 5
+  if len(end.at) >= (early ? 2 : 5)
+    let end.broken = 1
+    let why = ale#job#Said(job)
+    call VimzipSay(fnamemodify(split(a:conn_id, ':')[0], ':t') . (early ? ' stops as it starts' : ' stopped five times')
+          \ . (why ==# '' ? '' : ': ' . why) . ' (:Lsp)', 'WarningMsg')
+  elseif bufnr('') > 0 && has_key(conn.open_documents, bufnr('')) || early
+    call timer_start(300, {-> ale#Queue(0, 'lint_file', bufnr(''))})
+  endif
+endfunction
+
 " servers that tell more of a completion when asked
 let s:resolves = {}
 function! ale#lsp#Resolves(conn_id) abort

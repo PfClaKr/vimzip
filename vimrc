@@ -1985,6 +1985,11 @@ function! s:LspHere(...) abort
   for linter in exists('g:loaded_ale') ? ale#linter#Get(&filetype) : []
     if linter.name ==# s:lsp_on[&filetype]
       let root = ale#lsp_linter#FindProjectRoot(bufnr(''), linter)
+      " (one that does not run, see autoload/ale/lsp.vim)
+      let exe = ale#linter#GetExecutable(bufnr(''), linter)
+      if type(exe) == v:t_string && ale#lsp#Broken(exe . ':' . root)
+        return 0
+      endif
       let names = ale#lsp_linter#GetLSPLinterMap()
       for conn in a:0 ? values(ale#lsp#GetConnections()) : []
         if conn.initialized && conn.root ==# root && get(get(names, conn.id, {}), 'name', '') ==# linter.name
@@ -2022,7 +2027,17 @@ function! VimzipPythonRoot(buffer) abort
   endif
   return root ==# '' || root ==# '/' || resolve(root) ==# resolve($HOME) ? ale#python#FindProjectRoot(a:buffer) : resolve(root)
 endfunction
-let g:ale_root = extend({'pyright': function('VimzipPythonRoot'), 'pylsp': function('VimzipPythonRoot')},
+" (ALE took the folder above a Dart project's: all the projects next to it were read, and gd failed until
+" they were; and "." for a file outside one)
+function! s:DartRoot(buffer) abort
+  let up = vimzip#file#Up(fnamemodify(bufname(a:buffer), ':p:h'))
+  let specs = map(findfile('pubspec.yaml', up, -1), 'fnamemodify(v:val, ":p")')
+  " (a member of a pub workspace: the workspace)
+  let i = !empty(specs) && match(readfile(specs[0]), '^resolution:\s*workspace') >= 0
+        \ ? indexof(specs, {_, f -> match(readfile(f), '^workspace:') >= 0}) : 0
+  return empty(specs) ? '' : fnamemodify(specs[max([0, i])], ':h')
+endfunction
+let g:ale_root = extend({'analysis_server': function('s:DartRoot'), 'pyright': function('VimzipPythonRoot'), 'pylsp': function('VimzipPythonRoot')},
       \ type(get(g:, 'ale_root', {})) == v:t_dict ? get(g:, 'ale_root', {}) : {})
 let g:ale_rust_ignore_secondary_spans = 1  " (what an error refers to was an error of its own)
 augroup vimzip_lsp
@@ -2056,6 +2071,7 @@ function! s:LspSet(id, ...) abort
   call mkdir(fnamemodify(s:lsp_file, ':h'), 'p')
   call writefile([json_encode(saved)], s:lsp_file)
   call s:LspSetup()
+  call ale#lsp#Again()
   if !on && linter !=# ''
     execute 'silent! ALEStopLSP!' linter
   endif
