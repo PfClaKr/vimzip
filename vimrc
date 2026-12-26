@@ -1306,6 +1306,13 @@ function! s:ClipCopy(reg, type, lines) abort
     endtry
   endfor
 endfunction
+" copied by a menu or a click, not by y: to the system's clipboard, and to p (which takes it from "+ or
+" "* with 'clipboard' unnamedplus or unnamed: it put what was copied before)
+function! s:Copy(text) abort
+  for reg in ['+'] + (&clipboard =~# '\<unnamed\>' ? ['*'] : []) + ['"']
+    call setreg(reg, a:text)
+  endfor
+endfunction
 let v:clipproviders['vimzip'] = {'available': {-> !has('gui_running')},
       \ 'copy': {'+': function('s:ClipCopy'), '*': function('s:ClipCopy')}}
 set clipmethod=vimzip
@@ -3243,8 +3250,7 @@ function! VimzipTreePath() abort
   let node = g:NERDTreeFileNode.GetSelected()
   if !empty(node)
     let path = node.path.str()
-    call setreg('"', path)
-    call s:ClipCopy('"', 'v', [path])
+    call s:Copy(path)
     redraw
     call s:Say('Copied ' . path)
   endif
@@ -6120,9 +6126,7 @@ function! s:LinkOpen(link) abort
     if s:OpenExternal(a:link[1])
       call s:Say('Opened in the browser: ' . a:link[1])
     else
-      " (to the system's clipboard, and to p)
-      call setreg('+', a:link[1])
-      call setreg('"', a:link[1])
+      call s:Copy(a:link[1])
       call s:Say('No browser here: the link is copied (' . a:link[1] . ')')
     endif
     return
