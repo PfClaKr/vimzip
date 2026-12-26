@@ -7809,6 +7809,7 @@ function! s:PairClose(ch) abort
 endfunction
 function! s:PairJoin(at) abort
   let next = getline(line('.') + 1)
+  let s:blocks = s:blocks[: -2]
   call deletebufline('', line('.') + 1)
   call setline('.', strpart(next, 0, a:at) . strpart(next, a:at + 1))
   call cursor(line('.'), a:at + 1)
@@ -7902,12 +7903,56 @@ function! s:PairBlock(ch) abort
   call append(l - 1, before)
   " (Enter took the blanks after the cursor away)
   call add(s:closers, s:PairPlace(a:ch, l + 1, len(line) - c + 1))
+  if empty(s:blocks)
+    let s:block_top = l - 1
+  endif
+  call add(s:blocks, a:ch)
   if blank
     call s:Indent(l, '', 1)
     call s:TypeIndent(l, before, getline(l), '')
     return
   endif
   call cursor(l, len(getline(l)) + 1)
+endfunction
+" "." after a block typed that way, {, Enter, its lines: it typed the same again, but the } put in below
+" is no typed text, and each { it made stayed open. They are put there as the "." ends
+let [s:blocks, s:block_top, s:dot] = [[], 0, {}]
+function! s:PairLeave() abort
+  let blocks = s:blocks
+  let s:blocks = []
+  if empty(blocks) && empty(s:dot)
+    return
+  endif
+  let typed = getreg('.')
+  let [l, c] = getpos("'^")[1:2]
+  let [own, rest] = [strpart(getline(l), 0, c - 1), strpart(getline(l), c - 1)]
+  if !empty(blocks)
+    let s:dot = {}
+    let close = reverse(blocks)
+    let below = map(getline(l + 1, l + len(close)), 'trim(v:val)')
+    if s:block_top > 0 && s:block_top < l && len(below) == len(close)
+          \ && join(below[: -2]) ==# join(close[: -2]) && below[-1][0] ==# close[-1]
+      " (after: the ) of a last line left in foo(a|))
+      let s:dot = {'typed': typed, 'open': getline(s:block_top)[-1 :], 'close': close, 'after': rest,
+            \ 'lines': map(getline(s:block_top + 1, l - 1), 'trim(v:val)') + [trim(own)]}
+    endif
+    return
+  endif
+  let top = l - len(s:dot.lines)
+  if typed !=# s:dot.typed || top < 1 || getline(top)[-1 :] !=# s:dot.open
+        \ || strpart(rest, 0, len(s:dot.after)) !=# s:dot.after
+        \ || map(getline(top + 1, l - 1), 'trim(v:val)') + [trim(own)] !=# s:dot.lines
+    let s:dot = {}
+    return
+  endif
+  let at = getcurpos()
+  call setline(l, own . s:dot.after)
+  let below = s:dot.close[: -2] + [s:dot.close[-1] . strpart(rest, len(s:dot.after))]
+  call append(l, below)
+  for i in range(len(below))
+    call s:Indent(l + 1 + i, below[i], 0)
+  endfor
+  call setpos('.', at)
 endfunction
 function! s:Indent(l, text, inner) abort
   let n = indent(prevnonblank(a:l - 1))
@@ -7932,6 +7977,7 @@ endfor
 " them, and asked for the next key's mapping before they were in the line; b"" became b""")
 augroup vimzip_pairs
   autocmd!
+  autocmd InsertLeave * call s:PairLeave()
   autocmd InsertCharPre * :
   autocmd InsertEnter * let s:closers = []
 augroup END
