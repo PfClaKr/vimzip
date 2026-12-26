@@ -465,6 +465,9 @@ function! s:DiskChanged() abort
     " (y/n)?" while typing)
     let v:fcs_choice = v:fcs_reason ==# 'time' ? 'same' : v:fcs_reason !~# '^\(changed\|mode\)$' || getbufvar(b, '&modified') ? ''
           \ : s:DiskOther(b) ? 'edit' : 'reload'
+    if v:fcs_choice =~# '^\%(edit\|reload\)$'
+      call vimzip#reread#Before(b)
+    endif
     return
   endif
   " (shown once vim may draw: not from inside the check)
@@ -514,6 +517,7 @@ augroup vimzip_disk
   " ('autoread' reads it again without asking s:DiskChanged; big ones, a log, are left to it)
   autocmd BufReadPost * if getfsize(expand('<afile>:p')) > 3000000 | setlocal autoread | endif
   autocmd FileChangedShell * call s:DiskChanged()
+  autocmd FileChangedShellPost * if exists('*vimzip#reread#After') | call vimzip#reread#After(str2nr(expand('<abuf>'))) | endif
   autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed b:vimzip_disk_gone b:vimzip_disk_note
   autocmd BufReadPost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://'
         \ | call timer_start(200, function({b, stat, _ -> s:DiskNote(b, stat)}, [str2nr(expand('<abuf>')), s:DiskStat(expand('<afile>:p'))])) | endif
