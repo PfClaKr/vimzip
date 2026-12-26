@@ -4038,8 +4038,10 @@ function! s:NotSaved(b, ...) abort
   let name = bufname(a:b)
   if name !=# '' && s:Handed(a:b)
     let ft = getbufvar(a:b, '&filetype')
-    call s:Say((ft ==# 'gitrebase' ? 'The rebase list' : ft =~# 'commit$\|^svn$' ? 'The commit message' : fnamemodify(name, ':t'))
-          \ . ' is not saved: :wq goes on with it, :q! cancels it', 'WarningMsg')
+    let commit = ft =~# 'commit$\|^svn$'
+    " (bash runs a command left as it was, git add -p stages the hunk: not cancelled)
+    call s:Say((ft ==# 'gitrebase' ? 'The rebase list' : commit ? 'The commit message' : fnamemodify(name, ':t'))
+          \ . ' is not saved: :wq goes on with it, :q! ' . (commit ? 'cancels it' : 'leaves it as it was'), 'WarningMsg')
   elseif name ==# ''
     call s:Say('No write since last change (Ctrl+s to save, ' . drop . ' to discard)', 'ErrorMsg')
   elseif getbufvar(a:b, '&readonly') || !filewritable(name) && filereadable(name)
