@@ -4824,6 +4824,13 @@ augroup vimzip_open
   autocmd BufWinEnter,BufDelete,BufWritePost,CursorHold * call timer_stop(get(s:, 'open_timer', -1))
         \ | let s:open_timer = timer_start(500, function('s:OpenFiles'))
 augroup END
+function! s:DropBlank(b) abort
+  if bufexists(a:b) && bufname(a:b) ==# '' && !getbufvar(a:b, '&modified') && empty(win_findbuf(a:b))
+        \ && getbufvar(a:b, '&buftype') ==# '' && (!bufloaded(a:b) || getbufline(a:b, 1, 2) ==# [''])
+    execute 'silent! bwipeout' a:b
+    call s:BarRefresh()
+  endif
+endfunction
 function! s:Start() abort
   if argc() > 1
     call s:StartMany()
@@ -4833,6 +4840,15 @@ function! s:Start() abort
     " (not over what came in on a pipe, vim -)
     if !argc() && expand('%') ==# '' && !&modified && line2byte(2) < 2
       call s:BackUnnamed()
+    endif
+    " (the empty tab vim starts with goes once a file is there: :edit took its place, but vim -q, :cnext
+    " and a mark in another file left it beside the file)
+    if !argc()
+      let first = min(map(getbufinfo({'buflisted': 1}), 'v:val.bufnr'))
+      if first && bufname(first) ==# ''
+        execute printf('autocmd vimzip_open BufHidden <buffer=%d> call timer_start(0, {-> s:DropBlank(%d)})', first, first)
+        call s:DropBlank(first)
+      endif
     endif
     return
   endif
