@@ -4,18 +4,26 @@ set nocompatible
 let &packpath = $VIMZIP . ',' . $VIMRUNTIME
 let &runtimepath = $VIMZIP . ',' . $VIMRUNTIME . ',' . $VIMRUNTIME . '/after'
 let s:cache = expand('~/.cache/vimzip')
-for s:d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
-  silent! call mkdir(s:cache . '/' . s:d, 'p')
-endfor
+function! s:CacheDirs() abort
+  for d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
+    silent! call mkdir(s:cache . '/' . d, 'p')
+  endfor
+endfunction
+call s:CacheDirs()
 " a home folder that cannot be written (a container's, a full or read-only disk): errors and Press
 " ENTER at every start and file. Kept in vim's own temporary folder then, until vim closes
 if filewritable(s:cache . '/tags') != 2
   autocmd VimEnter * ++once call timer_start(300, {-> s:Say('~/.cache/vimzip cannot be written: undo history and open tabs are not kept after closing', 'WarningMsg')})
   let s:cache = fnamemodify(tempname(), ':h') . '/cache'
-  for s:d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
-    silent! call mkdir(s:cache . '/' . s:d, 'p')
-  endfor
+  call s:CacheDirs()
 endif
+" ~/.cache emptied while vim runs (to get room back): each save stopped at "E482: Can't create file ...
+" Press ENTER", which took the next key typed, and undo history and the session were not kept
+augroup vimzip_cache
+  autocmd!
+  autocmd BufWritePre,BufReadPre,VimLeavePre * if !isdirectory(s:cache . '/tags') | call s:CacheDirs() | endif
+  autocmd User VimCutOff if !isdirectory(s:cache . '/tags') | call s:CacheDirs() | endif
+augroup END
 " $SHELL naming a shell that is not there (a container started with the host's): the file list, search,
 " git and the terminal all failed
 if !executable(&shell) && !executable(matchstr(&shell, '^\S\+'))
@@ -4828,7 +4836,8 @@ augroup END
 function! s:Prune(...) abort
   let stamp = s:cache . '/.pruned'
   if localtime() - getftime(stamp) < 86400 | return | endif
-  call writefile([], stamp)
+  call s:CacheDirs()
+  silent! call writefile([], stamp)
   let day = 86400
   " (a hashed name, see s:CacheName, cannot be traced back to its file: it only ages)
   let Hashed = {f -> fnamemodify(f, ':t') !~# '%'}
@@ -4886,7 +4895,8 @@ function! s:UpdateCheck(...) abort
         \ || localtime() - getftime(stamp) < 86400 * get(g:, 'vimzip_update_days', 7)
     return
   endif
-  call writefile([], stamp)
+  call s:CacheDirs()
+  silent! call writefile([], stamp)
   call s:UpdateRun(mode ==# 'auto' ? '--get' : '--check', 0)
 endfunction
 " update.sh in the background: its last line said when something is new, or always when asked
@@ -9087,7 +9097,7 @@ function! s:Welcome() abort
     return
   endif
   silent! call mkdir(s:cache, 'p')
-  call writefile([], mark)
+  silent! call writefile([], mark)
   let rows = [['Ctrl+p', 'open a file by name'], ['Ctrl+Shift+f', 'find text in the project (Space fs)'],
         \ ['Space e', 'the file tree'], ['F4', 'a terminal'], ['Ctrl+s', 'save (files save themselves too)'],
         \ [':q', 'close the tab (the last one: quit)'], ['', ''],
