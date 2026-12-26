@@ -7179,6 +7179,8 @@ function! s:BuildDone(status, job) abort
         \ . '[%tRROR] %f:[%l\,%c] %m,[%tARNING] %f:[%l\,%c] %m,%\s%#%f(%l\,%c): %trror %m,%\s%#%f(%l\,%c): %tarning %m,'
         \ . '%t: file://%f:%l:%c %m,[%trror] %f:%l:%c: %m,[%tarn] %f:%l:%c: %m,%EFile "%f"\, line %l\, characters %c-%*\d:,%ZError: %m,'
         \ . '%-G%f:%l:%c: note: %m,%-G%f:%l: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat . (&errorformat ==# &g:errorformat ? '' : ',' . &g:errorformat)
+  " (Zig's "referenced by:", places in its library and no messages: "4 errors" of one)
+  call filter(lines, 'v:val !~# ''^\s\+\S[^:]*: \f\+:\d\+:\d\+\s*$''')
   let top = get(s:, 'build_top', getcwd())
   " (built from a folder above this one: its names are from there)
   let from = top ==# getcwd() ? [] : ["make: Entering directory '" . top . "'"]
