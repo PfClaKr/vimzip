@@ -5837,7 +5837,7 @@ function! VimzipUses(items, ...) abort
     let i.bufnr = bufadd(remove(i, 'filename'))
     if !has_key(texts, i.bufnr)
       let f = fnamemodify(bufname(i.bufnr), ':p')
-      let texts[i.bufnr] = bufloaded(i.bufnr) ? getbufline(i.bufnr, 1, '$') : filereadable(f) ? readfile(f) : []
+      let texts[i.bufnr] = bufloaded(i.bufnr) ? getbufline(i.bufnr, 1, '$') : s:FileLines(f)
     endif
     let i.text = trim(get(texts[i.bufnr], i.lnum - 1, ''))
   endfor
@@ -7801,7 +7801,26 @@ function! s:Peek() abort
 endfunction
 function! s:PeekLines(file) abort
   let b = s:BufOf(a:file)
-  return b > 0 && bufloaded(b) ? getbufline(b, 1, '$') : filereadable(a:file) ? readfile(a:file) : []
+  return b > 0 && bufloaded(b) ? getbufline(b, 1, '$') : s:FileLines(a:file)
+endfunction
+" a file's lines as vim would show them: its Korean in EUC-KR (cp949) was garbage in the popup
+function! s:FileLines(file) abort
+  let blob = filereadable(a:file) ? readblob(a:file) : 0z
+  if empty(blob)
+    return []
+  endif
+  for enc in ['utf-8', 'cp949']
+    try
+      let lines = blob2str(blob, {'encoding': enc})
+      if len(lines) > 1 && lines[-1] ==# ''
+        call remove(lines, -1)
+      endif
+      let lines[0] = substitute(lines[0], '^\%ufeff', '', '')
+      return map(lines, 'v:val[-1 :] ==# "\r" ? v:val[: -2] : v:val')
+    catch /^Vim\%((\a\+)\)\=:E1515:/
+    endtry
+  endfor
+  return readfile(a:file)
 endfunction
 function! s:PeekLsp(word, at, result) abort
   " (an answer that came late, once the cursor had moved on or a : command or typing had started:
