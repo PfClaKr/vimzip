@@ -802,8 +802,35 @@ function! s:OldName(name, ...) abort
     endfor
   endif
 endfunction
+" a buffer given a name, Ctrl+s in a new file or :saveas: it had no symbols of its project (gd, Space ft), and
+" one saved as lib.js from lib.py was still Python
+function! s:NewName(b, old, ...) abort
+  if bufnr('') != a:b || &buftype !=# '' || expand('%') =~# '^\a\+://\|^$' || expand('%:p') ==# a:old
+    return
+  endif
+  if a:old !=# '' && fnamemodify(a:old, ':e') !=# expand('%:e')
+    silent! call ale#lsp#CloseDocument(a:b)
+    silent filetype detect
+  elseif a:old !=# ''
+    silent! call ale#lsp#CloseDocument(a:b)
+  endif
+  if fnamemodify(a:old, ':h') !=# expand('%:p:h')
+    unlet! b:gutentags_files b:gutentags_root
+    setlocal tags<
+  endif
+  silent! call gutentags#setup_gutentags()
+  if exists('b:gutentags_files') && !&modified && filereadable(expand('%:p'))
+    execute 'silent! doautocmd <nomodeline> gutentags_buffer_' . a:b 'BufWritePost' fnameescape(expand('%:p'))
+  endif
+endfunction
 augroup vimzip_autosave
   autocmd!
+  autocmd BufFilePre * let s:old_name = expand('%:p')
+  " (:w name in a buffer without one is no BufFilePost)
+  autocmd BufWritePost * if !exists('b:vimzip_indented') && &buftype ==# '' && str2nr(expand('<abuf>')) == bufnr('')
+        \ | call s:IndentAgain() | let b:vimzip_indented = 1 | call timer_start(0, function('s:NewName', [bufnr(''), ''])) | endif
+  autocmd BufFilePost * if &buftype ==# '' && str2nr(expand('<abuf>')) == bufnr('') | let b:vimzip_indented = 1
+        \ | call timer_start(0, function('s:NewName', [bufnr(''), get(s:, 'old_name', '')])) | endif
   autocmd BufFilePre * if &buftype ==# '' | call timer_start(0, function('s:OldName', [expand('%:p')])) | endif
   " ++nested: the write must fire BufWritePost, or linting, git signs and tags never see the save
   autocmd InsertLeave * ++nested call s:AutoSave(0, 1)
