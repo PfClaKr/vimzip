@@ -1824,6 +1824,7 @@ function! s:GoTag() abort
         call cursor(at)
         normal! m'
         call cursor(to[1], to[2])
+        normal! zv
         return
       endif
     endif
@@ -1847,6 +1848,7 @@ function! s:GoTag() abort
       call s:Say(w . ' is not in ' . expand('%:t') . ' anymore', 'WarningMsg')
     endif
   endtry
+  silent! normal! zv
 endfunction
 
 " ─── language servers ────────────────────────────────────────────────────────────────────────────
