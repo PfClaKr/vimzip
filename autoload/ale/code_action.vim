@@ -1,11 +1,14 @@
 " ALE's own file of this name. After a rename in several files the cursor was at the start of its
 " line; a file with a special character in its path (pages/[id].tsx, "my file.py") was not found,
-" its changes going into a new file; and what was done is said, as the question stood there still.
+" its changes going into a new file; those of b.ts, not open, went into lib.ts, which was (bufnr()
+" takes the name as a pattern), over what stood there; and what was done is said, as the question
+" stood there still.
 runtime pack/vimzip/start/ale/autoload/ale/code_action.vim
 
 let s:Apply = funcref('ale#code_action#ApplyChanges')
 function! ale#code_action#ApplyChanges(filename, changes, options) abort
-  if bufname('%') !=# '' && resolve(expand('%:p')) ==# resolve(a:filename)
+  let b = vimzip#file#Buf(a:filename)
+  if b == bufnr('')
     let [l, c] = [line('.'), col('.')]
     let on = filter(copy(a:changes), {_, x -> x.start.line == l && x.end.line == l && x.start.offset <= c && c <= x.end.offset
           \ && x.newText !~# '\n'})
@@ -16,15 +19,42 @@ function! ale#code_action#ApplyChanges(filename, changes, options) abort
     endif
     return
   endif
-  let view = winsaveview()
-  call s:Apply(fnameescape(fnamemodify(a:filename, ':~:.')), a:changes, a:options)
-  call winrestview(view)
+  " (another file: in this window for a moment, as ALE does it)
+  let [view, orig, alt] = [winsaveview(), bufnr(''), bufnr('#')]
+  if b < 0
+    let b = bufadd(fnamemodify(a:filename, ':p'))
+  endif
+  call setbufvar(b, '&buflisted', 1)
+  execute 'silent keepalt buffer' b
+  try
+    call s:Apply('%', a:changes, a:options)
+  finally
+    execute 'silent keepalt buffer' orig
+    call winrestview(view)
+  endtry
 endfunction
 
 let s:Handle = funcref('ale#code_action#HandleCodeAction')
 function! ale#code_action#HandleCodeAction(code_action, options) abort
+  let rename = get(a:code_action, 'description', '') ==# 'rename'
+  " (in a list, Space ff: no other file can be shown in its window, and nothing was renamed)
+  if win_gettype() ==# 'popup'
+    call timer_start(200, {-> ale#code_action#HandleCodeAction(a:code_action, a:options)})
+    return
+  endif
+  if rename
+    " (typed in while the server was still thinking: its lines and columns are of the text before,
+    " and the new name went over other words)
+    for f in a:code_action.changes
+      let b = vimzip#file#Buf(f.fileName)
+      if b > 0 && has_key(s:asked, b) && s:asked[b] != s:State(b)
+        call s:Say('Not renamed: ' . fnamemodify(f.fileName, ':t') . ' changed before the answer came (Space cr again)', 'WarningMsg')
+        return
+      endif
+    endfor
+  endif
   call s:Handle(a:code_action, a:options)
-  if get(a:code_action, 'description', '') ==# 'rename'
+  if rename
     let n = 0
     for f in a:code_action.changes
       let n += len(f.textChanges)
@@ -35,6 +65,26 @@ function! ale#code_action#HandleCodeAction(code_action, options) abort
     call s:Remember(map(copy(a:code_action.changes), 'v:val.fileName'))
     call s:Left(get(g:, 'vimzip_renamed', ''), map(copy(a:code_action.changes), 'resolve(v:val.fileName)'), said)
   endif
+endfunction
+
+" the text as it is, by its place in the undo history: 'changedtick' counts a save as well
+let s:asked = {}
+function! s:State(buf) abort
+  let t = undotree(a:buf)
+  return [t.seq_cur, t.seq_last]
+endfunction
+" a rename was asked for: its answer can take a while (rust-analyzer reads the project first)
+function! ale#code_action#Asked(new) abort
+  let s:asked = {}
+  for info in getbufinfo({'bufloaded': 1})
+    if info.name !=# '' && getbufvar(info.bufnr, '&buftype') ==# ''
+      let s:asked[info.bufnr] = s:State(info.bufnr)
+    endif
+  endfor
+  call s:Say('Renaming ' . get(g:, 'vimzip_renamed', '') . ' to ' . a:new . ' …', 'None')
+endfunction
+function! ale#code_action#Say(msg) abort
+  call s:Say(a:msg, 'WarningMsg')
 endfunction
 
 " (kept until the cursor moves: what is under the cursor, said a moment later, covered it at once;
@@ -55,7 +105,7 @@ function! s:Remember(files) abort
   let s:renamed = {}
   if len(a:files) > 1
     for f in a:files
-      let b = bufnr('^' . escape(fnamemodify(f, ':p'), '\.*$^~[]') . '$')
+      let b = vimzip#file#Buf(f)
       if b > 0 && bufloaded(b)
         let s:renamed[b] = undotree(b).seq_cur
         call setbufvar(b, 'vimzip_undone', 0)
@@ -120,7 +170,7 @@ function! s:Left(old, changed, said) abort
   let ext = fnamemodify(a:changed[0], ':e')
   let kinds = ext =~# '^[cm]\=[jt]sx\=$' ? '*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,vue,svelte}' : ext =~# '^pyi\=$' ? '*.{py,pyi}' : '*.' . ext
   let dir = fnamemodify(a:changed[0], ':h')
-  let git = finddir('.git', escape(dir, ' ,\;') . ';')
+  let git = finddir('.git', vimzip#file#Up(dir))
   let root = git ==# '' ? dir : fnamemodify(git, ':p:h:h')
   let lines = []
   call job_start(['rg', '-lwF', '-g', kinds, '--', a:old, root], {'in_io': 'null', 'err_io': 'null',

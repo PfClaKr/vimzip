@@ -5966,9 +5966,13 @@ function! s:AskOver(prompt, text, cancel) abort
 endfunction
 " (and the language server's rename)
 function! VimzipAleInput(message, value, ...) abort
-  let s:answer = a:0 ? input(a:message, a:value, a:1) : s:AskOver(a:message, a:value, '')
+  let s:answer = trim(a:0 ? input(a:message, a:value, a:1) : s:AskOver(a:message, a:value, ''))
   " (the old name again changes nothing: as Esc, not "Renamed in 3 places")
   if s:answer ==# a:value
+    let s:answer = ''
+  elseif a:message =~# '^New name' && s:answer =~# '\s\|^\d'
+    " (TypeScript's and Python's servers put any text there, "1 a" too)
+    let s:not_name = s:answer
     let s:answer = ''
   endif
   return s:answer
@@ -5988,13 +5992,18 @@ function! s:Rename() abort
     return
   endif
   if s:LspHere()
-    let s:answer = 'x'
+    let [s:answer, s:not_name] = ['x', '']
     let g:vimzip_renamed = w
     ALERename
     if s:answer ==# ''
       " (Esc: not "New name cannot be empty!")
       redraw
       echo ''
+      if s:not_name !=# ''
+        call s:Say('Not renamed: "' . s:not_name . '" is no name', 'WarningMsg')
+      endif
+    else
+      call ale#code_action#Asked(s:answer)
     endif
     return
   endif
