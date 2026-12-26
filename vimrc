@@ -661,6 +661,20 @@ function! s:UndoDue(...) abort
     endif
   endif
 endfunction
+" the terminal closed, an SSH connection cut: what was typed in the last second, not saved yet, was lost,
+" and every window's column (patches/vim: vim has let go of the texts by VimLeavePre)
+function! s:CutOff() abort
+  for b in getbufinfo({'bufmodified': 1})
+    if b.bufnr == bufnr('')
+      silent! call s:AutoSave(1)
+      silent! call s:UndoDue()
+    elseif !empty(b.windows)
+      silent! call win_execute(b.windows[0], 'call s:AutoSave(1) | call s:UndoDue()')
+    endif
+  endfor
+  silent! call s:SessionSave()
+  unlet! s:session
+endfunction
 function! s:TypingDone(left) abort
   if get(b:, 'vimzip_undo_due', 0)
     if a:left
@@ -788,6 +802,7 @@ augroup vimzip_autosave
   " ++nested: the write must fire BufWritePost, or linting, git signs and tags never see the save
   autocmd InsertLeave * ++nested call s:AutoSave(0, 1)
   autocmd FocusLost,BufLeave * ++nested call s:AutoSave()
+  autocmd User VimCutOff call s:CutOff()
   autocmd InsertLeave * call s:TypingDone(0)
   autocmd BufLeave,VimLeavePre * call s:TypingDone(1)
   autocmd BufFilePost,BufWritePost,BufDelete,BufWipeout * call s:DropUnnamed(str2nr(expand('<abuf>')))
@@ -4286,17 +4301,24 @@ function! s:OpenFiles(...) abort
     return
   endif
   let lines = []
+  " (getcurpos(), not line(): with the terminal gone, an SSH connection cut, vim has let go of the texts
+  " by now, and line() put the cursor of a window in another tab page in its first column)
   for b in getbufinfo({'buflisted': 1})
     if b.name !=# '' && b.name !~# '^\a\+://' && getbufvar(b.bufnr, '&buftype') ==# ''
-      call add(lines, 'badd +' . max([empty(b.windows) ? b.lnum : line('.', b.windows[0]), 1]) . ' ' . fnameescape(b.name))
+      call add(lines, 'badd +' . max([empty(b.windows) ? b.lnum : getcurpos(b.windows[0])[1], 1]) . ' ' . fnameescape(b.name))
     endif
   endfor
   let here = bufnr('')
   if bufname(here) !=# '' && bufname(here) !~# '^\a\+://' && getbufvar(here, '&buftype') ==# ''
     let s:open_here = 'edit ' . fnameescape(fnamemodify(bufname(here), ':p'))
   endif
+  " (quit from the tree or the help soon after opening it: the session was empty)
   if !exists('s:open_here')
-    return
+    let named = filter(getbufinfo({'buflisted': 1}), 'v:val.name !=# "" && v:val.name !~# "^\\a\\+://" && getbufvar(v:val.bufnr, "&buftype") ==# "" && v:val.lastused')
+    if empty(named)
+      return
+    endif
+    let s:open_here = 'edit ' . fnameescape(fnamemodify(sort(named, {a, b -> b.lastused - a.lastused})[0].name, ':p'))
   endif
   let lines = ['cd ' . fnameescape(getcwd(-1))] + lines + [s:open_here]
   if lines !=# get(s:, 'open_was', [])
