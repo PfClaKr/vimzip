@@ -6180,6 +6180,8 @@ function! s:CtrlClick() abort
     " (VSCode's Ctrl+click on a name: its definition)
     call win_gotoid(m.winid)
     call cursor(m.line, m.column)
+    " (while typing too: back in insert mode the server's answer is not wanted any more, s:LspForget)
+    stopinsert
     call s:GoDef()
   else
     call win_gotoid(m.winid)
@@ -6195,6 +6197,8 @@ function! s:OpenAtCursor() abort
 endfunction
 nnoremap <silent> <C-LeftMouse> :<C-u>call <SID>CtrlClick()<CR>
 inoremap <silent> <C-LeftMouse> <C-o>:call <SID>CtrlClick()<CR>
+" (with something selected too: vim looked the whole selection up as a tag, E426)
+vnoremap <silent> <C-LeftMouse> <Esc>:call <SID>CtrlClick()<CR>
 tnoremap <silent> <C-LeftMouse> <C-w>:if <SID>NotInPopup() <Bar> call <SID>CtrlClick() <Bar> endif<CR>
 nnoremap <silent> gx :<C-u>call <SID>OpenAtCursor()<CR>
 " (the selection where it is a link or a file as it is, else what is at the cursor; vim's own stopped
