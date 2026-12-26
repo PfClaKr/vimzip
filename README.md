@@ -109,7 +109,7 @@ the vimrc gives vim's own look.
 
 Language servers give errors, `gd`, `gr`, `K` and completion (`Ctrl+x Ctrl+o`). vimzip uses one
 when it is installed: clangd (C/C++), rust-analyzer, pyright or pylsp (Python), gopls, dart (Dart
-and Flutter), tsserver (TypeScript/JS), lua-language-server, bash-language-server, zls and
+and Flutter), tsserver or TypeScript 7's tsc (TypeScript/JS), lua-language-server, bash-language-server, zls and
 cmake-language-server (CMakeLists.txt). `:Lsp` (or `Space cl`) lists them and turns one on or off;
 `:Lsp rust off` does it directly, and the choice is kept. Defaults can go in the vimrc:
 `let g:vimzip_lsp = {'python': 'pylsp', 'go': 0}`.

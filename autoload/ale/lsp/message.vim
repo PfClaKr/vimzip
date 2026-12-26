@@ -5,9 +5,17 @@ runtime pack/vimzip/start/ale/autoload/ale/lsp/message.vim
 
 let s:Initialize = funcref('ale#lsp#message#Initialize')
 function! ale#lsp#message#Initialize(root_path, options, capabilities) abort
+  " (TypeScript 7: as plain text the type and the documentation ran into one, "numberdoc of it")
+  if type(a:options) == v:t_dict && has_key(a:options, 'vimzip_ts')
+    let a:capabilities.textDocument.hover.contentFormat = ['markdown', 'plaintext']
+  endif
   for conn in values(ale#lsp#GetConnections())
     if conn.root ==# a:root_path && conn.id =~# 'rust-analyzer\|gopls' && conn.init_options is a:options
       let a:capabilities.workspace.workspaceEdit = {'documentChanges': v:true, 'resourceOperations': ['create', 'rename']}
+      if conn.id =~# 'rust-analyzer'
+        " (else it offers no name that needs a use; see autoload/ale/completion.vim)
+        let a:capabilities.textDocument.completion.completionItem.resolveSupport = {'properties': ['additionalTextEdits']}
+      endif
     endif
   endfor
   return s:Initialize(a:root_path, a:options, a:capabilities)

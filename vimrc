@@ -1820,7 +1820,7 @@ let s:servers = [
   \ ['go', 'Go', ['go'], [['gopls', 'gopls', 'go install golang.org/x/tools/gopls@latest']]],
   \ ['dart', 'Dart/Flutter', ['dart'], [['analysis_server', 'dart', 'install the Dart or Flutter SDK']]],
   \ ['typescript', 'TypeScript/JS', ['typescript', 'javascript', 'typescriptreact', 'javascriptreact'],
-  \   [['tsserver', 'tsserver', 'npm install -g typescript']]],
+  \   [['tsserver', 'tsserver', 'npm install -g typescript'], ['tsc', 'tsc', 'npm install -g typescript']]],
   \ ['lua', 'Lua', ['lua'], [['lua_language_server', 'lua-language-server', 'install lua-language-server']]],
   \ ['bash', 'Bash', ['sh'], [['language_server', 'bash-language-server', 'npm install -g bash-language-server']]],
   \ ['zig', 'Zig', ['zig'], [['zls', 'zls', 'install zls']]],
@@ -1843,8 +1843,56 @@ function! s:CMakeLsp() abort
         \ 'project_root': function('s:CMakeLspRoot'),
         \ 'initialization_options': {b -> {'buildDirectory': s:CMakeBuildDir(b)}}})
 endfunction
+" TypeScript 7, which npm install -g typescript now brings, has no tsserver: its tsc is a language server
+" itself (and ALE has no linter for it), so nothing knew TypeScript or JavaScript any more. The project's
+" own typescript comes first, as in VSCode with "use workspace version"
+function! s:TsServer() abort
+  let up = vimzip#file#Up(index(['typescript', 'javascript', 'typescriptreact', 'javascriptreact'], &filetype) >= 0 ? expand('%:p:h') : getcwd())
+  for own in finddir('.yarn/sdks/typescript', up, -1)[: 0] + finddir('node_modules/typescript', up, -1)[: 0]
+    if filereadable(own . '/lib/tsserver.js')
+      return 'tsserver'
+    elseif filereadable(own . '/bin/tsc')
+      return 'tsc'
+    endif
+  endfor
+  return s:Installed('tsserver') ? 'tsserver' : s:Ts7(exepath('tsc')) ? 'tsc' : ''
+endfunction
+function! s:Ts7(tsc) abort
+  if a:tsc ==# ''
+    return 0
+  endif
+  let real = resolve(a:tsc)
+  " (a script of pnpm's, volta's: asked)
+  return real =~# '/typescript/bin/tsc$' ? !filereadable(real[: -8] . 'lib/tsserver.js')
+        \ : str2nr(matchstr(system(shellescape(a:tsc) . ' --version'), '\d\+')) >= 7
+endfunction
+function! s:TscRoot(buffer) abort
+  let up = vimzip#file#Up(fnamemodify(bufname(a:buffer), ':p:h'))
+  let git = finddir('.git', up)
+  let git = git ==# '' ? findfile('.git', up) : git
+  let root = git ==# '' ? '' : fnamemodify(git, ':p:s?/$??:h')
+  if root ==# '' || resolve(root) ==# resolve($HOME)
+    let conf = findfile('tsconfig.json', up)
+    let conf = conf ==# '' ? findfile('package.json', up) : conf
+    let root = conf ==# '' ? '' : fnamemodify(conf, ':p:h')
+  endif
+  return root
+endfunction
+function! s:TscLsp() abort
+  for ft in ['typescript', 'javascript']
+    silent! call ale#linter#Define(ft, {'name': 'tsc', 'lsp': 'stdio',
+          \ 'executable': {b -> ale#path#FindExecutable(b, 'typescript_tsc', ['node_modules/.bin/tsc'])},
+          \ 'command': '%e --lsp --stdio',
+          \ 'initialization_options': {'vimzip_ts': 1, 'userPreferences': {'useAliasesForRenames': v:false, 'providePrefixAndSuffixTextForRename': v:false}},
+          \ 'language': {b -> getbufvar(b, '&filetype')},
+          \ 'project_root': function('s:TscRoot')})
+  endfor
+endfunction
+let g:ale_typescript_tsc_executable = get(g:, 'ale_typescript_tsc_executable', 'tsc')
+let g:ale_typescript_tsc_use_global = get(g:, 'ale_typescript_tsc_use_global', 0)
 augroup vimzip_cmake_lsp
   autocmd!
+  autocmd FileType typescript,javascript,typescriptreact,javascriptreact ++once call s:TscLsp()
   autocmd FileType cmake ++once call s:CMakeLsp()
 augroup END
 " plain checkers in place of a server that is off, or next to one (s:also); ALE skips missing ones
@@ -1883,7 +1931,8 @@ function! s:LspState(lang) abort
     call filter(servers, 'v:val[0] ==# want')
     let want = 1
   endif
-  let found = filter(copy(servers), 's:Installed(v:val[1])')
+  let ts = a:lang[0] ==# 'typescript' ? s:TsServer() : ''
+  let found = filter(copy(servers), a:lang[0] ==# 'typescript' ? 'v:val[0] ==# ts' : 's:Installed(v:val[1])')
   if empty(found)
     return ['missing', get(servers, 0, a:lang[3][0])[2], '']
   endif

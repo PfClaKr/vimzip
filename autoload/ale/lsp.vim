@@ -34,6 +34,26 @@ function! ale#lsp#CreateMessageData(message) abort
   return [id, data]
 endfunction
 
+" (the answer to completionItem/resolve is about this file; see autoload/ale/completion.vim)
+function! ale#lsp#About(id, uri) abort
+  let s:asked[a:id] = ['completionItem/resolve', a:uri]
+endfunction
+" servers that tell more of a completion when asked
+let s:resolves = {}
+function! ale#lsp#Resolves(conn_id) abort
+  return has_key(s:resolves, a:conn_id)
+endfunction
+let s:Capabilities = funcref('ale#lsp#UpdateCapabilities')
+function! ale#lsp#UpdateCapabilities(conn_id, capabilities) abort
+  let c = type(a:capabilities) == v:t_dict ? get(a:capabilities, 'completionProvider') : 0
+  " (rust-analyzer says no where only the import is asked for later, not the documentation too, and
+  " answers all the same)
+  if type(c) == v:t_dict && (get(c, 'resolveProvider') is v:true || a:conn_id =~# 'rust-analyzer')
+    let s:resolves[a:conn_id] = 1
+  endif
+  return s:Capabilities(a:conn_id, a:capabilities)
+endfunction
+
 function! ale#lsp#ReadMessageData(data) abort
   let [rest, messages] = s:Read(a:data)
   let s:texts = {}

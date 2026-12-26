@@ -70,7 +70,7 @@ endfunction
 let s:Root = funcref('ale#lsp_linter#FindProjectRoot')
 function! ale#lsp_linter#FindProjectRoot(buffer, linter) abort
   let root = s:Root(a:buffer, a:linter)
-  if root !=# '' || bufname(a:buffer) ==# '' || index(['clangd', 'analyzer', 'gopls', 'language_server', 'zls', 'analysis_server'], a:linter.name) < 0
+  if root !=# '' || bufname(a:buffer) ==# '' || index(['clangd', 'analyzer', 'tsc', 'gopls', 'language_server', 'zls', 'analysis_server'], a:linter.name) < 0
     return root
   endif
   let dir = fnamemodify(bufname(a:buffer), ':p:h')
