@@ -1535,10 +1535,15 @@ function! s:OwnTags(tags) abort
   let kin = get(filter(copy(s:kin), 'index(v:val, ext) >= 0'), 0, [ext])
   return filter(range(len(a:tags)), {_, i -> index(kin, fnamemodify(a:tags[i].filename, ':e')) >= 0})
 endfunction
+" the definitions the tags have of a name (Ruby's a.val = 1 calls val=)
+function! s:TagsOf(w) abort
+  let tags = taglist('^\V' . escape(a:w, '\') . '\$', expand('%:p'))
+  return empty(tags) && &filetype ==# 'ruby' ? taglist('^\V' . escape(a:w, '\') . '=\$', expand('%:p')) : tags
+endfunction
 function! s:GoDef() abort
   let c = &filetype =~# '^\(c\|cpp\)$'
   if s:LspHere()
-    let s:uses_of = expand('<cword>')
+    let s:uses_of = s:Word()
     ALEGoToDefinition
     return
   endif
@@ -1550,7 +1555,7 @@ function! s:GoDef() abort
       return
     endif
   endif
-  let w = expand('<cword>')
+  let w = s:Word()
   if w ==# '' | return | endif
   " (on punctuation: no name; :tjump took a quote for a comment, E73, and | for the next command)
   if w !~# '\k'
@@ -1558,7 +1563,8 @@ function! s:GoDef() abort
     return
   endif
   " (the word as it is, not a pattern: in Lisp *x* and a.b are words, and *x* was not found)
-  let tags = taglist('^\V' . escape(w, '\') . '\$', expand('%:p'))
+  let tags = s:TagsOf(w)
+  let w = empty(tags) ? w : tags[0].name
   if empty(tags) && !(c && s:SysTags())
     call s:Say('No definition found: ' . w, 'WarningMsg')
     return
@@ -1795,12 +1801,21 @@ function! VimzipTagsFor(path) abort
   endtry
 endfunction
 let g:gutentags_init_user_func = 'VimzipTagsFor'
+" (Ruby's own settings take the option back when a file is read again, after a git checkout or :e:
+" gd and Space ft had no symbols from then on)
+function! s:TagsBack() abort
+  let file = get(get(b:, 'gutentags_files', {}), 'ctags', '')
+  if file !=# '' && stridx(&l:tags, g:gutentags_cache_dir) < 0
+    call gutentags#ctags#init(b:gutentags_root)
+  endif
+endfunction
+autocmd FileType ruby,eruby call timer_start(0, {-> s:TagsBack()})
 " (its own looks in the folder's name for wildcards: E220 as a file opened in a template's folder,
 " {{cookiecutter.name}} or x{a,b}, and no tags in one like x[1] or it's)
 let g:gutentags_project_root_finder = 'VimzipTagsRoot'
 function! VimzipTagsRoot(path) abort
   let dir = a:path
-  while dir =~# '[][{}*?''"$`]'
+  while dir =~# '[][{}*?''"$`,;]'
     for m in g:gutentags_project_root
       if isdirectory(dir . '/' . m) || filereadable(dir . '/' . m)
         return dir
@@ -5526,7 +5541,7 @@ xnoremap <silent> <C-S-f> <Esc>:call <SID>FindText(<SID>Selection())<CR>
 nnoremap <silent> <leader>ff :<C-u>call <SID>Buf('Files')<CR>
 nnoremap <silent> <leader>fs :<C-u>call <SID>Buf('Find')<CR>
 xnoremap <silent> <leader>fs <Esc>:call <SID>FindText(<SID>Selection())<CR>
-nnoremap <silent> <leader>fw :<C-u>call <SID>FindText(expand('<cword>'))<CR>
+nnoremap <silent> <leader>fw :<C-u>call <SID>FindText(<SID>Word())<CR>
 xnoremap <silent> <leader>fw <Esc>:call <SID>FindText(<SID>Selection())<CR>
 nnoremap <silent> <leader>fb :<C-u>call <SID>Buf('Buffers')<CR>
 nnoremap <silent> <leader>fr :<C-u>call <SID>Buf('History')<CR>
@@ -5813,15 +5828,15 @@ endif
 " (vim's own gr would start overwriting text) and the man page in a split
 function! s:Refs() abort
   if s:LspHere()
-    let s:uses_of = expand('<cword>')
+    let s:uses_of = s:Word()
     ALEFindReferences
-  elseif expand('<cword>') =~# '^\%(\w\|[^\x00-\x7f]\)\+$'
+  elseif s:Word() =~# '^\%(\w\|[^\x00-\x7f]\)*\%(\w\|[^\x00-\x7f⁰-₟]\)$'
     " the whole word only: calc should not list every calc_add and calc_eval
-    let w = expand('<cword>')
+    let w = s:Word()
     call s:EditWin()
     call s:Find('\b' . w . '\b', 0, 0, 1)
   else
-    call s:FindText(expand('<cword>'))
+    call s:FindText(s:Word())
   endif
 endfunction
 " (the answer of the language server: autoload/ale/references.vim)
@@ -5992,6 +6007,11 @@ function! s:NameHere() abort
     let [w, at, _] = matchstrpos(l, k . '\+', c - 1)
   endif
   return [w . (&filetype ==# 'ruby' && at >= 0 ? matchstr(l, '^[?!][=~]\@!', at + len(w)) : ''), k]
+endfunction
+" (expand('<cword>'), but whole: gd on 이름2 went to 이름, on $el to el)
+function! s:Word() abort
+  let w = s:NameHere()[0]
+  return w !=# '' ? w : expand('<cword>')
 endfunction
 function! s:NamePat(w, k) abort
   return '\C' . a:k . '\@1<!\V' . escape(a:w, '\') . '\m' . (&filetype ==# 'ruby' && a:w !~# '[?!]$' ? '\%(\k\|[?!][=~]\@!\)' : a:k) . '\@!'
@@ -7224,9 +7244,9 @@ inoremap <silent> <M-Up> <Cmd>call <SID>MoveLines(line('.'), line('.'), -1)<CR>
 inoremap <silent> <M-Down> <Cmd>call <SID>MoveLines(line('.'), line('.'), 1)<CR>
 xnoremap <silent> <M-Up> :<C-u>call <SID>MoveLines(line("'<"), line("'>"), -1)<CR>gv
 xnoremap <silent> <M-Down> :<C-u>call <SID>MoveLines(line("'<"), line("'>"), 1)<CR>gv
-nnoremap <silent> <leader>fc :<C-u>call <SID>Replace(expand('<cword>'))<CR>
+nnoremap <silent> <leader>fc :<C-u>call <SID>Replace(<SID>Word())<CR>
 xnoremap <silent> <leader>fc <Esc>:call <SID>Replace(<SID>Selection())<CR>
-nnoremap <silent> <C-S-h> :<C-u>call <SID>Replace(expand('<cword>'))<CR>
+nnoremap <silent> <C-S-h> :<C-u>call <SID>Replace(<SID>Word())<CR>
 xnoremap <silent> <C-S-h> <Esc>:call <SID>Replace(<SID>Selection())<CR>
 nnoremap <silent> <C-n> :<C-u>call <SID>MultiAdd(0)<CR>
 xnoremap <silent> <C-n> <Esc>:call <SID>MultiAdd(1)<CR>
@@ -7494,7 +7514,7 @@ endfunction
 augroup vimzip_word
   autocmd!
   autocmd CursorHold * call s:WordMark()
-  autocmd CursorMoved * if get(w:, 'vimzip_word', '') !=# '' && expand('<cword>') !=# w:vimzip_word | call s:WordUnmark() | endif
+  autocmd CursorMoved * if get(w:, 'vimzip_word', '') !=# '' && s:NameHere()[0] !=# w:vimzip_word | call s:WordUnmark() | endif
   autocmd InsertEnter,WinLeave * if get(w:, 'vimzip_word', '') !=# '' | call s:WordUnmark() | endif
   " (scrolled to a very long line: in the window scrolled, the mouse's wheel's too)
   autocmd WinScrolled * for s:id in filter(keys(v:event), 'v:val =~# "^\\d\\+$"')
@@ -7787,7 +7807,7 @@ endfunction
 " Alt+F12 / Space cd: the definition in a popup at the cursor, without leaving (VSCode's Peek):
 " j / k scroll, Enter goes there, Esc closes
 function! s:Peek() abort
-  let w = expand('<cword>')
+  let w = s:Word()
   if w ==# ''
     return
   endif
@@ -7797,7 +7817,7 @@ function! s:Peek() abort
     return
   endif
   " (no server: the tags, the system headers' too)
-  let tags = taglist('^\V' . escape(w, '\') . '\$', expand('%:p'))
+  let tags = s:TagsOf(w)
   if empty(tags) && &filetype =~# '^\(c\|cpp\)$' && s:SysTags()
     let tags = taglist('^\V' . escape(w, '\') . '\$')
   endif

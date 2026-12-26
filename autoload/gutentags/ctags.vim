@@ -18,3 +18,17 @@ function! gutentags#ctags#generate(proj_dir, tags_file, gen_opts) abort
         \ gutentags#build_default_job_options('ctags'))
   call gutentags#add_job('ctags', a:tags_file, job)
 endfunction
+
+" (in 'tags' a comma ends a name and a ; asks for a search upwards: a project's folder with one in its
+" name had no symbols)
+let s:Init = funcref('gutentags#ctags#init')
+function! gutentags#ctags#init(project_root) abort
+  let was = &l:tags
+  call s:Init(a:project_root)
+  let file = b:gutentags_files['ctags']
+  if file =~# '[,;]'
+    let b:gutentags_files['ctags'] = fnamemodify(file, ':h') . '/' . tr(fnamemodify(file, ':t'), ',;', '+=')
+    let &l:tags = was
+    execute 'setlocal tags^=' . substitute(fnameescape(b:gutentags_files['ctags']), '\ ', '\\\\ ', 'g')
+  endif
+endfunction
