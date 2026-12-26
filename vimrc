@@ -3907,7 +3907,7 @@ function! s:QfOpen(how) abort
   execute a:how
   execute 'buffer' it.bufnr
   call cursor(it.lnum, max([1, it.col]))
-  normal! zz
+  normal! zvzz
 endfunction
 function! s:EditWin() abort
   if &buftype !=# '' || exists('b:NERDTree')
@@ -5452,8 +5452,9 @@ augroup vimzip
         \| nnoremap <buffer> <silent> <C-x> :<C-u>call <SID>QfOpen('split')<CR>
         \| nnoremap <buffer> <silent> q :<C-u>close<CR>
   " (Enter or a double click in an empty list, the problems with none: nothing, not "E42: No Errors")
-  autocmd FileType qf nnoremap <buffer> <silent> <expr> <CR> <SID>QfEmpty() ? '' : "\<CR>"
-        \| nnoremap <buffer> <silent> <expr> <2-LeftMouse> <SID>QfEmpty() ? '' : "\<2-LeftMouse>"
+  " (zv: from a mapping vim leaves the fold closed that the place is in)
+  autocmd FileType qf nnoremap <buffer> <silent> <expr> <CR> <SID>QfEmpty() ? '' : "\<CR>zv"
+        \| nnoremap <buffer> <silent> <expr> <2-LeftMouse> <SID>QfEmpty() ? '' : "\<2-LeftMouse>zv"
   " the timeline lives under the tree: it goes away and comes back with it
   autocmd BufWinLeave NERD_tree_* call timer_start(0, {-> s:TreeGone()})
   autocmd BufWinEnter NERD_tree_* call timer_start(0, {-> s:TreeBack()})
@@ -6164,7 +6165,7 @@ function! s:LinkOpen(link) abort
   execute 'edit' fnameescape(fnamemodify(f, ':~:.'))
   if lnum > 0
     call cursor(lnum, max([1, col]))
-    normal! zz
+    normal! zvzz
   endif
 endfunction
 " the file an import names there
@@ -6346,8 +6347,8 @@ endfunction
 nnoremap <silent> gr :<C-u>call <SID>Refs()<CR>
 nnoremap <silent> K :<C-u>call <SID>Docs()<CR>
 xnoremap <silent> K <Esc>:call <SID>Docs()<CR>
-nmap ]e <Plug>(ale_next_wrap)
-nmap [e <Plug>(ale_previous_wrap)
+nmap ]e <Plug>(ale_next_wrap)zv
+nmap [e <Plug>(ale_previous_wrap)zv
 " (on a line without one: a word saying so, not nothing at all)
 function! s:ErrorDetail() abort
   if exists('g:loaded_ale') && empty(ale#util#FindItemAtCursor(bufnr(''))[1])
@@ -7307,6 +7308,8 @@ endfunction
 function! s:NextConflict(back) abort
   if !search('^<<<<<<<\( \|\r\=$\)', a:back ? 'bsw' : 'sw')
     call s:Say('No merge conflicts in this file')
+  else
+    normal! zv
   endif
 endfunction
 augroup vimzip_conflicts
@@ -7355,6 +7358,7 @@ function! s:MultiStop() abort
   let s:multi = {}
 endfunction
 function! s:MultiShow() abort
+  silent! normal! zv
   silent! call matchdelete(s:multi.match, s:multi.win)
   let s:multi.match = matchaddpos('VimzipMulti', map(copy(s:multi.pos), '[v:val[0], v:val[1], len(s:multi.text)]'), 20)
   let n = len(s:multi.pos)
@@ -8481,7 +8485,7 @@ function! s:PeekKey(id, key) abort
     normal! m'
     execute (a:key ==# "\<C-v>" ? 'vsplit' : a:key ==# "\<C-x>" ? 'split' : 'edit') fnameescape(fnamemodify(s:peek.file, ':~:.'))
     call cursor(s:peek.lnum, 1)
-    normal! zz
+    normal! zvzz
     return 1
   elseif a:key ==# "\<Esc>" || a:key ==# 'q'
     call popup_close(a:id)
@@ -8543,7 +8547,7 @@ function! s:SymbolPicked(lines) abort
     normal! m'
     execute get({'ctrl-v': 'vsplit', 'ctrl-x': 'split'}, key, 'edit') fnameescape(s:Home(m[1]))
     call cursor(str2nr(m[2]), 1)
-    normal! zz
+    normal! zvzz
   endif
 endfunction
 

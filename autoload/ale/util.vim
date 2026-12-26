@@ -71,5 +71,5 @@ function! ale#util#Open(filename, line, column, options) abort
     call ale#util#Execute('edit +' . a:line . ' ' . fnameescape(a:filename))
   endif
   call cursor(a:line, a:column)
-  normal! zz
+  normal! zvzz
 endfunction
