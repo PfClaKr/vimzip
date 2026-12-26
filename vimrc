@@ -461,7 +461,9 @@ function! s:DiskChanged() abort
     call setbufvar(b, 'vimzip_disk_gone', 1)
     let msg = name . ' was deleted on disk (saving writes it again)'
   else
-    let v:fcs_choice = v:fcs_reason !~# '^\(changed\|mode\)$' || getbufvar(b, '&modified') ? ''
+    " (another time only, touch or a checkout there and back: the next save asked "really write to it
+    " (y/n)?" while typing)
+    let v:fcs_choice = v:fcs_reason ==# 'time' ? 'same' : v:fcs_reason !~# '^\(changed\|mode\)$' || getbufvar(b, '&modified') ? ''
           \ : s:DiskOther(b) ? 'edit' : 'reload'
     return
   endif
