@@ -224,7 +224,16 @@ endfunction
 " tests/ not with pyright's include = ["src"], nor a file that require()s this one in JavaScript, and
 " the rename broke those without a word. (A name of the project's own by its look, not a "value")
 function! s:Left(old, changed, said) abort
-  if !executable('rg') || a:old !~# '^\w\+$' || a:old !~# '\w_\w\|\l\u' && len(a:old) < 8
+  if a:old =~# '^\w\+$' && a:old !~# '\w_\w\|\l\u' && len(a:old) < 8
+    " (a short one: only where it is defined, as the tags know: clangd without a compile_commands.json
+    " renamed alpha() in main.c and lib.h, and lib.c kept it)
+    let files = map(taglist('^\C' . a:old . '$', a:changed[0]), 'resolve(fnamemodify(v:val.filename, ":p"))')
+    let Kin = {f -> index(['c', 'cc', 'cpp', 'cxx', 'h', 'hh', 'hpp', 'hxx'], fnamemodify(f, ':e')) >= 0 ? 'c' : fnamemodify(f, ':e')}
+    let files = filter(uniq(sort(files)), 'index(a:changed, v:val) < 0 && Kin(v:val) ==# Kin(a:changed[0])')
+    " (not a list of every main or run)
+    call s:LeftSay(a:old, len(files) == 1 ? files : [], a:said)
+    return
+  elseif !executable('rg') || a:old !~# '^\w\+$'
     return
   endif
   let ext = fnamemodify(a:changed[0], ':e')

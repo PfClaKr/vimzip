@@ -1538,6 +1538,13 @@ function! s:CMakeDone(root, dir, status) abort
   endfor
   " a clangd started before this has the old flags: it starts again with the new ones
   silent! ALEStopLSP clangd
+  " (ALE stops none that has not answered yet, as here right after the first file opened: a second one
+  " ran next to it, with the memory of one)
+  if exists('*ale#lsp#GetConnections')
+    for id in filter(keys(ale#lsp#GetConnections()), 'v:val =~# "clangd[^/]*:/"')
+      call ale#lsp#Stop(id)
+    endfor
+  endif
   for b in again
     silent! call ale#Queue(0, 'lint_file', b)
   endfor
@@ -1723,7 +1730,7 @@ function! s:TagsOf(w) abort
 endfunction
 function! s:GoDef() abort
   let c = &filetype =~# '^\(c\|cpp\)$'
-  if s:LspHere()
+  if s:LspHere('definition')
     let s:uses_of = s:Word()
     let s:def_at = [bufnr(''), line('.'), col('.')]
     ALEGoToDefinition
@@ -1912,7 +1919,9 @@ function! s:LspFor(ft) abort
     endfor
   endfor
 endfunction
-function! s:LspHere() abort
+" (a:1: for this too, of ALE's names: CMake's server knows no definitions, uses or renaming, pylsp no
+" symbols, and gd, gr and Space cr waited for an answer that did not come)
+function! s:LspHere(...) abort
   call s:LspFor(&filetype)
   if !has_key(s:lsp_on, &filetype) || bufname('') ==# '' || bufname('') =~# '^\a\+://'
     return 0
@@ -1921,7 +1930,15 @@ function! s:LspHere() abort
   " nothing at all)
   for linter in exists('g:loaded_ale') ? ale#linter#Get(&filetype) : []
     if linter.name ==# s:lsp_on[&filetype]
-      return linter.lsp ==# 'tsserver' || ale#lsp_linter#FindProjectRoot(bufnr(''), linter) !=# ''
+      let root = ale#lsp_linter#FindProjectRoot(bufnr(''), linter)
+      let names = ale#lsp_linter#GetLSPLinterMap()
+      for conn in a:0 ? values(ale#lsp#GetConnections()) : []
+        if conn.initialized && conn.root ==# root && get(get(names, conn.id, {}), 'name', '') ==# linter.name
+              \ && !ale#lsp#HasCapability(conn.id, a:1)
+          return 0
+        endif
+      endfor
+      return linter.lsp ==# 'tsserver' || root !=# ''
     endif
   endfor
   return 1
@@ -6105,7 +6122,7 @@ endif
 " with a language server: its references and hover; otherwise the word searched in the project
 " (vim's own gr would start overwriting text) and the man page in a split
 function! s:Refs() abort
-  if s:LspHere()
+  if s:LspHere('references')
     let s:uses_of = s:Word()
     ALEFindReferences
   elseif s:Word() =~# '^\%(\w\|[^\x00-\x7f]\)*\%(\w\|[^\x00-\x7f⁰-₟]\)$'
@@ -6145,8 +6162,16 @@ function! VimzipUses(items, ...) abort
   call s:EditWin()
   call s:Split('silent botright copen ' . max([6, min([12, n + 1])]))
 endfunction
+" (the server has none for it, see autoload/ale/hover.vim: K did nothing at all)
+function! VimzipNoDocs() abort
+  if exists('s:docs_at') && mode() ==# 'n' && s:docs_at[: 2] == [bufnr(''), line('.'), col('.')]
+    call s:Say('No documentation' . (s:docs_at[3] ==# '' ? ' here' : ' for ' . s:docs_at[3]))
+  endif
+  unlet! s:docs_at
+endfunction
 function! s:Docs() abort
-  if s:LspHere()
+  if s:LspHere('hover')
+    let s:docs_at = [bufnr(''), line('.'), col('.'), s:Word()]
     ALEHover
   elseif exists(':Man') == 2
     " (on a blank, :Man stopped at "E471: Argument required", on a { at "E219: Missing {")
@@ -6306,7 +6331,7 @@ function! s:Rename() abort
     call s:Say('No name under the cursor')
     return
   endif
-  if s:LspHere()
+  if s:LspHere('rename')
     let [s:answer, s:not_name] = ['x', '']
     let g:vimzip_renamed = w
     ALERename
@@ -6674,7 +6699,7 @@ endfunction
 " Space ca / Ctrl+.: the language server's quick fixes and refactorings for this place (VSCode's
 " lightbulb), in a menu
 function! s:CodeAction() abort
-  if !s:LspHere()
+  if !s:LspHere('code_actions')
     call s:Say('No quick fixes: they come from a language server (:Lsp)')
     return
   endif
@@ -8121,7 +8146,7 @@ function! s:Peek() abort
     return
   endif
   let [l, c] = [line('.'), min([col('.'), len(getline('.'))])]
-  if s:LspHere() && s:LspAsk('definition', {b, ts -> ts ? ale#lsp#tsserver_message#Definition(b, l, c) : ale#lsp#message#Definition(b, l, c)},
+  if s:LspHere('definition') && s:LspAsk('definition', {b, ts -> ts ? ale#lsp#tsserver_message#Definition(b, l, c) : ale#lsp#message#Definition(b, l, c)},
         \ function('s:PeekLsp', [w, [bufnr(''), l, col('.')]]))
     return
   endif
@@ -8244,7 +8269,7 @@ let s:symbol_kinds = {1: 'file', 2: 'module', 3: 'namespace', 4: 'package', 5: '
       \ 13: 'variable', 14: 'constant', 22: 'enum member', 23: 'struct', 24: 'event', 25: 'operator',
       \ 26: 'type parameter'}
 function! s:Symbols() abort
-  if !s:LspHere()
+  if !s:LspHere('symbol_search')
     call s:Buf('Tags')
     return
   endif
