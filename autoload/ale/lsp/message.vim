@@ -18,7 +18,12 @@ function! ale#lsp#message#Initialize(root_path, options, capabilities) abort
       endif
     endif
   endfor
-  return s:Initialize(a:root_path, a:options, a:capabilities)
+  let message = s:Initialize(a:root_path, a:options, a:capabilities)
+  " (zls looks for the project's symbols in these alone: Space fS found none in Zig)
+  if type(a:root_path) == v:t_string && a:root_path !=# ''
+    let message[2].workspaceFolders = [{'uri': ale#util#ToURI(a:root_path), 'name': fnamemodify(a:root_path, ':t')}]
+  endif
+  return message
 endfunction
 
 " quick fixes asked for with the problems on the line as the server gave them: ALE's lack who said it, and
