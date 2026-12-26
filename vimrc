@@ -7102,8 +7102,9 @@ function! s:ReplaceList(find, with) abort
   let matches = []
   for l in out
     let m = matchlist(l, '^\([^\n]*\)\n\(\d\+\):\(.*\)$')
-    if !empty(m) && stridx(m[3], find) >= 0
-      call add(matches, [substitute(m[1], '^\./', '', ''), str2nr(m[2]), m[3]])
+    let t = empty(m) ? '' : s:Decoded(m[3], s:EncOf([m[3]]))
+    if !empty(m) && stridx(t, find) >= 0
+      call add(matches, [substitute(m[1], '^\./', '', ''), str2nr(m[2]), t])
     endif
   endfor
   if empty(matches)
@@ -7163,6 +7164,21 @@ function! s:ReplaceClose() abort
   close
   call win_gotoid(from)
 endfunction
+" the encoding of a file's lines as readfile() gives them, '' for UTF-8: 한글 written into a CP949 file as
+" UTF-8 left it with both, and c is also the second byte of 똠
+function! s:EncOf(lines) abort
+  if get(a:lines, 0, '') =~# '^\%(\%xff\%xfe\|\%xfe\%xff\)' || strpart(get(a:lines, 0, ''), 0, 2) =~# "^\xff\xfe\\|^\xfe\xff"
+    return 'utf-16'
+  endif
+  let text = join(filter(copy(a:lines), {_, l -> l =~# '[^\x00-\x7f]'}), "\n")
+  if text ==# '' || list2str(str2list(text)) ==# text
+    return ''
+  endif
+  return iconv(iconv(text, 'cp949', 'utf-8'), 'utf-8', 'cp949') ==# text ? 'cp949' : 'latin1'
+endfunction
+function! s:Decoded(text, enc) abort
+  return a:enc =~# '^$\|^utf-16$' ? a:text : iconv(a:text, a:enc, 'utf-8')
+endfunction
 function! s:ReplaceApply() abort
   let [find, with, at] = [b:vimzip_replace.find, b:vimzip_replace.with, b:vimzip_replace.at]
   let todo = {}
@@ -7203,18 +7219,24 @@ function! s:ReplaceApply() abort
       " (one gone since, or not ours to write, is left out: its error stopped the rest half way)
       try
         let lines = readfile(path, 'b')
+        let enc = s:EncOf(lines)
+        if enc ==# 'utf-16' || enc !=# '' && iconv(iconv(with, 'utf-8', enc), enc, 'utf-8') !=# with
+          throw 'encoding'
+        endif
         for l in lnums
           if l <= len(lines)
-            let done += len(split(lines[l - 1], pat, 1)) - 1
+            let t = s:Decoded(lines[l - 1], enc)
+            let done += len(split(t, pat, 1)) - 1
             let was[l - 1] = lines[l - 1]
-            let lines[l - 1] = substitute(lines[l - 1], pat, rep, 'g')
+            let t = substitute(t, pat, rep, 'g')
+            let lines[l - 1] = enc ==# '' ? t : iconv(t, 'utf-8', enc)
           endif
         endfor
         call writefile(lines, path, 'b')
         let kept[path] = {'raw': 1, 'was': was, 'now': lines}
       catch
         let done = before
-        call add(failed, f)
+        call add(failed, f . (v:exception ==# 'encoding' ? ' (' . (enc ==# 'utf-16' ? 'UTF-16: open it first' : 'not in its encoding, ' . toupper(enc)) . ')' : ''))
         continue
       endtry
       if b > 0 && bufloaded(b)
