@@ -2689,7 +2689,7 @@ augroup END
 " fzf
 " (--no-config, here and at each call of rg: one's own ~/.ripgreprc with --heading, --glob or -w in it broke
 " the lists, or nothing was found)
-let $FZF_DEFAULT_COMMAND = 'rg --no-config -j ' . s:jobs . ' --files --hidden --glob "!.git"'
+let s:fzf_command = 'rg --no-config -j ' . s:jobs . ' --files --hidden --glob "!.git"'
 
 " project search: run rg only while there is a query (fzf.vim's :RG greps every line on an empty one)
 function! s:Find(query, bang, ...) abort
@@ -2888,9 +2888,36 @@ let g:fzf_layout = {'window': {'width': 0.9, 'height': 0.8}}
 " bottom, nowhere, and a second Tab took the mark off again; before the user's own options, which win)
 " (but for those that change what fzf gives back: with -1 -0 or --print-query for the shell a list of one
 " opened by itself, and Enter opened nothing)
-let $FZF_DEFAULT_OPTS = trim('--bind=tab:toggle-out ' . $FZF_DEFAULT_OPTS . ' --bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up'
-      \ . ',ctrl-f:preview-page-down,ctrl-b:preview-page-up,shift-down:preview-down,shift-up:preview-up'
-      \ . ' --no-select-1 --no-exit-0 --no-print-query --no-print0 --no-expect --no-header-lines')
+" (Enter waits for the search: a name typed fast and Enter, or both at once over a slow SSH line, opened
+" the first file of the list as it was before, and Space fs closed with nothing)
+" (all this only while a list of vimzip's starts: a shell in F4 had it as well, and one's own fzf and its
+" Ctrl+R there got vimzip's keys and command in place of one's own)
+let s:fzf_own_command = $FZF_DEFAULT_COMMAND
+function! VimzipFzfRun(Run, args) abort
+  let env = environ()
+  let $FZF_DEFAULT_OPTS = trim('--bind=tab:toggle-out,enter:wait+accept ' . $FZF_DEFAULT_OPTS . ' --bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up'
+        \ . ',ctrl-f:preview-page-down,ctrl-b:preview-page-up,shift-down:preview-down,shift-up:preview-up'
+        \ . ' --no-select-1 --no-exit-0 --no-print-query --no-print0 --no-expect --no-header-lines')
+  " (fzf.vim sets the command itself for some lists)
+  if $FZF_DEFAULT_COMMAND ==# s:fzf_own_command
+    let $FZF_DEFAULT_COMMAND = s:fzf_command
+  endif
+  try
+    return call(a:Run, a:args)
+  finally
+    for name in ['FZF_DEFAULT_OPTS', 'FZF_DEFAULT_COMMAND']
+      if has_key(env, name)
+        call setenv(name, env[name])
+      else
+        call setenv(name, v:null)
+      endif
+    endfor
+  endtry
+endfunction
+augroup vimzip_fzf
+  autocmd!
+  autocmd SourcePost */plugin/fzf.vim runtime autoload/fzf.vim
+augroup END
 let g:NERDTreeGitStatusConcealBrackets = 1
 let g:NERDTreeGitStatusShowIgnored = 1
 let g:NERDTreeGitStatusIndicatorMapCustom = {
@@ -4924,7 +4951,7 @@ function! s:PickProject() abort
   call fzf#run(fzf#wrap({'source': s:RecentProjects(), 'sink*': function('s:PickedProject'),
         \ 'options': ['--prompt', 'Project> ', '--print-query', '--expect', 'ctrl-a,ctrl-d,ctrl-e',
         \   '--header', 'Enter open (or a typed path)   Ctrl+a add (a folder tree)   Ctrl+d remove   Ctrl+e edit the list',
-        \   '--bind', 'enter:accept-or-print-query']}))
+        \   '--bind', 'enter:wait+accept-or-print-query']}))
 endfunction
 function! s:PickedProject(lines) abort
   let [query, key] = [get(a:lines, 0, ''), get(a:lines, 1, '')]
@@ -8533,7 +8560,7 @@ function! s:Branches() abort
   call map(rows, '(split(v:val, "\t")[0] ==# current ? "* " : "  ") . v:val')
   call fzf#run(fzf#wrap({'source': rows, 'sink*': function('s:BranchPicked', [rows]),
         \ 'options': ['--prompt', 'Branch> ', '--delimiter', "\t", '--tabstop', '2', '--print-query',
-        \   '--bind', 'enter:accept-or-print-query',
+        \   '--bind', 'enter:wait+accept-or-print-query',
         \   '--header', 'Enter switch (a new name typed: a new branch)   on ' . current]}))
 endfunction
 function! s:BranchPicked(rows, lines) abort
