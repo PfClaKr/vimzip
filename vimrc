@@ -664,6 +664,51 @@ function! s:NotInEncoding(b) abort
   endfor
   return ''
 endfunction
+" a file another program gave its editor and waits for: a commit message, bash's Ctrl+x Ctrl+e, crontab -e,
+" kubectl edit, sudoedit. What is in it when vim ends is run, installed or sent, and with it saved while
+" typing :q! did not cancel that. Known by its name, or by who started vim on a file in a temporary folder
+function! s:Handed(b) abort
+  if getbufvar(a:b, '&filetype') =~# '^\%(gitcommit\|gitrebase\|gitsendemail\|hgcommit\|svn\|jjdescription\)$'
+    return 1
+  endif
+  let is = getbufvar(a:b, 'vimzip_handed', -1)
+  if is < 0
+    let file = fnamemodify(bufname(a:b), ':p')
+    let is = file =~# '/\%(bash-fc[.-]\w\+\|command-line\.fish\|sudoers\.tmp\|\%(passwd\|shadow\|group\|gshadow\)\.edit\|ADD_EDIT\.patch'
+          \ . '\|addp-hunk-edit\.diff\|svn-commit[^/]*\.tmp\|\.#[^/]*\)$\|/sudoers\.d/[^/]*\.tmp$'
+    let top = filter(map([$TMPDIR, '/tmp', '/var/tmp', '/dev/shm', '/private/tmp', '/private/var/tmp'], 'substitute(v:val, "/*$", "/", "")'),
+          \ {_, d -> d !=# '/' && stridx(file, d) == 0})
+    if !is && !empty(top) && file[len(top[0]) :] =~# '^[^/]\+\%(/[^/]\+\)\=$'
+          \ && index(map(v:argv[1 :], 'fnamemodify(v:val, ":t")'), fnamemodify(file, ':t')) >= 0
+      let is = fnamemodify(file, ':t') =~# '^zsh\w\{6}' || $SUDO_COMMAND =~# '^\S*sudoedit\>' || !s:FromShell()
+    endif
+    call setbufvar(a:b, 'vimzip_handed', is)
+  endif
+  return is
+endfunction
+" was vim started by hand, from a shell? (not one running a script, or with -c, a program's command for it)
+function! s:FromShell() abort
+  let [pid, shell] = [getpid(), '^-\=\%(ba\|z\|fi\|da\|a\|k\|mk\|c\|tc\)\=sh$']
+  for _ in range(5)
+    let args = []
+    if isdirectory('/proc/self')
+      silent! let pid = str2nr(split(matchstr(readfile('/proc/' . pid . '/stat')[0], '.*)\zs.*'))[1])
+      silent! let args = split(tr(join(readfile('/proc/' . pid . '/cmdline', 'b'), "\n"), "\n", "\1"), "\1")
+    else
+      let pid = str2nr(system('ps -o ppid= -p ' . pid))
+      let args = split(trim(system('ps -o command= -p ' . pid)))
+    endif
+    let name = fnamemodify(get(args, 0, ''), ':t')
+    if pid <= 1 || name !~# shell
+      return pid <= 1 || name =~# '^\%(nu\|pwsh\|elvish\|xonsh\|sudo\|su\|tmux\|screen\|SCREEN\|script\)\>'
+    elseif get(args, 1, '-') =~# '^[^-]'
+      return 0
+    elseif get(args, 1, '') !~# '^-\w*c$'
+      return 1
+    endif
+  endfor
+  return 1
+endfunction
 " (one argument: in a pause while typing; two: on leaving insert mode)
 function! s:AutoSave(...) abort
   if expand('%') ==# ''
@@ -689,7 +734,7 @@ function! s:AutoSave(...) abort
   endif
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
         \ && (expand('%') !~# '^fugitive://' || expand('%') =~# '^fugitive://.*//[0-3]/')
-        \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !isdirectory(expand('%')) && !s:TooBigToAutoSave()
+        \ && !isdirectory(expand('%')) && !s:Handed(bufnr('')) && !s:TooBigToAutoSave()
     " a failed save says so (no permission, disk full, an encoding that cannot be written):
     " silently the file stayed as it was while the tab looked saved
     try
@@ -3984,8 +4029,9 @@ endfunction
 function! s:NotSaved(b, ...) abort
   let drop = a:0 ? a:1 : ':q!'
   let name = bufname(a:b)
-  if getbufvar(a:b, '&filetype') =~# '^git\%(commit\|rebase\)$'
-    call s:Say('The ' . (getbufvar(a:b, '&filetype') ==# 'gitcommit' ? 'commit message' : 'rebase list')
+  if name !=# '' && s:Handed(a:b)
+    let ft = getbufvar(a:b, '&filetype')
+    call s:Say((ft ==# 'gitrebase' ? 'The rebase list' : ft =~# 'commit$\|^svn$' ? 'The commit message' : fnamemodify(name, ':t'))
           \ . ' is not saved: :wq goes on with it, :q! cancels it', 'WarningMsg')
   elseif name ==# ''
     call s:Say('No write since last change (Ctrl+s to save, ' . drop . ' to discard)', 'ErrorMsg')
@@ -6766,8 +6812,9 @@ endfunction
 " a save that is not the user's (the autosave, :wall before a build): no formatting
 function! s:QuietWrite(cmd) abort
   let s:autosaving = 1
-  " (not a file changed on disk as well, see s:DiskChanged: left out as if it had no changes)
-  let keep = map(filter(getbufinfo({'bufmodified': 1}), 'get(v:val.variables, "vimzip_disk_changed", 0)'), 'v:val.bufnr')
+  " (not a file changed on disk as well, see s:DiskChanged, or one a program waits for: left out as if
+  " it had no changes)
+  let keep = map(filter(getbufinfo({'bufmodified': 1}), 'get(v:val.variables, "vimzip_disk_changed", 0) || v:val.name !=# "" && s:Handed(v:val.bufnr)'), 'v:val.bufnr')
   try
     for b in keep
       call setbufvar(b, '&modified', 0)
