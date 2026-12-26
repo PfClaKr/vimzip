@@ -457,6 +457,10 @@ augroup vimzip_undo
   autocmd BufReadPre * if getfsize(expand('<afile>')) > 67108864 | setlocal noundofile | endif
   autocmd BufReadPost * call s:LongUndo('read')
   autocmd BufWritePre * call s:LongUndo('before')
+  " (a file in an archive: see autoload/vimzip/archive.vim)
+  autocmd BufReadCmd tarfile:///* call vimzip#archive#Read(expand('<amatch>'))
+  autocmd BufWriteCmd tarfile:///* call vimzip#archive#Write(expand('<amatch>'))
+  autocmd BufReadCmd *.tbz2,*.tb2,*.taz call tar#Browse(expand('<amatch>'))
   autocmd BufWritePost * call s:LongUndo('write')
 augroup END
 let &undodir = s:cache . '/undo'
@@ -645,7 +649,7 @@ function! s:AutoSave(...) abort
   if &modified && &buftype ==# '' && (getcwd() ==# '' || isdirectory(expand('%:p')))
     " (its folder deleted: not made again unasked; or a folder of its name there now)
     let f = getbufinfo('%')[0].name
-    let why = isdirectory(f) ? 'a folder has its name now' : !isdirectory(fnamemodify(f, ':h')) ? 'its folder was deleted (Ctrl+s makes it again)' : ''
+    let why = f =~# '^\a\+://' ? '' : isdirectory(f) ? 'a folder has its name now' : !isdirectory(fnamemodify(f, ':h')) ? 'its folder was deleted (Ctrl+s makes it again)' : ''
     if why !=# ''
       if get(b:, 'vimzip_bad_said', '') !=# why
         let b:vimzip_bad_said = why
@@ -717,7 +721,8 @@ endfunction
 " (nor a binary, a program or a picture looked at with :%!xxd: the hex text was saved over it, and :q!
 " did not bring it back)
 function! s:TooBigToAutoSave() abort
-  if !get(b:, 'vimzip_binary', 0) && !&binary && line2byte(line('$') + 1) <= 67108864
+  let archive = expand('%') =~# '^\(tar\|zip\)file://' && vimzip#archive#Big(expand('%'))
+  if !archive && !get(b:, 'vimzip_binary', 0) && !&binary && line2byte(line('$') + 1) <= 67108864
     return 0
   endif
   if !get(b:, 'vimzip_big_said', 0)
@@ -5366,6 +5371,9 @@ function! s:ViewOpen(buf, kind) abort
     augroup END
     return
   endif
+  if bufname(a:buf) =~# '^\(tar\|zip\)file://'
+    call setbufvar(a:buf, 'vimzip_src', vimzip#archive#Copy(bufname(a:buf)))
+  endif
   let b:vimzip_view = a:kind
   setlocal buftype= noswapfile noundofile undolevels=-1 bufhidden= nomodeline
   let &l:filetype = 'vimzip' . a:kind
@@ -6208,6 +6216,9 @@ nnoremap <silent> <leader>cl :<C-u>Lsp<CR>
 
 " a message on one line, cut to the screen's width (a longer one stopped everything at "Press
 " ENTER" on a narrow screen)
+function! VimzipSay(...) abort
+  call call('s:Say', a:000)
+endfunction
 function! s:Say(msg, ...) abort
   " (at least one cell: in a terminal 12 wide or less the cutting never ended)
   let room = max([1, &columns - 12])
