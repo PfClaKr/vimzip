@@ -6724,6 +6724,20 @@ augroup vimzip_format
 augroup END
 " Ctrl+s also formats a file the autosave has already written
 function! s:Save() abort
+  " (in the tree, a list or the help: the file beside it, as VSCode's; "E382: Cannot write" it was)
+  if &buftype !~# '^\%(acwrite\)\=$'
+    let [here, File] = [win_getid(), {n -> n > 0 && getwinvar(n, '&buftype') ==# ''}]
+    let n = File(winnr('#')) ? winnr('#') : get(filter(range(1, winnr('$')), {_, n -> File(n)}), 0, 0)
+    if n > 0
+      call win_gotoid(win_getid(n))
+      try
+        call s:Save()
+      finally
+        call win_gotoid(here)
+      endtry
+    endif
+    return
+  endif
   if &buftype ==# '' && bufname('') ==# ''
     " a new file: asked where (VSCode's Save As; :update stopped at a press-ENTER error)
     let name = trim(input('Save as: ', '', 'file'))
