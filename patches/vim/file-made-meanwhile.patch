@@ -1,0 +1,61 @@
+--- a/src/fileio.c
++++ b/src/fileio.c
+@@ -4464,11 +4464,56 @@
+ 						&& vim_fexists(buf->b_ffname))
+     {
+ 	retval = 1;
+-	mesg = _("W13: Warning: File \"%s\" has been created after editing started");
+ 	buf->b_flags |= BF_NEW_W;
++	n = FALSE;
++#ifdef FEAT_EVAL
++	// FileChangedShell for it too, with v:fcs_reason "created": there was
++	// only the question below, which the next keys typed answered.
++	busy = TRUE;
++	set_vim_var_string(VV_FCS_REASON, (char_u *)"created", 7);
++	set_vim_var_string(VV_FCS_CHOICE, (char_u *)"", 0);
++	++allbuf_lock;
++	n = apply_autocmds(EVENT_FILECHANGEDSHELL,
++				  buf->b_fname, buf->b_fname, FALSE, buf);
++	--allbuf_lock;
++	busy = FALSE;
++	if (n)
++	{
++	    char_u	*s = get_vim_var_str(VV_FCS_CHOICE);
++
++	    if (!bufref_valid(&bufref))
++	    {
++		emsg(_(e_filechangedshell_autocommand_deleted_buffer));
++		return 2;
++	    }
++	    if (STRCMP(s, "reload") == 0)
++		reload = RELOAD_NORMAL;
++	    else if (STRCMP(s, "edit") == 0)
++		reload = RELOAD_DETECT;
++	    else if (STRCMP(s, "ask") == 0)
++		n = FALSE;
++	    else
++	    {
++		// "same": nothing in it to keep, the next write goes over it
++		if (STRCMP(s, "same") == 0
++			&& mch_stat((char *)buf->b_ffname, &st) >= 0)
++		{
++		    buf_store_time(buf, &st, buf->b_ffname);
++		    buf->b_mtime_read = buf->b_mtime;
++		    buf->b_mtime_read_ns = buf->b_mtime_ns;
++		    buf->b_flags &= ~(BF_NEW | BF_NEW_W);
++		}
++		return 2;
++	    }
++	}
++#endif
++	if (!n)
++	{
++	    mesg = _("W13: Warning: File \"%s\" has been created after editing started");
+ #if defined(FEAT_CON_DIALOG) || defined(FEAT_GUI_DIALOG)
+-	can_reload = TRUE;
++	    can_reload = TRUE;
+ #endif
++	}
+     }
+ 
+     if (mesg != NULL)

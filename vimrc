@@ -471,7 +471,7 @@ augroup vimzip_mkdir
 augroup END
 " the folder vim is in deleted and made again (a branch without it and back, a new clone): vim stayed in
 " the deleted one, where nothing could be saved (E212), opened or found, until it was started again
-let s:cwd = getcwd()
+let s:cwd = getcwd() !=# '' ? getcwd() : get(s:, 'cwd', '')
 function! s:CwdBack(...) abort
   let d = getcwd()
   if d !=# ''
@@ -509,6 +509,15 @@ function! s:DiskChanged() abort
     let v:fcs_choice = ''
     call setbufvar(b, 'vimzip_disk_changed', 1)
     let msg = name . ' changed on disk too: not saved by itself (Ctrl+s: keep yours or load that one)'
+  elseif v:fcs_reason ==# 'created'
+    " (a new file open here, made meanwhile by git, a generator, another vim: vim's question was not
+    " even shown and took the next keys typed, and nothing was saved. "created": patches/vim)
+    let v:fcs_choice = !getbufvar(b, '&modified') ? 'edit' : getfsize(fnamemodify(bufname(b), ':p')) == 0 ? 'same' : ''
+    if v:fcs_choice !=# ''
+      return
+    endif
+    call setbufvar(b, 'vimzip_disk_changed', 1)
+    let msg = name . ' was made on disk too: not saved by itself (Ctrl+s: keep yours or load that one)'
   elseif v:fcs_reason ==# 'deleted'
     let v:fcs_choice = ''
     " (once: vim tells of it at every check, and the line covered every other message)
@@ -4326,6 +4335,9 @@ function! s:Explorer() abort
     NERDTreeClose
   elseif g:NERDTree.IsOpen()
     NERDTreeFocus
+  elseif getcwd() ==# ''
+    " (the tree of / opened, and stayed when the folder was back)
+    call s:Say('The folder was deleted: ' . fnamemodify(s:cwd, ':~'), 'WarningMsg')
   elseif &buftype ==# '' && stridx(expand('%:p'), getcwd() . '/') == 0 && filereadable(expand('%:p'))
     " (not a new file not saved yet: NERDTree did not find it and made the project's parent folder
     " the tree's top, or in a new folder did not open at all)
