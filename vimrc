@@ -730,6 +730,9 @@ function! s:AutoSave(...) abort
       if bad !=# '' && !&modified
         call s:Say('Saved ' . expand('%:t'))
       endif
+    catch /E565:/
+      " (while a language server is waited for with Ctrl+x Ctrl+o: a moment later)
+      call s:SaveSoon()
     catch
       echohl ErrorMsg
       echomsg (&modified ? 'Not saved: ' : 'Saved, but: ') . substitute(v:exception, '^Vim(\a\+):', '', '')
