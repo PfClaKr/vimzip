@@ -8,6 +8,7 @@
 #
 #   install.sh             ask
 #   install.sh --yes       no questions: the choices in brackets (also when not run in a terminal)
+#                          run again, those are what is set now
 #   install.sh --uninstall take the links and the rc lines away (~/vimzip and the settings stay)
 set -eu
 D=$(dirname "$(readlink -f "$0")")
@@ -15,7 +16,8 @@ BIN=$HOME/.local/bin
 # (not $XDG_CONFIG_HOME's: vim reads ~/.config/vimzip, and the choices written there went unread)
 CONF=$HOME/.config/vimzip
 case ${SHELL:-} in
-  *zsh) rc=$HOME/.zshrc ;;
+  # (zsh with ZDOTDIR reads none of ~/.zshrc)
+  *zsh) rc=${ZDOTDIR:-$HOME}/.zshrc ;;
   *fish) rc=${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish ;;
   *) rc=$HOME/.bashrc ;;
 esac
@@ -32,16 +34,29 @@ esac
 # an rc file that cannot be written (kept by home-manager or another dotfiles tool, read-only):
 # the install stopped halfway, the links made and no settings written; the lines are shown instead
 rc_ok() { [ ! -e "$rc" ] || [ -w "$rc" ]; }
-# the rc file's lines between the markers taken away (and the 3 lines an older install wrote)
+# a file's lines between two markers taken away (all after the first went, where the last was missing)
+unmark() {
+  awk -v a="$2" -v b="$3" '
+    index($0, a) == 1 { for (i = 1; i <= n; i++) print kept[i]; n = 0; skip = 1 }
+    skip { kept[++n] = $0; if ($0 == b) { skip = 0; n = 0 }; next }
+    { print }
+    END { for (i = 1; i <= n; i++) if (index(kept[i], a) != 1) print kept[i] }
+  ' "$1" > "$1.vimzip-tmp" && cat "$1.vimzip-tmp" > "$1" && rm -f "$1.vimzip-tmp"
+}
+# the rc file's (and the 3 lines an older install wrote)
 unrc() {
   [ -f "$rc" ] && rc_ok || return 0
+  unmark "$rc" '# vimzip start' '# vimzip end'
   awk '
-    /^# vimzip start$/ { skip = 1; next }
-    /^# vimzip end$/ { skip = 0; next }
     /^# vimzip$/ { old = 2; next }
     old > 0 && /^export (PATH|EDITOR)=/ { old--; next }
-    { old = 0 } !skip
+    { old = 0; print }
   ' "$rc" > "$rc.vimzip-tmp" && cat "$rc.vimzip-tmp" > "$rc" && rm -f "$rc.vimzip-tmp"
+}
+# (~/.zshrc too, where it was written before ZDOTDIR counted)
+unrc_all() {
+  unrc
+  [ "$rc" = "$HOME/.zshrc" ] || { _rc=$rc rc=$HOME/.zshrc; unrc; rc=$_rc; }
 }
 # the links that point into this vimzip
 unlink_all() {
@@ -69,7 +84,7 @@ other_vimzip() {
 if [ "$ask" = uninstall ]; then
   unlink_all
   restore
-  unrc
+  unrc_all
   rc_ok || echo "vimzip: $rc cannot be written: take the lines between '# vimzip start' and '# vimzip end' away there"
   echo "vimzip: uninstalled (links and $rc lines). Left: $D, $CONF, ~/.cache/vimzip"
   exit 0
@@ -79,6 +94,10 @@ fi
 choose() {
   _var=$1 _q=$2 _def=$3
   shift 3
+  # (set by hand to one not listed, an agent of one's own: kept)
+  _i=0
+  for _c in "$@"; do [ "${_c%%:*}" != "$_def" ] || _i=1; done
+  [ "$_i" = 1 ] || set -- "$@" "$_def"
   if [ "$ask" = 1 ]; then
     printf '\n%s\n' "$_q"
     _i=1
@@ -112,27 +131,38 @@ yesno() {
 }
 
 # (the choices in brackets, set by the questions below)
-name=vim editor=1 theme=gray pairs=1 format=auto blame=1 ai=auto update=ask
+# Run again: what is set now, not those of a first install, which Enter and --yes went back to
+now() {  # now VAR default: g:vimzip_VAR's last value in the settings, a word or a number as it is
+  _v=
+  [ ! -f "$CONF/vimrc" ] || _v=$(sed -n "s/^[[:space:]]*let g:vimzip_$1 *= *\\('[^':]*'\\|\"[^\":\\\\]*\"\\|[0-9][0-9]*\\) *\\(\".*\\)\\{0,1\\}\$/\\1/p" "$CONF/vimrc" | tail -n 1 | tr -d "'\"")
+  echo "${_v:-$2}"
+}
+yn() { [ "$(now "$1" 1)" = 0 ] && echo n || echo y; }
+name=vim edit=y pairs=$(yn autopairs) blame=$(yn blame) theme=$(now theme gray) ai=$(now ai auto)
+case $(now format_on_save auto) in auto) format=auto ;; 0) format=never ;; *) format=always ;; esac
+case $(now update ask) in 0) update=never ;; auto) update=auto ;; *) update=ask ;; esac
+if [ "$(readlink -f "$BIN/vimzip")" = "$D/vim" ] && [ "$(readlink -f "$BIN/vim")" != "$D/vim" ]; then name=vimzip; fi
+if [ -f "$rc" ] && grep -q '^# vimzip end$' "$rc" && ! grep -q '^\(export\|set -gx\) EDITOR[= ]vim' "$rc"; then edit=n; fi
 [ "$ask" = 1 ] && echo "vimzip setup: Enter keeps the choice in brackets."
-choose name "How do you start it?" vim \
+choose name "How do you start it?" "$name" \
   "vim: in place of vim for you (vim, vi, view, vimdiff)" \
   "vimzip: as the command vimzip; vim stays as it is"
-yesno editor "Do git and other programs open it (EDITOR, VISUAL)?" y
+yesno editor "Do git and other programs open it (EDITOR, VISUAL)?" "$edit"
 set --
-for t in "$D"/themes/*.vim; do
+for t in "$D"/themes/*.vim "$CONF"/themes/*.vim; do
   [ -f "$t" ] && set -- "$@" "$(basename "$t" .vim)"
 done
-choose theme "The status bar's colors (:Theme tries them later)" gray "$@"
-yesno pairs "Close brackets and quotes as you type them?" y
-choose format "Format a file when you save it?" auto \
+choose theme "The status bar's colors (:Theme tries them later)" "$theme" "$@"
+yesno pairs "Close brackets and quotes as you type them?" "$pairs"
+choose format "Format a file when you save it?" "$format" \
   "auto: when the project has the formatter's settings (.clang-format, .prettierrc...)" \
   "always: whenever a formatter for its language is installed" \
   "never: only with Space cf"
-yesno blame "Show who last changed the line (git) at the end of it?" y
-choose ai "The AI agent for Space a" auto \
+yesno blame "Show who last changed the line (git) at the end of it?" "$blame"
+choose ai "The AI agent for Space a" "$ai" \
   "auto: the first installed of claude, codex, gemini, aider, opencode" \
   "claude" "codex" "gemini" "aider" "opencode"
-choose update "Look for a newer vimzip on github.com (once a week, none without a network)?" ask \
+choose update "Look for a newer vimzip on github.com (once a week, none without a network)?" "$update" \
   "ask: say when one is out (:VimzipUpdate gets it)" \
   "auto: download it too; the next vim starts it" \
   "never: nothing is sent (offline, or where connections out are watched)"
@@ -170,7 +200,7 @@ rc_lines() {
   echo "# vimzip end"
 }
 if rc_ok; then
-  unrc
+  unrc_all
   mkdir -p "$(dirname "$rc")"
   rc_lines >> "$rc"
 else
@@ -182,8 +212,7 @@ fi
 mkdir -p "$CONF"
 v=$CONF/vimrc
 if [ -f "$v" ]; then
-  awk '/^" vimzip install start/ { skip = 1; next } /^" vimzip install end$/ { skip = 0; next } !skip' "$v" > "$v.vimzip-tmp"
-  cat "$v.vimzip-tmp" > "$v" && rm -f "$v.vimzip-tmp"
+  unmark "$v" '" vimzip install start' '" vimzip install end'
 fi
 fmt=$(case $format in auto) echo "'auto'" ;; always) echo 1 ;; *) echo 0 ;; esac)
 {
