@@ -7734,13 +7734,18 @@ for s:k in ['<C-/>', '<C-_>']
   execute 'xmap <silent>' s:k 'gc'
   execute 'imap <silent>' s:k '<C-o>gcc'
 endfor
+" (closed folds whole, moved or moved over: one did not move down, and a line went into the next one's middle)
 function! s:MoveLines(first, last, by) abort
-  let to = a:by < 0 ? a:first - 2 : a:last + 1
-  if &modifiable && to >= 0 && to <= line('$')
-    let c = col('.')
-    execute a:first . ',' . a:last . 'move' to
-    call cursor(line('.'), c)
+  let first = foldclosed(a:first) > 0 ? foldclosed(a:first) : a:first
+  let last = max([a:last, foldclosedend(a:last)])
+  let next = a:by < 0 ? first - 1 : last + 1
+  if !&modifiable || next < 1 || next > line('$')
+    return
   endif
+  let to = a:by < 0 ? (foldclosed(next) > 0 ? foldclosed(next) : next) - 1 : max([next, foldclosedend(next)])
+  let [l, c] = [line('.') + (a:by < 0 ? to + 1 - first : to - last), col('.')]
+  execute first . ',' . last . 'move' to
+  call cursor(l, c)
 endfunction
 nnoremap <silent> <M-Up> :<C-u>call <SID>MoveLines(line('.'), line('.'), -1)<CR>
 nnoremap <silent> <M-Down> :<C-u>call <SID>MoveLines(line('.'), line('.'), 1)<CR>
