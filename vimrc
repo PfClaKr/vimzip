@@ -56,6 +56,9 @@ function! s:SessionDir(file) abort
   return name =~# '%' ? substitute(name, '%', '/', 'g') : ''
 endfunction
 
+" (vim --noplugin: an error with each key, what vimzip does is done by its plugins)
+set loadplugins
+
 " built-in packages
 let g:loaded_netrw = 1
 let g:loaded_netrwPlugin = 1
@@ -460,6 +463,10 @@ augroup vimzip_undo
   " (a file in an archive: see autoload/vimzip/archive.vim)
   autocmd BufReadCmd tarfile:///* call vimzip#archive#Read(expand('<amatch>'))
   autocmd BufWriteCmd tarfile:///* call vimzip#archive#Write(expand('<amatch>'))
+  " (by address: see autoload/vimzip/net.vim)
+  autocmd BufReadCmd file://*,http://*,https://*,ftp://*,sftp://*,scp://*,rsync://*,dav://*,davs://* ++nested call vimzip#net#Read(expand('<amatch>'))
+  autocmd FileReadCmd file://*,http://*,https://*,ftp://*,sftp://*,scp://*,rsync://*,dav://*,davs://* call vimzip#net#Put(expand('<amatch>'))
+  autocmd BufWriteCmd ftp://*,sftp://*,scp://*,rsync://*,dav://*,davs://* call vimzip#net#Write(expand('<amatch>'))
   autocmd BufReadCmd *.tbz2,*.tb2,*.taz call tar#Browse(expand('<amatch>'))
   autocmd BufWritePost * call s:LongUndo('write')
 augroup END
@@ -743,12 +750,14 @@ endfunction
 " did not bring it back)
 function! s:TooBigToAutoSave() abort
   let archive = expand('%') =~# '^\(tar\|zip\)file://' && vimzip#archive#Big(expand('%'))
-  if !archive && !get(b:, 'vimzip_binary', 0) && !&binary && line2byte(line('$') + 1) <= 67108864
+  let net = get(b:, 'vimzip_net', 0)
+  if !archive && !net && !get(b:, 'vimzip_binary', 0) && !&binary && line2byte(line('$') + 1) <= 67108864
     return 0
   endif
   if !get(b:, 'vimzip_big_said', 0)
     let b:vimzip_big_said = 1
     let msg = expand('%:t') . (&binary || get(b:, 'vimzip_binary', 0) ? ' is a binary, not saved by itself: Ctrl+s saves it'
+          \ : net ? ' is on another machine, not saved by itself: Ctrl+s saves it'
           \ : ' is too big to save after each change: Ctrl+s saves it')
     call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
   endif
@@ -6794,7 +6803,10 @@ function! s:Save() abort
       update
     else
       silent update
-      call s:Say(printf('"%s" %dL written', expand('%:~:.'), line('$')))
+      " (one on another machine that failed said so)
+      if !&modified
+        call s:Say(printf('"%s" %dL written', expand('%:~:.'), line('$')))
+      endif
     endif
   catch /E45:/
     call s:NotSaved(bufnr(''))
