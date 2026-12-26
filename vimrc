@@ -1835,7 +1835,7 @@ function! s:GoTag() abort
     call s:Say('No definition found: ' . w, 'WarningMsg')
   catch /E16:\|E434/
     " (the file is open, but the line the tags have for it is gone: edited since they were made)
-    if !search('\V\%(\<define\s\+\)\zs' . escape(w, '\') . '\>', 'cw') && !search('\V\<' . escape(w, '\') . '\>', 'cw')
+    if !search('\V\C\%(\<define\s\+\)\zs' . escape(w, '\') . '\>', 'cw') && !search('\V\C\<' . escape(w, '\') . '\>', 'cw')
       redraw  " (one line: with the file's own message it was Press ENTER)
       call s:Say(w . ' is not in ' . expand('%:t') . ' anymore', 'WarningMsg')
     endif
@@ -6475,7 +6475,8 @@ function! s:Rename() abort
   let view = winsaveview()
   let pat = s:NamePat(w, k)
   let n = len(filter(getline(1, '$'), 'v:val =~# pat'))
-  execute 'keeppatterns %s/' . escape(pat, '/') . '/' . escape(new, '/\&~') . '/ge'
+  " ('gdefault' turns the g around: only the first of each line was renamed)
+  execute 'keeppatterns %s/' . escape(pat, '/') . '/\=new/e' . (&gdefault ? '' : 'g')
   call winrestview(view)
   redraw
   call s:Say(printf('Renamed %s to %s on %d line%s', w, new, n, n == 1 ? '' : 's'))
