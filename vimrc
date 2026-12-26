@@ -113,6 +113,31 @@ if get(g:, 'comment_mappings', 1)
 endif
 packadd! editorconfig
 packadd! matchit
+" d% where nothing matches took out the letter under the cursor, >% moved the line: matchit's % is a : command,
+" whose operator goes on. Nothing is done then, as in vim, and a macro stops
+function! s:MatchOp(name, ...) abort
+  let at = getpos('.')
+  call call(a:name, a:000)
+  if getpos('.') == at
+    if mode() =~# "[vV\<C-v>]"
+      execute "normal! \<Esc>"
+    endif
+    call interrupt()
+  elseif v:operator ==# 'd' && mode() ==# 'v' && line('v') != line('.')
+    " (from a { to a } with nothing else on their lines d takes the lines whole: matchit left an empty one)
+    let [a, b] = sort([getpos('v')[1:2], getpos('.')[1:2]], {x, y -> x[0] - y[0]})
+    if strpart(getline(a[0]), 0, a[1] - 1) !~# '\S' && strpart(getline(b[0]), b[1]) !~# '\S'
+      normal! V
+    endif
+  endif
+endfunction
+function! s:MatchOps() abort
+  onoremap <silent> <Plug>(MatchitOperationForward) :<C-u>call <SID>MatchOp('matchit#Match_wrapper', '', 1, 'o')<CR>
+  onoremap <silent> <Plug>(MatchitOperationBackward) :<C-u>call <SID>MatchOp('matchit#Match_wrapper', '', 0, 'o')<CR>
+  onoremap <silent> <Plug>(MatchitOperationMultiBackward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'bW', 'o')<CR>
+  onoremap <silent> <Plug>(MatchitOperationMultiForward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'W', 'o')<CR>
+endfunction
+autocmd SourcePost */plugin/matchit.vim ++once call s:MatchOps()
 
 " Python inside brackets indented as black and VSCode do: one step in, and the closing one under
 " the line that opened it (vim's own: two steps in, the closing one with the last line, so Enter in

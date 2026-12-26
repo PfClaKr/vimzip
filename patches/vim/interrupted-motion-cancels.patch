@@ -1,0 +1,18 @@
+An interrupted : or <Cmd> motion cancels its operator, as a failed one does: the operator ran on, or
+was at least kept as the last change, so . after a d% that matched nothing repeated nothing.
+
+--- a/src/normal.c
++++ b/src/normal.c
+@@ -3218,9 +3218,10 @@
+     else if (cap->oap->op_type != OP_NOP
+ 	    && (cap->oap->start.lnum > curbuf->b_ml.ml_line_count
+ 		|| cap->oap->start.col > ml_get_len(cap->oap->start.lnum)
+-		|| did_emsg
++		|| did_emsg || got_int
+ 	       ))
+-	// The start of the operator has become invalid by the Ex command.
++	// The start of the operator has become invalid by the Ex command,
++	// or the command was interrupted.
+ 	clearopbeep(cap->oap);
+ }
+ 
