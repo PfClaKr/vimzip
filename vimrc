@@ -6700,11 +6700,13 @@ function! s:CodeActionMenu() abort
     return
   endif
   let items = filter(s:actions.items, '!empty(v:val[0])')
+  " (gopls' that show a web page of its own: nothing happened)
+  call filter(items, 'get(v:val[2], "kind", "") !~# ''^\%(source\.\%(assembly\|doc\|freesymbols\|splitPackage\)\|gopls\.doc\.\)''')
   if empty(items)
     call s:Say('No quick fixes here')
     return
   endif
-  let titles = map(copy(items), {i, v -> printf('%d  %s', i + 1, get(v[2], 'title', get(v[2], 'description', '?')))})
+  let titles = map(copy(items), {i, v -> printf('%d  %s', i + 1, substitute(trim(get(v[2], 'title', get(v[2], 'description', '?'))), '\_s\+', ' ', 'g'))})
   call popup_menu(titles, {'title': ' Quick fix  Enter: apply  Esc: close ', 'filter': function('s:PopupMenuKey'), 'callback': function('s:CodeActionPicked'),
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1],
         \ 'pos': 'topleft', 'line': 'cursor+1', 'col': 'cursor', 'maxwidth': &columns - 4})

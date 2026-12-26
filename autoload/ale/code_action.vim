@@ -34,6 +34,30 @@ function! ale#code_action#ApplyChanges(filename, changes, options) abort
   endtry
 endfunction
 
+" a quick fix that makes a file (Rust's module, Go's test): made first, then its text
+let s:GetChanges = funcref('ale#code_action#GetChanges')
+function! ale#code_action#GetChanges(edit) abort
+  if type(a:edit) != v:t_dict || type(get(a:edit, 'documentChanges')) != v:t_list
+    return s:GetChanges(a:edit)
+  endif
+  let made = []
+  for c in filter(copy(a:edit.documentChanges), 'get(v:val, "kind", "") ==# "create"')
+    let file = ale#util#ToResource(c.uri)
+    if !filereadable(file) && !isdirectory(file)
+      call mkdir(fnamemodify(file, ':h'), 'p')
+      call writefile([], file)
+      call add(made, fnamemodify(file, ':~:.'))
+    endif
+  endfor
+  if !empty(made)
+    call s:Say('Made ' . join(made, ', '), 'None')
+    if exists('*ale#Queue')
+      call ale#Queue(300, 'lint_file')
+    endif
+  endif
+  return s:GetChanges(extend({'documentChanges': filter(copy(a:edit.documentChanges), '!has_key(v:val, "kind")')}, a:edit, 'keep'))
+endfunction
+
 let [s:moving, s:moved] = [[], []]
 function! s:NameNow(file) abort
   for [old, new] in s:moved
@@ -83,7 +107,8 @@ function! ale#code_action#HandleCodeAction(code_action, options) abort
     let files = len(a:code_action.changes)
     let said = printf('Renamed in %d place%s%s', n, n == 1 ? '' : 's', files > 1 ? ' in ' . files . ' files' : '')
     if !empty(s:moved)
-      let said .= '; ' . fnamemodify(s:moved[0][0], ':t') . ' is ' . fnamemodify(s:moved[0][1], ':t') . ' now'
+      let how = fnamemodify(s:moved[0][0], ':t') ==# fnamemodify(s:moved[0][1], ':t') ? ':~:.' : ':t'
+      let said .= '; ' . fnamemodify(s:moved[0][0], how) . ' is ' . fnamemodify(s:moved[0][1], how) . ' now'
     endif
     call s:Say(said, 'None')
     let names = map(copy(a:code_action.changes), 's:NameNow(v:val.fileName)')
