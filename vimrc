@@ -6558,7 +6558,9 @@ function! s:Formatter() abort
     if exe ==# ''
       continue
     endif
-    let edition = prog ==# 'rustfmt' ? matchstr(join(readfile(findfile('Cargo.toml', vimzip#file#Up(dir)) ?? '/dev/null'), "\n"), 'edition\s*=\s*"\zs\d\+') : ''
+    " (a workspace's member may leave it to the workspace, edition.workspace = true: 2024's code was an error)
+    let edition = get(filter(map(prog ==# 'rustfmt' ? findfile('Cargo.toml', vimzip#file#Up(dir), -1) : [],
+          \ {_, f -> matchstr(join(readfile(f), "\n"), '\%(^\|\n\)\s*edition\s*=\s*["'']\zs\d\+')}), 'v:val !=# ""'), 0, '')
     let cmd = {'clang-format': [exe, '--assume-filename=' . file],
           \ 'google-java-format': [exe, '-'],
           \ 'ruff': [exe, 'format', '--stdin-filename', file, '-'],
@@ -6580,10 +6582,10 @@ endfunction
 " the settings files of each
 let s:format_files = {'clang-format': ['.clang-format', '_clang-format'],
       \ 'rustfmt': ['rustfmt.toml', '.rustfmt.toml'], 'stylua': ['stylua.toml', '.stylua.toml'], 'taplo': ['.taplo.toml', 'taplo.toml'],
-      \ 'cmake-format': ['.cmake-format', '.cmake-format.py', '.cmake-format.yaml', '.cmake-format.json'],
-      \ 'prettier': ['.prettierrc', '.prettierrc.json', '.prettierrc.yaml', '.prettierrc.yml',
-      \   '.prettierrc.js', '.prettierrc.cjs', '.prettierrc.mjs', '.prettierrc.toml',
-      \   'prettier.config.js', 'prettier.config.cjs', 'prettier.config.mjs']}
+      \ 'cmake-format': ['.cmake-format', '.cmake-format.py', '.cmake-format.yaml', '.cmake-format.json',
+      \   'cmake-format.py', 'cmake-format.json', 'cmake-format.yaml'],
+      \ 'prettier': ['.prettierrc'] + map(['json', 'json5', 'yaml', 'yml', 'toml', 'js', 'cjs', 'mjs', 'ts', 'cts', 'mts'], '".prettierrc." . v:val')
+      \   + map(['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'], '"prettier.config." . v:val')}
 " (rustfmt, stylua and cmake-format look for their settings from the folder vim is in when they are given the
 " text: a project elsewhere was formatted, on every save too, as if it had none)
 function! s:FormatConf(prog, dir, flag) abort
@@ -6615,8 +6617,8 @@ function! s:FormatAsked(prog) abort
   endfor
   " (or a section in the project's own file; ruff's settings are often for its checks only, so its
   " format section)
-  let section = {'ruff': '^\[\(tool\.ruff\.\)\=format\]', 'black': '^\[tool\.black\]', 'prettier': '"prettier"\s*:'}
-  let in = {'prettier': ['package.json'], 'ruff': ['pyproject.toml', 'ruff.toml', '.ruff.toml'], 'black': ['pyproject.toml']}
+  let section = {'ruff': '^\[\(tool\.ruff\.\)\=format\]', 'black': '^\[tool\.black\]', 'prettier': '"prettier"\s*:\|^\s*prettier\s*:'}
+  let in = {'prettier': ['package.json', 'package.yaml'], 'ruff': ['pyproject.toml', 'ruff.toml', '.ruff.toml'], 'black': ['pyproject.toml']}
   for name in get(in, a:prog, [])
     let f = findfile(name, vimzip#file#Up(dir))
     if f !=# '' && match(readfile(f), section[a:prog]) >= 0
@@ -6701,7 +6703,7 @@ function! s:Format(saving, ...) abort
     let upto = strlen(join(lines[: a:2 - 1], "\n"))
     let range = {'clang-format': ['--lines=' . a:1 . ':' . a:2],
           \ 'ruff': ['--range=' . a:1 . '-' . (a:2 + 1)], 'black': ['--line-ranges=' . a:1 . '-' . a:2],
-          \ 'prettier': ['--range-start', strchars(strpart(join(lines, "\n"), 0, before)), '--range-end', strchars(strpart(join(lines, "\n"), 0, upto))]}
+          \ 'prettier': ['--range-start', strutf16len(strpart(join(lines, "\n"), 0, before)), '--range-end', strutf16len(strpart(join(lines, "\n"), 0, upto))]}
     if !has_key(range, prog)
       call s:Say(prog . ' formats whole files only: Space cf without a selection', 'WarningMsg')
       return
