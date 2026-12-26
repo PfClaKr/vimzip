@@ -255,6 +255,14 @@ function! s:DetectIndent() abort
     call vimzip#indent#ClangWidth()
   endif
 endfunction
+" a file read again as another program changed it (git checkout, a formatter), or given another file type: vim
+" loads the type's settings after all this, and 2 spaces became 4, an .editorconfig's tabs spaces
+function! s:IndentAgain() abort
+  call s:DetectIndent()
+  if exists(':EditorConfigReload') == 2 && &buftype ==# ''
+    silent EditorConfigReload
+  endif
+endfunction
 " (a new main.tf: vim took it for TinyFugue's until there was something in it)
 " (PHP's case: a step in from its switch, as PSR-12 has it)
 let g:PHP_vintage_case_default_indent = get(g:, 'PHP_vintage_case_default_indent', 1)
@@ -293,6 +301,13 @@ augroup vimzip_indent
   autocmd FileType,BufReadPost,BufNewFile * call s:KeepIndent()
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
   autocmd BufReadPost * call s:DetectIndent()
+  autocmd BufReadPre * unlet! b:vimzip_indented
+  autocmd BufReadPost,BufNewFile * let b:vimzip_indented = 1
+  autocmd FileType * if exists('b:vimzip_indented') | call s:IndentAgain() | endif
+  autocmd FileType ruby,eruby,haml call s:TagsBack()
+  " (the first time only did vim's own files set these)
+  autocmd FileType jsonc unlet! b:did_ftplugin_jsonc
+  autocmd FileType python setlocal indentkeys-=0#
   autocmd BufNewFile * if &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$' | call vimzip#indent#ClangWidth() | endif
   autocmd FileType c,cpp,cuda,objc,objcpp if &cindent && &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#C()
         \ | let b:undo_indent = get(b:, 'undo_indent', 'setl cin<') . ' | setl inde< cino< | unlet! b:vimzip_cstyle' | endif
@@ -1809,7 +1824,6 @@ function! s:TagsBack() abort
     call gutentags#ctags#init(b:gutentags_root)
   endif
 endfunction
-autocmd FileType ruby,eruby call timer_start(0, {-> s:TagsBack()})
 " (its own looks in the folder's name for wildcards: E220 as a file opened in a template's folder,
 " {{cookiecutter.name}} or x{a,b}, and no tags in one like x[1] or it's)
 let g:gutentags_project_root_finder = 'VimzipTagsRoot'
