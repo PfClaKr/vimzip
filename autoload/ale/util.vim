@@ -7,6 +7,15 @@ function! ale#util#Input(...) abort
   return call('VimzipAleInput', a:000)
 endfunction
 
+let s:Execute = funcref('ale#util#Execute')
+function! ale#util#Execute(expr) abort
+  if a:expr ==# "echom 'No definitions found'"
+    call VimzipNoDefinition()
+  else
+    call s:Execute(a:expr)
+  endif
+endfunction
+
 def! ale#util#LocItemCompare(left: dict<any>, right: dict<any>): number
   if left.bufnr != right.bufnr
     return left.bufnr < right.bufnr ? -1 : 1
@@ -47,4 +56,20 @@ function! ale#util#SetBufferContents(buffer, lines) abort
   let new = getbufvar(a:buffer, '&fileformat') is# 'dos' ? map(copy(a:lines), 'substitute(v:val, ''\r\+$'', '''', '''')') : a:lines
   call VimzipSetLines(a:buffer, new)
   return new
+endfunction
+
+" (gd from btn.tsx to btn.ts, or from util.hpp to util.h, not open: bufnr() said it was this file, and
+" the cursor went to the line of the other file in this one)
+let s:Open = funcref('ale#util#Open')
+function! ale#util#Open(filename, line, column, options) abort
+  if get(a:options, 'open_in', 'current-buffer') isnot# 'current-buffer'
+    return s:Open(a:filename, a:line, a:column, a:options)
+  endif
+  if vimzip#file#Buf(a:filename) == bufnr('')
+    normal! m`
+  else
+    call ale#util#Execute('edit +' . a:line . ' ' . fnameescape(a:filename))
+  endif
+  call cursor(a:line, a:column)
+  normal! zz
 endfunction

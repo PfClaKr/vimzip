@@ -42,8 +42,8 @@ on disk as well (git, another program) is left alone and `Ctrl+s` asks which to 
 - **Code**: errors as you save, go to definition (`gd`, system headers too), completion (`Ctrl+n`
   while typing), rename everywhere (`Space cr`), format the file or the selection (`Space cf`), quick fixes (`Ctrl+.` / `Space
   ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status bar),
-  build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, zig, npm or tsc; errors join the
-  problems)
+  build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, npm, Maven, Gradle, .NET and
+  more; errors join the problems)
 - **Edit**: several places at once: `Ctrl+n` on a word picks it and each `Ctrl+n` more the next one
   (VSCode's `Ctrl+d`), then `c` retypes them all; `Ctrl+/` comments, `Alt+Up` / `Alt+Down` move the
   line or the selection; brackets and quotes close themselves
@@ -109,7 +109,7 @@ the vimrc gives vim's own look.
 
 Language servers give errors, `gd`, `gr`, `K` and completion (`Ctrl+x Ctrl+o`). vimzip uses one
 when it is installed: clangd (C/C++), rust-analyzer, pyright or pylsp (Python), gopls, dart (Dart
-and Flutter), tsserver (TypeScript/JS), lua-language-server, bash-language-server, zls and
+and Flutter), tsserver or TypeScript 7's tsc (TypeScript/JS), lua-language-server, bash-language-server, zls and
 cmake-language-server (CMakeLists.txt). `:Lsp` (or `Space cl`) lists them and turns one on or off;
 `:Lsp rust off` does it directly, and the choice is kept. Defaults can go in the vimrc:
 `let g:vimzip_lsp = {'python': 'pylsp', 'go': 0}`.

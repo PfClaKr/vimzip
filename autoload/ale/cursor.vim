@@ -7,9 +7,23 @@ let s:shown = ''
 function! s:Line() abort
   return join(map(range(1, 60), 'screenstring(&lines - &cmdheight + 1, v:val)'), '')
 endfunction
+" and what vim or a command said: "E486: Pattern not found", "fatal: ..." of a :GMove, the answer of a
+" :pwd were gone within half a second (what is there since before the cursor last moved may go)
+let s:before = ''
+augroup vimzip_told
+  autocmd!
+  autocmd CursorMoved,InsertLeave,BufEnter * let s:before = s:Line()
+augroup END
+function! s:Told() abort
+  let line = s:Line()
+  return line !~# '^\s*$\|^[:/?]' && line !=# s:shown && line !=# s:before
+endfunction
 " what vimzip said stays until the cursor moves: "Not switched: ..." after Space go, "Formatted" after
 " Space cf, were gone before they could be read, on a line with a problem or a name with a type
 function! s:Said() abort
+  if s:Told()
+    return 1
+  endif
   let said = get(g:, 'vimzip_said', [])
   if empty(said) || said[: 2] != [bufnr('')] + getpos('.')[1 : 2]
     return 0
@@ -28,6 +42,7 @@ let s:Truncated = funcref('ale#cursor#TruncatedEcho')
 function! ale#cursor#TruncatedEcho(message) abort
   if !s:Said()
     call s:Truncated(a:message)
+    let s:shown = s:Line()
   endif
 endfunction
 function! ale#cursor#EchoCursorWarning(...) abort

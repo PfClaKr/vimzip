@@ -3,19 +3,35 @@
 set nocompatible
 let &packpath = $VIMZIP . ',' . $VIMRUNTIME
 let &runtimepath = $VIMZIP . ',' . $VIMRUNTIME . ',' . $VIMRUNTIME . '/after'
+" (vim's own files for shell commands under a $TMPDIR with a blank or a quote in its name: not quoted for
+" the shell, and every command failed, E282: searches, formatting, builds. Those go to /tmp)
+if $TMPDIR =~# '[^[:alnum:]/._+,@%=:-]' && !v:vim_did_enter
+  let s:tmpdir = $TMPDIR
+  let $TMPDIR = '/tmp'
+  call tempname()
+  let $TMPDIR = s:tmpdir
+endif
 let s:cache = expand('~/.cache/vimzip')
-for s:d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
-  silent! call mkdir(s:cache . '/' . s:d, 'p')
-endfor
+function! s:CacheDirs() abort
+  for d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
+    silent! call mkdir(s:cache . '/' . d, 'p')
+  endfor
+endfunction
+call s:CacheDirs()
 " a home folder that cannot be written (a container's, a full or read-only disk): errors and Press
 " ENTER at every start and file. Kept in vim's own temporary folder then, until vim closes
 if filewritable(s:cache . '/tags') != 2
   autocmd VimEnter * ++once call timer_start(300, {-> s:Say('~/.cache/vimzip cannot be written: undo history and open tabs are not kept after closing', 'WarningMsg')})
   let s:cache = fnamemodify(tempname(), ':h') . '/cache'
-  for s:d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
-    silent! call mkdir(s:cache . '/' . s:d, 'p')
-  endfor
+  call s:CacheDirs()
 endif
+" ~/.cache emptied while vim runs (to get room back): each save stopped at "E482: Can't create file ...
+" Press ENTER", which took the next key typed, and undo history and the session were not kept
+augroup vimzip_cache
+  autocmd!
+  autocmd BufWritePre,BufReadPre,VimLeavePre * if !isdirectory(s:cache . '/tags') | call s:CacheDirs() | endif
+  autocmd User VimCutOff if !isdirectory(s:cache . '/tags') | call s:CacheDirs() | endif
+augroup END
 " $SHELL naming a shell that is not there (a container started with the host's): the file list, search,
 " git and the terminal all failed
 if !executable(&shell) && !executable(matchstr(&shell, '^\S\+'))
@@ -39,6 +55,9 @@ function! s:SessionDir(file) abort
   let name = fnamemodify(a:file, ':t:r')
   return name =~# '%' ? substitute(name, '%', '/', 'g') : ''
 endfunction
+
+" (vim --noplugin: an error with each key, what vimzip does is done by its plugins)
+set loadplugins
 
 " built-in packages
 let g:loaded_netrw = 1
@@ -84,6 +103,7 @@ function! s:Later() abort
     execute 'runtime!' file
   endfor
   let s:later = []
+  call s:GvNames()
   call s:FastNERDTree()
   if exists('s:session')
     " (see s:Start)
@@ -98,8 +118,45 @@ function! s:Later() abort
   endfor
 endfunction
 packadd! comment
+" (its keys: see autoload/vimzip/comment.vim)
+if get(g:, 'comment_mappings', 1)
+  let g:comment_mappings = 0
+  nnoremap <silent> <expr> gc vimzip#comment#Toggle()
+  xnoremap <silent> <expr> gc vimzip#comment#Toggle()
+  nnoremap <silent> <expr> gcc vimzip#comment#Toggle() . '_'
+  nnoremap <silent> <expr> gC vimzip#comment#Toggle() . '$'
+  for s:k in ['inner', 'outer']
+    execute 'omap' s:k[0] ==# 'i' ? 'ic' : 'ac' '<Plug>(comment-text-object-' . s:k . ')'
+    execute 'xmap' s:k[0] ==# 'i' ? 'ic' : 'ac' '<Plug>(comment-text-object-' . s:k . ')'
+  endfor
+endif
 packadd! editorconfig
 packadd! matchit
+" d% where nothing matches took out the letter under the cursor, >% moved the line: matchit's % is a : command,
+" whose operator goes on. Nothing is done then, as in vim, and a macro stops
+function! s:MatchOp(name, ...) abort
+  let at = getpos('.')
+  call call(a:name, a:000)
+  if getpos('.') == at
+    if mode() =~# "[vV\<C-v>]"
+      execute "normal! \<Esc>"
+    endif
+    call interrupt()
+  elseif v:operator ==# 'd' && mode() ==# 'v' && line('v') != line('.')
+    " (from a { to a } with nothing else on their lines d takes the lines whole: matchit left an empty one)
+    let [a, b] = sort([getpos('v')[1:2], getpos('.')[1:2]], {x, y -> x[0] - y[0]})
+    if strpart(getline(a[0]), 0, a[1] - 1) !~# '\S' && strpart(getline(b[0]), b[1]) !~# '\S'
+      normal! V
+    endif
+  endif
+endfunction
+function! s:MatchOps() abort
+  onoremap <silent> <Plug>(MatchitOperationForward) :<C-u>call <SID>MatchOp('matchit#Match_wrapper', '', 1, 'o')<CR>
+  onoremap <silent> <Plug>(MatchitOperationBackward) :<C-u>call <SID>MatchOp('matchit#Match_wrapper', '', 0, 'o')<CR>
+  onoremap <silent> <Plug>(MatchitOperationMultiBackward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'bW', 'o')<CR>
+  onoremap <silent> <Plug>(MatchitOperationMultiForward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'W', 'o')<CR>
+endfunction
+autocmd SourcePost */plugin/matchit.vim ++once call s:MatchOps()
 
 " Python inside brackets indented as black and VSCode do: one step in, and the closing one under
 " the line that opened it (vim's own: two steps in, the closing one with the last line, so Enter in
@@ -108,10 +165,70 @@ let g:python_indent = {'open_paren': 'shiftwidth()', 'closed_paren_align_last_li
 " Vim script: vim gives up on finding a line's block after 0.1 s, and gg=G on a busy computer indented
 " a tenth of the lines wrongly
 let g:vim_indent = {'searchpair_timeout': 2000}
+" files vim does not know, or takes for something else: they opened as plain text, without colors,
+" indents and comments (before vim's own, whose setfiletype then leaves them)
+let g:tex_flavor = get(g:, 'tex_flavor', 'latex')  " (a chapter without \documentclass was plain TeX)
+function! s:FileType(ft, ...) abort
+  " (a:1: what one of its first lines looks like)
+  if !did_filetype() && (!a:0 || !empty(filter(getline(1, 60), 'v:val =~# a:1')))
+    execute 'setfiletype' a:ft
+  endif
+endfunction
+" settings.json.example: as settings.json
+function! s:FileTypeOf(name) abort
+  if !did_filetype() && fnamemodify(a:name, ':t') =~# '\.\|^[A-Z]'
+    execute 'doautocmd <nomodeline> filetypedetect BufRead' fnameescape(a:name)
+  endif
+endfunction
+" (one with a long licence above its #import was nroff)
+let g:filetype_mm = get(g:, 'filetype_mm', 'objcpp')
+if !v:vim_did_enter  " (once: they are in vim's own group, which reading this again does not clear)
+augroup filetypedetect
+  autocmd BufNewFile,BufRead *.service,*.timer,*.socket call s:FileType('systemd')
+  autocmd BufNewFile,BufRead *.mount,*.automount,*.target,*.path,*.slice,*.network,*.netdev
+        \ call s:FileType('systemd', '^\[\%(Unit\|Mount\|Automount\|Path\|Slice\|Match\|NetDev\|Install\)\]')
+  autocmd BufNewFile,BufRead Podfile,Fastfile,Appfile,Matchfile,Deliverfile,Dangerfile,Guardfile,Berksfile,*.podspec,.pryrc call s:FileType('ruby')
+  autocmd BufNewFile,BufRead *.j2,*.jinja2 call s:FileType('jinja')
+  autocmd BufNewFile,BufRead *.lds,*.ld.S,*.lds.S call s:FileType('ld')
+  autocmd BufNewFile,BufRead *.mdx call s:FileType('markdown')
+  " (one without an #import was Matlab's)
+  autocmd BufNewFile,BufRead *.m call s:FileType('objc', '^\s*@\%(interface\|implementation\|protocol\|class\)\>')
+  autocmd BufNewFile,BufRead *.har call s:FileType('json')
+  autocmd BufNewFile,BufRead *.ndjson call s:FileType('jsonl')
+  autocmd BufNewFile,BufRead *.code-workspace,devcontainer.json call s:FileType('jsonc')
+  autocmd BufNewFile,BufRead poetry.lock call s:FileType('toml')
+  autocmd BufNewFile,BufRead .gemrc call s:FileType('yaml')
+  autocmd BufNewFile,BufRead .flake8,my.cnf,.my.cnf call s:FileType('dosini')
+  autocmd BufNewFile,BufRead *.inf call s:FileType('dosini', '^\[\w[^]]*\]')
+  autocmd BufNewFile,BufRead .xinitrc,.xprofile,.xsession call s:FileType('sh')
+  autocmd BufNewFile,BufRead .eslintignore,.helmignore,.stylelintignore,.gcloudignore call s:FileType('gitignore')
+  autocmd BufNewFile,BufRead Makefile.inc call s:FileType('make')
+  autocmd BufNewFile,BufRead wscript call s:FileType('python')
+  autocmd BufNewFile,BufRead *.gotmpl call s:FileType('template')
+  autocmd BufNewFile,BufRead *.txx,*.tpp,*.metal call s:FileType('cpp')
+  autocmd BufNewFile,BufRead *.cl call s:FileType('opencl', '\<__\=\%(kernel\|global\|local\)\>')
+  " (qmake's; vim took them for IDL)
+  autocmd BufNewFile,BufRead *.pro,*.pri call s:FileType('conf', '^\s*\%(\%(QT\|CONFIG\|SOURCES\|HEADERS\|TEMPLATE\|TARGET\)\s*[-+*]\==\|include(\)')
+  autocmd BufNewFile,BufRead *.xaml,*.launch,*.urdf,*.qrc,*.vcxproj,*.filters,*.props,*.targets,*.nuspec,*.resx,*.config,*.sdf
+        \ call s:FileType('xml', '^\s*<[?!]\=[[:alpha:]-]')
+  autocmd BufNewFile,BufRead *.example,*.sample,*.dist call s:FileTypeOf(expand('<amatch>:r'))
+  autocmd BufRead * if getline(1) =~# '^#!.*\<\%(deno\|bun\|tsx\|ts-node\)\>' | call s:FileType('typescript') | endif
+augroup END
+endif
 filetype plugin indent on
 " (before the colors are first worked out: set later, they were all worked out again)
 set background=dark
 syntax on
+" and colors for those vim has none for, by a language that reads the same; for JSX, whose tags had none
+" (typescriptreact's: JavaScript with tags is a part of it)
+let s:colors_of = {'jsonl': 'json', 'terraform-vars': 'terraform', 'starlark': 'bzl', 'tiltfile': 'bzl', 'razor': 'html',
+      \ 'fsharp': 'ocaml', 'ispc': 'c', 'earthfile': 'dockerfile', 'javascriptreact': 'typescriptreact'}
+augroup vimzip_colors_of
+  autocmd!
+  execute 'autocmd FileType' join(keys(s:colors_of), ',') 'let &l:syntax = s:colors_of[expand("<amatch>")]'
+  autocmd FileType javascript if match(getline(1, 400), '\<\%(from\|require(\)\s*[''"]react\>\|^\s*\%(return (\=\s*\)\=<\%(\a[^<>]*\)\=>') >= 0
+        \ | let &l:syntax = 'typescriptreact' | endif
+augroup END
 
 " ─── basics ──────────────────────────────────────────────────────────────────────────────────────
 " basics
@@ -164,7 +281,9 @@ function! s:DetectIndent() abort
   endfor
   if tabs > spaces
     setlocal noexpandtab
-  elseif spaces > tabs && spaces >= 2
+    return
+  " (one line is enough if it is all there is: Enter gave a tab in a {"a": 1} of two spaces)
+  elseif spaces > tabs && (spaces >= 2 || &filetype !~# '^\%(go\|make\|gitconfig\)$' && (has_key(steps, 2) || has_key(steps, 4)))
     let best = 0
     for n in [2, 4, 3, 8]
       if get(steps, n, 0) > get(steps, best, 0)
@@ -173,11 +292,33 @@ function! s:DetectIndent() abort
     endfor
     if best
       execute 'setlocal expandtab shiftwidth=' . best . ' softtabstop=' . best
+      return
     endif
+  endif
+  " (nothing in it to tell: the project's .clang-format, as in a new file)
+  if tabs == 0 && &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$'
+        \ && findfile('.clang-format', vimzip#file#Up(expand('%:p:h'))) . findfile('_clang-format', vimzip#file#Up(expand('%:p:h'))) !=# ''
+    call vimzip#indent#ClangWidth()
+  endif
+endfunction
+" a file read again as another program changed it (git checkout, a formatter), or given another file type: vim
+" loads the type's settings after all this, and 2 spaces became 4, an .editorconfig's tabs spaces
+function! s:IndentAgain() abort
+  call s:DetectIndent()
+  if exists(':EditorConfigReload') == 2 && &buftype ==# ''
+    silent EditorConfigReload
   endif
 endfunction
 " (a new main.tf: vim took it for TinyFugue's until there was something in it)
+" (PHP's case: a step in from its switch, as PSR-12 has it)
+let g:PHP_vintage_case_default_indent = get(g:, 'PHP_vintage_case_default_indent', 1)
 let g:filetype_tf = get(g:, 'filetype_tf', 'terraform')
+function! s:KeepIndent() abort
+  if &buftype ==# '' && &l:indentexpr ==# '' && !&cindent && !&lisp && !&smartindent && &equalprg ==# ''
+    setlocal indentexpr=vimzip#blocks#Keep() indentkeys=!^F
+    let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<'
+  endif
+endfunction
 augroup vimzip_indent
   autocmd!
   autocmd FileType yaml,ruby call vimzip#indent#Faster(expand('<amatch>'))
@@ -188,14 +329,31 @@ augroup vimzip_indent
   autocmd FileType python if &l:indentexpr =~# '^python#GetIndent(' | setlocal indentexpr=vimzip#indent#Python() | endif
   autocmd FileType html,vue if &l:indentexpr ==# 'HtmlIndent()' | setlocal indentexpr=vimzip#indent#Html() indentkeys+=0=</,0},0),0]
         \ | call vimzip#indent#HtmlTags() | endif
-  autocmd FileType kotlin,swift,dart,scala,java if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
+  autocmd FileType kotlin,swift,dart,scala,java,cs,groovy,solidity,zig,proto,rust,objc,objcpp if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
         \ | setlocal indentexpr=vimzip#indent#Braces() indentkeys+=0),0],0.,0=?.,0=...,0=get(,0=set(
         \ | if &filetype ==# 'java' | setlocal indentkeys+=0+,0=++,0-,0=--,0=throws | endif | endif
   autocmd FileType elixir if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Elixir()
         \ indentkeys=0),0],0},!^F,o,O,0=end,0=else,0=rescue,0=catch,0=after,0=\\|>,=->,0=when
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
+  autocmd FileType r,lua,scss,less,css,ps1,fish,sh,bash,zsh,nix,prisma,dot,cue if &l:indentexpr !~# '^vimzip#' | setlocal indentexpr=vimzip#blocks#Indent()
+        \ indentkeys=0{,0},0),0],!^F,o,O,e,0=end,0=until,0=elseif,0=then,0=and,0=or,0=..
+        \ | if &filetype ==# 'fish' | setlocal indentkeys+=0=else,0=case | endif
+        \ | if &filetype =~# 'sh$' && &filetype !=# 'fish' | setlocal indentkeys=0{,0},0),!^F,o,O,e,0=fi,0=esac,0=done,0=then,0=else,0=elif,0=do,;; | endif
+        \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
+  autocmd FileType sql,rst,yaml,nix if &l:indentexpr !~# '^$\|KeepLines' | let b:vimzip_typed_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
+        \ | setlocal indentexpr=vimzip#blocks#KeepLines() | endif
+  autocmd FileType nix setlocal indentkeys+=0=in,0]
+  autocmd FileType verilog,systemverilog let b:verilog_indent_modules = get(b:, 'verilog_indent_modules', 1)
+  autocmd FileType,BufReadPost,BufNewFile * call s:KeepIndent()
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
   autocmd BufReadPost * call s:DetectIndent()
+  autocmd BufReadPre * unlet! b:vimzip_indented
+  autocmd BufReadPost,BufNewFile * let b:vimzip_indented = 1
+  autocmd FileType * if exists('b:vimzip_indented') | call s:IndentAgain() | endif
+  autocmd FileType ruby,eruby,haml call s:TagsBack()
+  " (the first time only did vim's own files set these)
+  autocmd FileType jsonc unlet! b:did_ftplugin_jsonc
+  autocmd FileType python setlocal indentkeys-=0#
   autocmd BufNewFile * if &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$' | call vimzip#indent#ClangWidth() | endif
   autocmd FileType c,cpp,cuda,objc,objcpp if &cindent && &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#C()
         \ | let b:undo_indent = get(b:, 'undo_indent', 'setl cin<') . ' | setl inde< cino< | unlet! b:vimzip_cstyle' | endif
@@ -205,14 +363,15 @@ augroup vimzip_indent
         \ && expand('<afile>') !~# '^\a\+://' | execute 'normal! g`"' | endif
 augroup END
 set number cursorline signcolumn=yes scrolloff=5 showmatch
-set hidden autoread mouse=a belloff=all splitright splitbelow
+set hidden mouse=a belloff=all splitright splitbelow
 set laststatus=2 noshowmode showcmd noruler
 " (a terminal under 4 lines refuses the tab line: the settings above are kept all the same, and
 " the tab line comes once it is taller)
 silent! set showtabline=2
+let s:tabline_due = &showtabline != 2  " (not when it is one's own choice, set showtabline=0)
 augroup vimzip_tabline
   autocmd!
-  autocmd VimResized * if &showtabline != 2 | silent! set showtabline=2 | endif
+  autocmd VimResized * if s:tabline_due | silent! set showtabline=2 | let s:tabline_due = &showtabline != 2 | endif
 augroup END
 " long lines wrap at word boundaries, continued under their own indent
 set linebreak breakindent breakindentopt=shift:4
@@ -301,6 +460,14 @@ augroup vimzip_undo
   autocmd BufReadPre * if getfsize(expand('<afile>')) > 67108864 | setlocal noundofile | endif
   autocmd BufReadPost * call s:LongUndo('read')
   autocmd BufWritePre * call s:LongUndo('before')
+  " (a file in an archive: see autoload/vimzip/archive.vim)
+  autocmd BufReadCmd tarfile:///* call vimzip#archive#Read(expand('<amatch>'))
+  autocmd BufWriteCmd tarfile:///* call vimzip#archive#Write(expand('<amatch>'))
+  " (by address: see autoload/vimzip/net.vim)
+  autocmd BufReadCmd file://*,http://*,https://*,ftp://*,sftp://*,scp://*,rsync://*,dav://*,davs://* ++nested call vimzip#net#Read(expand('<amatch>'))
+  autocmd FileReadCmd file://*,http://*,https://*,ftp://*,sftp://*,scp://*,rsync://*,dav://*,davs://* call vimzip#net#Put(expand('<amatch>'))
+  autocmd BufWriteCmd ftp://*,sftp://*,scp://*,rsync://*,dav://*,davs://* call vimzip#net#Write(expand('<amatch>'))
+  autocmd BufReadCmd *.tbz2,*.tb2,*.taz call tar#Browse(expand('<amatch>'))
   autocmd BufWritePost * call s:LongUndo('write')
 augroup END
 let &undodir = s:cache . '/undo'
@@ -319,8 +486,30 @@ let &backupdir = s:cache . '/backup//'
 " saving a new file creates its folders, like VSCode
 augroup vimzip_mkdir
   autocmd!
+  autocmd BufWritePre * call s:CwdBack(!get(s:, 'autosaving', 0))
   autocmd BufWritePre * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://' && !isdirectory(expand('<afile>:p:h'))
         \ | call mkdir(expand('<afile>:p:h'), 'p') | endif
+augroup END
+" the folder vim is in deleted and made again (a branch without it and back, a new clone): vim stayed in
+" the deleted one, where nothing could be saved (E212), opened or found, until it was started again
+let s:cwd = getcwd() !=# '' ? getcwd() : get(s:, 'cwd', '')
+function! s:CwdBack(...) abort
+  let d = getcwd()
+  if d !=# ''
+    let s:cwd = d
+    return
+  endif
+  if a:0 && a:1 && !isdirectory(s:cwd)
+    silent! call mkdir(s:cwd, 'p')
+  endif
+  if isdirectory(s:cwd)
+    execute 'silent!' ['cd', 'lcd', 'tcd'][haslocaldir()] fnameescape(s:cwd)
+    call timer_start(100, {-> s:GitRecheck()})
+  endif
+endfunction
+augroup vimzip_cwd
+  autocmd!
+  autocmd VimEnter,DirChanged,FocusGained,CursorHold,CursorHoldI,WinEnter,CmdlineEnter,FileChangedShell * call s:CwdBack()
 augroup END
 " a file changed on disk while it has changes here (another vim, git, a formatter): no question
 " (vim's OK / Load, then "really write? (y/n)"), which the autosave asked on leaving vim's window
@@ -328,6 +517,7 @@ augroup END
 " the autosave leaves the file alone, and Ctrl+s asks which to keep. Changed and not edited here:
 " read again, as 'autoread' does.
 function! s:DiskChanged() abort
+  call s:CwdBack()
   let b = str2nr(expand('<abuf>'))
   let name = fnamemodify(bufname(b), ':~:.')
   if v:fcs_reason ==# 'conflict' && !getbufvar(b, 'vimzip_disk_changed', 0) && s:DiskSame(b)
@@ -336,10 +526,24 @@ function! s:DiskChanged() abort
     " ("same": patches/vim, no "really write?" at the next save)
     let v:fcs_choice = 'same'
     return
+  elseif v:fcs_reason ==# 'conflict' && s:DiskIsMine(b)
+    " (:w !sudo tee %, or another vim that saved the same: it stayed "not saved", and :qa stopped at it)
+    let v:fcs_choice = 'reload'
+    call vimzip#reread#Before(b)
+    return
   elseif v:fcs_reason ==# 'conflict'
     let v:fcs_choice = ''
     call setbufvar(b, 'vimzip_disk_changed', 1)
     let msg = name . ' changed on disk too: not saved by itself (Ctrl+s: keep yours or load that one)'
+  elseif v:fcs_reason ==# 'created'
+    " (a new file open here, made meanwhile by git, a generator, another vim: vim's question was not
+    " even shown and took the next keys typed, and nothing was saved. "created": patches/vim)
+    let v:fcs_choice = !getbufvar(b, '&modified') ? 'edit' : getfsize(fnamemodify(bufname(b), ':p')) == 0 ? 'same' : ''
+    if v:fcs_choice !=# ''
+      return
+    endif
+    call setbufvar(b, 'vimzip_disk_changed', 1)
+    let msg = name . ' was made on disk too: not saved by itself (Ctrl+s: keep yours or load that one)'
   elseif v:fcs_reason ==# 'deleted'
     let v:fcs_choice = ''
     " (once: vim tells of it at every check, and the line covered every other message)
@@ -349,11 +553,36 @@ function! s:DiskChanged() abort
     call setbufvar(b, 'vimzip_disk_gone', 1)
     let msg = name . ' was deleted on disk (saving writes it again)'
   else
-    let v:fcs_choice = v:fcs_reason =~# '^\(changed\|mode\)$' && !getbufvar(b, '&modified') ? 'reload' : ''
+    " (another time only, touch or a checkout there and back: the next save asked "really write to it
+    " (y/n)?" while typing)
+    let v:fcs_choice = v:fcs_reason ==# 'time' ? 'same' : v:fcs_reason !~# '^\(changed\|mode\)$' || getbufvar(b, '&modified') ? ''
+          \ : s:DiskOther(b) ? 'edit' : 'reload'
+    if v:fcs_choice =~# '^\%(edit\|reload\)$'
+      call vimzip#reread#Before(b)
+    endif
     return
   endif
   " (shown once vim may draw: not from inside the check)
   call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
+endfunction
+" whether it has other line ends or another encoding now (dos2unix, a formatter, a git checkout): vim
+" reads a changed file as the one it had, with a ^M at each line's end or its Hangul broken, and the
+" next save wrote the old ones back, or both mixed
+function! s:DiskOther(b) abort
+  let f = fnamemodify(bufname(a:b), ':p')
+  if getbufvar(a:b, '&binary') || !filereadable(f) || getfsize(f) > 3000000
+    return 0
+  endif
+  let [lines, dos] = [readfile(f, 'b'), getbufvar(a:b, '&fileformat') ==# 'dos']
+  let last = len(lines) > 1 && lines[-1] ==# '' ? -2 : -1
+  if !empty(lines) && (len(lines) > 1 || lines[0] !=# '')
+        \ && (match(lines[: last], dos ? '[^\r]$\|^$' : '\%(\r\)\@1<!$') >= 0) == dos
+    return 1
+  endif
+  " (all ASCII is all right in each)
+  let text = join(filter(lines, {_, l -> l =~# '[^\x00-\x7f]'}), "\n")
+  let utf8 = getbufvar(a:b, '&fileencoding') =~# '^\(utf-8\)\=$'
+  return text !=# '' && getbufvar(a:b, '&fileencoding') !~# '^ucs\|^utf-\(16\|32\)' && (list2str(str2list(text)) ==# text) != utf8
 endfunction
 " what the file was on disk when it was read or written here: [time, size, mode, its text's sum (not of
 " a big one: read again for it at each save)], to tell a file changed from one only touched
@@ -367,6 +596,18 @@ function! s:DiskNote(b, stat) abort
     call setbufvar(a:b, 'vimzip_disk_note', a:stat + [a:stat[1] < 300000 && filereadable(f) ? sha256(join(readfile(f, 'b'), "\n")) : ''])
   endif
 endfunction
+function! s:DiskIsMine(b) abort
+  let f = fnamemodify(bufname(a:b), ':p')
+  let [enc, end] = [getbufvar(a:b, '&fileencoding'), {'dos': "\r\n", 'mac': "\r"}->get(getbufvar(a:b, '&fileformat'), "\n")]
+  if !filereadable(f) || getfsize(f) > 20000000 || getbufvar(a:b, '&bomb') || enc =~? '^\%(ucs\|utf-\=\%(16\|32\)\)'
+    return 0
+  endif
+  let text = join(getbufline(a:b, 1, '$'), end)
+  let text = enc ==# '' || enc ==? &encoding ? text : iconv(text, &encoding, enc)
+  " (tee ends the last line always)
+  let ends = getbufvar(a:b, '&endofline') || getbufvar(a:b, '&fixendofline') ? [end] : ['', end]
+  return index(map(ends, 'text . v:val'), join(readfile(f, 'b'), "\n")) >= 0
+endfunction
 function! s:DiskSame(b) abort
   let f = fnamemodify(bufname(a:b), ':p')
   let [note, now] = [getbufvar(a:b, 'vimzip_disk_note', []), s:DiskStat(f)]
@@ -377,8 +618,13 @@ function! s:DiskSame(b) abort
 endfunction
 augroup vimzip_disk
   autocmd!
+  " ('autoread' reads it again without asking s:DiskChanged; big ones, a log, are left to it)
+  autocmd BufReadPost * if getfsize(expand('<afile>:p')) > 3000000 | setlocal autoread | endif
   autocmd FileChangedShell * call s:DiskChanged()
+  autocmd FileChangedShellPost * if exists('*vimzip#reread#After') | call vimzip#reread#After(str2nr(expand('<abuf>'))) | endif
   autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed b:vimzip_disk_gone b:vimzip_disk_note
+  autocmd BufReadPost * let b:vimzip_was_file = 1
+  autocmd BufReadPost * let b:vimzip_binary = &buftype ==# '' && match(getline(1, 50), "\n") >= 0
   autocmd BufReadPost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://'
         \ | call timer_start(200, function({b, stat, _ -> s:DiskNote(b, stat)}, [str2nr(expand('<abuf>')), s:DiskStat(expand('<afile>:p'))])) | endif
   autocmd BufWritePost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://' && !&modified
@@ -423,6 +669,23 @@ function! s:AutoSave(...) abort
     call s:KeepUnnamed(bufnr(''))
     return
   endif
+  call s:CwdBack()
+  if &modified && &buftype ==# '' && (getcwd() ==# '' || isdirectory(expand('%:p')))
+    " (its folder deleted: not made again unasked; or a folder of its name there now)
+    let f = getbufinfo('%')[0].name
+    let why = f =~# '^\a\+://' ? '' : isdirectory(f) ? 'a folder has its name now' : !isdirectory(fnamemodify(f, ':h')) ? 'its folder was deleted (Ctrl+s makes it again)' : ''
+    if why !=# ''
+      if get(b:, 'vimzip_bad_said', '') !=# why
+        let b:vimzip_bad_said = why
+        call s:Say('Not saved: ' . why, 'WarningMsg')
+      endif
+      return
+    endif
+  endif
+  " (:w! that failed leaves 'readonly' off: E505 after each edit, and twice at :qa)
+  if &modified && &buftype ==# '' && !&readonly && filereadable(expand('%:p')) && !filewritable(expand('%:p'))
+    setlocal readonly
+  endif
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
         \ && (expand('%') !~# '^fugitive://' || expand('%') =~# '^fugitive://.*//[0-3]/')
         \ && &filetype !~# '^\(gitcommit\|gitrebase\)$' && !isdirectory(expand('%')) && !s:TooBigToAutoSave()
@@ -442,6 +705,7 @@ function! s:AutoSave(...) abort
         let b:vimzip_bad_said = bad
         return
       endif
+      let bad = get(b:, 'vimzip_bad_said', '')
       unlet! b:vimzip_bad_said
       let s:autosaving = 1
       " (a file with thousands of problems: ALE took seconds after each save, vim frozen meanwhile,
@@ -462,6 +726,9 @@ function! s:AutoSave(...) abort
       " to the first and the last line)
       silent lockmarks update
       let b:vimzip_lint_due = a:0 == 1
+      if bad !=# '' && !&modified
+        call s:Say('Saved ' . expand('%:t'))
+      endif
     catch
       echohl ErrorMsg
       echomsg (&modified ? 'Not saved: ' : 'Saved, but: ') . substitute(v:exception, '^Vim(\a\+):', '', '')
@@ -479,13 +746,19 @@ function! s:AutoSave(...) abort
 endfunction
 " a file of more than 64 MB (a log, a dump): saved with Ctrl+s, not after each change, which froze
 " vim for seconds each time (3 s for 260 MB); said once
+" (nor a binary, a program or a picture looked at with :%!xxd: the hex text was saved over it, and :q!
+" did not bring it back)
 function! s:TooBigToAutoSave() abort
-  if line2byte(line('$') + 1) <= 67108864
+  let archive = expand('%') =~# '^\(tar\|zip\)file://' && vimzip#archive#Big(expand('%'))
+  let net = get(b:, 'vimzip_net', 0)
+  if !archive && !net && !get(b:, 'vimzip_binary', 0) && !&binary && line2byte(line('$') + 1) <= 67108864
     return 0
   endif
   if !get(b:, 'vimzip_big_said', 0)
     let b:vimzip_big_said = 1
-    let msg = expand('%:t') . ' is too big to save after each change: Ctrl+s saves it'
+    let msg = expand('%:t') . (&binary || get(b:, 'vimzip_binary', 0) ? ' is a binary, not saved by itself: Ctrl+s saves it'
+          \ : net ? ' is on another machine, not saved by itself: Ctrl+s saves it'
+          \ : ' is too big to save after each change: Ctrl+s saves it')
     call timer_start(0, {-> s:Say(msg, 'WarningMsg')})
   endif
   return 1
@@ -526,6 +799,20 @@ function! s:UndoDue(...) abort
       call s:LongUndo('write', expand('%:p'))
     endif
   endif
+endfunction
+" the terminal closed, an SSH connection cut: what was typed in the last second, not saved yet, was lost,
+" and every window's column (patches/vim: vim has let go of the texts by VimLeavePre)
+function! s:CutOff() abort
+  for b in getbufinfo({'bufmodified': 1})
+    if b.bufnr == bufnr('')
+      silent! call s:AutoSave(1)
+      silent! call s:UndoDue()
+    elseif !empty(b.windows)
+      silent! call win_execute(b.windows[0], 'call s:AutoSave(1) | call s:UndoDue()')
+    endif
+  endfor
+  silent! call s:SessionSave()
+  unlet! s:session
 endfunction
 function! s:TypingDone(left) abort
   if get(b:, 'vimzip_undo_due', 0)
@@ -639,11 +926,49 @@ function! s:CheckShown(...) abort
   endif
 endfunction
 call timer_start(2000, function('s:CheckShown'), {'repeat': -1})
+" a file moved with :GMove or :GRename: vim keeps a buffer of the old name (:saveas), whose tab opened
+" an empty new file
+function! s:OldName(name, ...) abort
+  if a:name !=# '' && a:name !~# '^\a\+://' && !filereadable(a:name) && !isdirectory(a:name)
+    for b in filter(getbufinfo({'buflisted': 1}), 'v:val.name ==# a:name && !v:val.loaded && !v:val.changed')
+      execute 'silent! bwipeout' b.bufnr
+    endfor
+  endif
+endfunction
+" a buffer given a name, Ctrl+s in a new file or :saveas: it had no symbols of its project (gd, Space ft), and
+" one saved as lib.js from lib.py was still Python
+function! s:NewName(b, old, ...) abort
+  if bufnr('') != a:b || &buftype !=# '' || expand('%') =~# '^\a\+://\|^$' || expand('%:p') ==# a:old
+    return
+  endif
+  if a:old !=# '' && fnamemodify(a:old, ':e') !=# expand('%:e')
+    silent! call ale#lsp#CloseDocument(a:b)
+    silent filetype detect
+  elseif a:old !=# ''
+    silent! call ale#lsp#CloseDocument(a:b)
+  endif
+  if fnamemodify(a:old, ':h') !=# expand('%:p:h')
+    unlet! b:gutentags_files b:gutentags_root
+    setlocal tags<
+  endif
+  silent! call gutentags#setup_gutentags()
+  if exists('b:gutentags_files') && !&modified && filereadable(expand('%:p'))
+    execute 'silent! doautocmd <nomodeline> gutentags_buffer_' . a:b 'BufWritePost' fnameescape(expand('%:p'))
+  endif
+endfunction
 augroup vimzip_autosave
   autocmd!
+  autocmd BufFilePre * let s:old_name = expand('%:p')
+  " (:w name in a buffer without one is no BufFilePost)
+  autocmd BufWritePost * if !exists('b:vimzip_indented') && &buftype ==# '' && str2nr(expand('<abuf>')) == bufnr('')
+        \ | call s:IndentAgain() | let b:vimzip_indented = 1 | call timer_start(0, function('s:NewName', [bufnr(''), ''])) | endif
+  autocmd BufFilePost * if &buftype ==# '' && str2nr(expand('<abuf>')) == bufnr('') | let b:vimzip_indented = 1
+        \ | call timer_start(0, function('s:NewName', [bufnr(''), get(s:, 'old_name', '')])) | endif
+  autocmd BufFilePre * if &buftype ==# '' | call timer_start(0, function('s:OldName', [expand('%:p')])) | endif
   " ++nested: the write must fire BufWritePost, or linting, git signs and tags never see the save
   autocmd InsertLeave * ++nested call s:AutoSave(0, 1)
   autocmd FocusLost,BufLeave * ++nested call s:AutoSave()
+  autocmd User VimCutOff call s:CutOff()
   autocmd InsertLeave * call s:TypingDone(0)
   autocmd BufLeave,VimLeavePre * call s:TypingDone(1)
   autocmd BufFilePost,BufWritePost,BufDelete,BufWipeout * call s:DropUnnamed(str2nr(expand('<abuf>')))
@@ -719,9 +1044,29 @@ endif
 " use the terminal's own background so its edge padding blends in (no side bars in fullscreen)
 augroup vimzip_bg
   autocmd!
+  autocmd ColorSchemePre * if v:vim_did_enter | let s:own_hl = s:OwnHl() | endif
+  autocmd ColorScheme * if exists('s:own_hl') | call s:BackHl(remove(s:, 'own_hl')) | endif
   autocmd ColorScheme * for s:g in ['Normal', 'NonText', 'EndOfBuffer', 'SignColumn', 'LineNr', 'FoldColumn']
         \ | execute 'highlight' s:g 'ctermbg=NONE guibg=NONE' | endfor
 augroup END
+" another colorscheme (or 'background') while files are open cleared what syntax files and plugins had
+" set, not the scheme: the problems' signs and underlines, bold and italic in Markdown, until the file
+" was opened again. Those the new scheme leaves cleared are put back
+function! s:OwnHl() abort
+  let [own, name] = [[], '']
+  for l in split(execute('verbose highlight'), "\n")
+    if l =~# '^\S'
+      let name = matchstr(l, '^\S\+')
+    elseif name !=# '' && l =~# '^\s*Last set from ' && l !~# '/\%(colors\|themes\)/[^/]*$'
+      call extend(own, filter(hlget(name), '!has_key(v:val, "cleared")'))
+      let name = ''
+    endif
+  endfor
+  return own
+endfunction
+function! s:BackHl(own) abort
+  call hlset(filter(a:own, {_, h -> has_key(get(hlget(h.name), 0, {'cleared': 1}), 'cleared')}))
+endfunction
 function! s:Highlights() abort
   highlight VimzipTreeIgnored ctermfg=242 guifg=#666666
   highlight VimzipBlame ctermfg=243 guifg=#767676 cterm=italic gui=italic
@@ -1054,8 +1399,8 @@ let s:cmake_later = []  " (files opened while vim starts: looked at once it has,
 function! s:CMakeRoot(file) abort
   " the topmost folder with a CMakeLists.txt, up to the git work tree's root
   let dir = fnamemodify(a:file, ':p:h')
-  let git = finddir('.git', dir . ';')
-  let git = git !=# '' ? git : findfile('.git', dir . ';')
+  let git = finddir('.git', vimzip#file#Up(dir))
+  let git = git !=# '' ? git : findfile('.git', vimzip#file#Up(dir))
   let stop = git !=# '' ? fnamemodify(git, ':p:h:h') : '/'
   let found = ''
   while 1
@@ -1082,8 +1427,8 @@ function! s:CMake(buf) abort
   if root ==# ''
     " no CMake: a project without a compile_commands.json gets its folders with headers as include
     " paths (clangd found none at all, ALE's checks only an include/ at the root)
-    let git = finddir('.git', fnamemodify(file, ':h') . ';')
-    let git = git !=# '' ? git : findfile('.git', fnamemodify(file, ':h') . ';')
+    let git = finddir('.git', vimzip#file#Up(fnamemodify(file, ':h')))
+    let git = git !=# '' ? git : findfile('.git', vimzip#file#Up(fnamemodify(file, ':h')))
     let root = git !=# '' ? fnamemodify(git, ':p:h:h') : stridx(file, getcwd() . '/') == 0 ? getcwd() : ''
     if root ==# '' || root ==# expand('~')
       return
@@ -1228,6 +1573,13 @@ function! s:CMakeDone(root, dir, status) abort
   endfor
   " a clangd started before this has the old flags: it starts again with the new ones
   silent! ALEStopLSP clangd
+  " (ALE stops none that has not answered yet, as here right after the first file opened: a second one
+  " ran next to it, with the memory of one)
+  if exists('*ale#lsp#GetConnections')
+    for id in filter(keys(ale#lsp#GetConnections()), 'v:val =~# "clangd[^/]*:/"')
+      call ale#lsp#Stop(id)
+    endfor
+  endif
   for b in again
     silent! call ale#Queue(0, 'lint_file', b)
   endfor
@@ -1236,7 +1588,7 @@ endfunction
 " as include paths, one entry per source folder (clangd and ALE use it for the folder's other files)
 function! s:GuessJob(root, dir) abort
   let out = tempname()
-  return job_start(['rg', '--files', '--sort', 'path', '-t', 'c', '-t', 'cpp', '-t', 'h', a:root], {'in_io': 'null', 'err_io': 'null',
+  return job_start(['rg', '--no-config', '--files', '--sort', 'path', '-t', 'c', '-t', 'cpp', '-t', 'h', a:root], {'in_io': 'null', 'err_io': 'null',
         \ 'out_io': 'file', 'out_name': out, 'exit_cb': {_ -> s:Guessed(a:root, a:dir, out)}})
 endfunction
 function! s:Guessed(root, dir, out) abort
@@ -1254,7 +1606,7 @@ function! s:Guessed(root, dir, out) abort
   endif
 endfunction
 function! s:GuessIncludes(root, dir, ...) abort
-  let db = vimzip#cproj#Guess(a:root, a:0 ? a:1 : systemlist('rg --files -t c -t cpp -t h ' . shellescape(a:root)))
+  let db = vimzip#cproj#Guess(a:root, a:0 ? a:1 : systemlist('rg --no-config --files -t c -t cpp -t h ' . shellescape(a:root)))
   if empty(db)
     return 0
   endif
@@ -1320,12 +1672,12 @@ function! s:CppHeader() abort
   if expand('<afile>:e') !=# 'h' || &buftype !=# '' || file =~# '^/usr/'
     return
   endif
-  let git = finddir('.git', fnamemodify(file, ':h') . ';')
+  let git = finddir('.git', vimzip#file#Up(fnamemodify(file, ':h')))
   let root = git !=# '' ? fnamemodify(git, ':p:h:h') : fnamemodify(file, ':h')
   if !has_key(s:cpp_project, root)
     let n = {}
     for ext in ['c', 'cpp']
-      let n[ext] = len(systemlist('rg --files -t ' . ext . ' -g "!*.h" ' . shellescape(root) . ' | head -n 5000'))
+      let n[ext] = len(systemlist('rg --no-config --files -t ' . ext . ' -g "!*.h" ' . shellescape(root) . ' | head -n 5000'))
     endfor
     let s:cpp_project[root] = n.cpp > n.c
   endif
@@ -1396,10 +1748,26 @@ endfunction
 
 " go to definition: the language server, else project tags, else (C/C++) included system headers;
 " on an #include line, that file
+" of tags with one name, those in the language of this file (their places in the list)
+let s:kin = [['c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx', 'inl', 'ipp', 'm', 'mm', 'cu', 'ino', 'tpp', 'txx', 'cppm', 'ixx', 'c++', 'h++', 'cuh', 'C', 'H'],
+      \ ['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'vue', 'svelte', 'astro', 'es6'], ['py', 'pyi', 'pyx', 'pyw', 'pxd'],
+      \ ['java', 'kt', 'kts', 'scala', 'groovy', 'gradle'], ['sh', 'bash', 'zsh', ''], ['ml', 'mli'], ['ex', 'exs'],
+      \ ['erl', 'hrl'], ['clj', 'cljs', 'cljc'], ['fs', 'fsi', 'fsx']]
+function! s:OwnTags(tags) abort
+  let ext = expand('%:e')
+  let kin = get(filter(copy(s:kin), 'index(v:val, ext) >= 0'), 0, [ext])
+  return filter(range(len(a:tags)), {_, i -> index(kin, fnamemodify(a:tags[i].filename, ':e')) >= 0})
+endfunction
+" the definitions the tags have of a name (Ruby's a.val = 1 calls val=)
+function! s:TagsOf(w) abort
+  let tags = taglist('^\V' . escape(a:w, '\') . '\$', expand('%:p'))
+  return empty(tags) && &filetype ==# 'ruby' ? taglist('^\V' . escape(a:w, '\') . '=\$', expand('%:p')) : tags
+endfunction
 function! s:GoDef() abort
   let c = &filetype =~# '^\(c\|cpp\)$'
-  if s:LspHere()
-    let s:uses_of = expand('<cword>')
+  if s:LspHere('definition')
+    let s:uses_of = s:Word()
+    let s:def_at = [bufnr(''), line('.'), col('.')]
     ALEGoToDefinition
     return
   endif
@@ -1411,7 +1779,20 @@ function! s:GoDef() abort
       return
     endif
   endif
-  let w = expand('<cword>')
+  call s:GoTag()
+endfunction
+" (the server knows of none: an import it could not find, a file it has not read. ALE's line for that was
+" gone at once, under the server's next answer; the project's tags may have it)
+function! VimzipNoDefinition() abort
+  if exists('s:def_at') && remove(s:, 'def_at') == [bufnr(''), line('.'), col('.')] && mode() ==# 'n'
+    call s:GoTag()
+  else
+    call s:Say('No definition found', 'WarningMsg')
+  endif
+endfunction
+function! s:GoTag() abort
+  let c = &filetype =~# '^\(c\|cpp\)$'
+  let w = s:Word()
   if w ==# '' | return | endif
   " (on punctuation: no name; :tjump took a quote for a comment, E73, and | for the next command)
   if w !~# '\k'
@@ -1419,15 +1800,31 @@ function! s:GoDef() abort
     return
   endif
   " (the word as it is, not a pattern: in Lisp *x* and a.b are words, and *x* was not found)
-  let tags = taglist('^\V' . escape(w, '\') . '\$')
+  let tags = s:TagsOf(w)
+  let w = empty(tags) ? w : tags[0].name
   if empty(tags) && !(c && s:SysTags())
+    " (no tags for this file, outside git or with no name: vim's own gd, in the file)
+    let at = getpos('.')[1 : 2]
+    if empty(tagfiles()) || bufname('') ==# '' || bufname('') =~# '^\a\+://'
+      silent! keepjumps normal! gd
+      nohlsearch
+      if getpos('.')[1 : 2] != at
+        let to = getpos('.')
+        call cursor(at)
+        normal! m'
+        call cursor(to[1], to[2])
+        return
+      endif
+    endif
     call s:Say('No definition found: ' . w, 'WarningMsg')
     return
   endif
   try
     " (quietly with one place to go: "E435: Couldn't find tag, just guessing!" and Press ENTER, for a
     " definition edited since the tags were made, although it was found)
-    execute (len(tags) == 1 ? 'silent' : '') 'tjump' w
+    " (nor asking which, when the others are of other languages)
+    let own = s:OwnTags(tags)
+    execute len(own) == 1 && len(tags) > 1 ? 'silent ' . (own[0] + 1) . 'tag' : len(tags) == 1 ? 'silent tjump' : 'tjump' w
     " (on the name: vim goes to the line's start, and gr or K next was about its "int")
     call search('\V\C\%(\<\|\k\@<!\)' . escape(w, '\') . '\%(\>\|\k\@!\)', 'c', line('.'))
   catch /E426\|E433/
@@ -1453,7 +1850,7 @@ let s:servers = [
   \ ['go', 'Go', ['go'], [['gopls', 'gopls', 'go install golang.org/x/tools/gopls@latest']]],
   \ ['dart', 'Dart/Flutter', ['dart'], [['analysis_server', 'dart', 'install the Dart or Flutter SDK']]],
   \ ['typescript', 'TypeScript/JS', ['typescript', 'javascript', 'typescriptreact', 'javascriptreact'],
-  \   [['tsserver', 'tsserver', 'npm install -g typescript']]],
+  \   [['tsserver', 'tsserver', 'npm install -g typescript'], ['tsc', 'tsc', 'npm install -g typescript']]],
   \ ['lua', 'Lua', ['lua'], [['lua_language_server', 'lua-language-server', 'install lua-language-server']]],
   \ ['bash', 'Bash', ['sh'], [['language_server', 'bash-language-server', 'npm install -g bash-language-server']]],
   \ ['zig', 'Zig', ['zig'], [['zls', 'zls', 'install zls']]],
@@ -1476,13 +1873,63 @@ function! s:CMakeLsp() abort
         \ 'project_root': function('s:CMakeLspRoot'),
         \ 'initialization_options': {b -> {'buildDirectory': s:CMakeBuildDir(b)}}})
 endfunction
+" TypeScript 7, which npm install -g typescript now brings, has no tsserver: its tsc is a language server
+" itself (and ALE has no linter for it), so nothing knew TypeScript or JavaScript any more. The project's
+" own typescript comes first, as in VSCode with "use workspace version"
+function! s:TsServer() abort
+  let up = vimzip#file#Up(index(['typescript', 'javascript', 'typescriptreact', 'javascriptreact'], &filetype) >= 0 ? expand('%:p:h') : getcwd())
+  for own in finddir('.yarn/sdks/typescript', up, -1)[: 0] + finddir('node_modules/typescript', up, -1)[: 0]
+    if filereadable(own . '/lib/tsserver.js')
+      return 'tsserver'
+    elseif filereadable(own . '/bin/tsc')
+      return 'tsc'
+    endif
+  endfor
+  return s:Installed('tsserver') ? 'tsserver' : s:Ts7(exepath('tsc')) ? 'tsc' : ''
+endfunction
+function! s:Ts7(tsc) abort
+  if a:tsc ==# ''
+    return 0
+  endif
+  let real = resolve(a:tsc)
+  " (a script of pnpm's, volta's: asked)
+  return real =~# '/typescript/bin/tsc$' ? !filereadable(real[: -8] . 'lib/tsserver.js')
+        \ : str2nr(matchstr(system(shellescape(a:tsc) . ' --version'), '\d\+')) >= 7
+endfunction
+function! s:TscRoot(buffer) abort
+  let up = vimzip#file#Up(fnamemodify(bufname(a:buffer), ':p:h'))
+  let git = finddir('.git', up)
+  let git = git ==# '' ? findfile('.git', up) : git
+  let root = git ==# '' ? '' : fnamemodify(git, ':p:s?/$??:h')
+  if root ==# '' || resolve(root) ==# resolve($HOME)
+    let conf = findfile('tsconfig.json', up)
+    let conf = conf ==# '' ? findfile('package.json', up) : conf
+    let root = conf ==# '' ? '' : fnamemodify(conf, ':p:h')
+  endif
+  return root
+endfunction
+function! s:TscLsp() abort
+  for ft in ['typescript', 'javascript']
+    silent! call ale#linter#Define(ft, {'name': 'tsc', 'lsp': 'stdio',
+          \ 'executable': {b -> ale#path#FindExecutable(b, 'typescript_tsc', ['node_modules/.bin/tsc'])},
+          \ 'command': '%e --lsp --stdio',
+          \ 'initialization_options': {'vimzip_ts': 1, 'userPreferences': {'useAliasesForRenames': v:false, 'providePrefixAndSuffixTextForRename': v:false}},
+          \ 'language': {b -> getbufvar(b, '&filetype')},
+          \ 'project_root': function('s:TscRoot')})
+  endfor
+endfunction
+let g:ale_typescript_tsc_executable = get(g:, 'ale_typescript_tsc_executable', 'tsc')
+let g:ale_typescript_tsc_use_global = get(g:, 'ale_typescript_tsc_use_global', 0)
 augroup vimzip_cmake_lsp
   autocmd!
+  autocmd FileType typescript,javascript,typescriptreact,javascriptreact ++once call s:TscLsp()
   autocmd FileType cmake ++once call s:CMakeLsp()
 augroup END
 " plain checkers in place of a server that is off, or next to one (s:also); ALE skips missing ones
 let s:checkers = {'c': ['cc'], 'cpp': ['cc'], 'sh': ['shellcheck'], 'python': ['ruff', 'flake8'],
   \ 'go': ['gofmt', 'govet'], 'rust': ['cargo', 'rustc'], 'lua': ['luacheck'], 'typescript': ['eslint'], 'javascript': ['eslint']}
+" (a file ESLint is set not to look at is no problem in it: a warning on the first line of each)
+let g:ale_javascript_eslint_suppress_eslintignore = get(g:, 'ale_javascript_eslint_suppress_eslintignore', 1)
 let s:also = {'python': ['ruff'], 'typescript': ['eslint'], 'javascript': ['eslint']}
 let s:lsp_file = expand('~/.config/vimzip/lsp.json')
 let s:lsp_on = {}  " filetype: the ALE linter of its server, while on
@@ -1506,13 +1953,16 @@ function! s:Installed(prog) abort
 endfunction
 " [on/off/missing, program (or how to install), ALE linter]; :Lsp choices win over g:vimzip_lsp
 function! s:LspState(lang) abort
-  let want = get(extend(copy(get(g:, 'vimzip_lsp', {})), s:LspSaved()), a:lang[0], -1)
+  " (let g:vimzip_lsp = 0: none of them)
+  let set = get(g:, 'vimzip_lsp', {})
+  let want = get(extend(type(set) == v:t_dict ? copy(set) : {a:lang[0]: set}, s:LspSaved()), a:lang[0], -1)
   let servers = copy(a:lang[3])
   if type(want) == v:t_string  " a server by name: let g:vimzip_lsp = {'python': 'pylsp'}
     call filter(servers, 'v:val[0] ==# want')
     let want = 1
   endif
-  let found = filter(copy(servers), 's:Installed(v:val[1])')
+  let ts = a:lang[0] ==# 'typescript' ? s:TsServer() : ''
+  let found = filter(copy(servers), a:lang[0] ==# 'typescript' ? 'v:val[0] ==# ts' : 's:Installed(v:val[1])')
   if empty(found)
     return ['missing', get(servers, 0, a:lang[3][0])[2], '']
   endif
@@ -1553,9 +2003,34 @@ function! s:LspFor(ft) abort
     endfor
   endfor
 endfunction
-function! s:LspHere() abort
+" (a:1: for this too, of ALE's names: CMake's server knows no definitions, uses or renaming, pylsp no
+" symbols, and gd, gr and Space cr waited for an answer that did not come)
+function! s:LspHere(...) abort
   call s:LspFor(&filetype)
-  return has_key(s:lsp_on, &filetype)
+  if !has_key(s:lsp_on, &filetype) || bufname('') ==# '' || bufname('') =~# '^\a\+://'
+    return 0
+  endif
+  " (a file its server is not started for, as one with no name yet or a commit's: gd, gr and K did
+  " nothing at all)
+  for linter in exists('g:loaded_ale') ? ale#linter#Get(&filetype) : []
+    if linter.name ==# s:lsp_on[&filetype]
+      let root = ale#lsp_linter#FindProjectRoot(bufnr(''), linter)
+      " (one that does not run, see autoload/ale/lsp.vim)
+      let exe = ale#linter#GetExecutable(bufnr(''), linter)
+      if type(exe) == v:t_string && ale#lsp#Broken(exe . ':' . root)
+        return 0
+      endif
+      let names = ale#lsp_linter#GetLSPLinterMap()
+      for conn in a:0 ? values(ale#lsp#GetConnections()) : []
+        if conn.initialized && conn.root ==# root && get(get(names, conn.id, {}), 'name', '') ==# linter.name
+              \ && !ale#lsp#HasCapability(conn.id, a:1)
+          return 0
+        endif
+      endfor
+      return linter.lsp ==# 'tsserver' || root !=# ''
+    endif
+  endfor
+  return 1
 endfunction
 " the server's completion on Ctrl+x Ctrl+o
 function! s:LspOmni(buf) abort
@@ -1565,6 +2040,35 @@ function! s:LspOmni(buf) abort
     call setbufvar(a:buf, '&omnifunc', '')
   endif
 endfunction
+" Python's server looked for modules in the file's own folder, where no pyproject.toml or the like says
+" where the project begins: "from lib import x" in scripts/run.py was a problem ("could not be resolved"),
+" gd and renaming did not reach the rest. The git repository's top, or vim's folder, is it (as VSCode's
+" open folder is; not the home folder: it would read all of it)
+function! VimzipPythonRoot(buffer) abort
+  let root = ale#python#FindProjectRootIni(a:buffer)
+  let dir = fnamemodify(bufname(a:buffer), ':p:h')
+  if root ==# ''
+    let git = finddir('.git', vimzip#file#Up(dir))
+    let git = git ==# '' ? findfile('.git', vimzip#file#Up(dir)) : git
+    let root = git !=# '' ? fnamemodify(git, ':p:s?/$??:h') : ''
+    if (root ==# '' || resolve(root) ==# resolve($HOME)) && stridx(dir . '/', getcwd() . '/') == 0
+      let root = getcwd()
+    endif
+  endif
+  return root ==# '' || root ==# '/' || resolve(root) ==# resolve($HOME) ? ale#python#FindProjectRoot(a:buffer) : resolve(root)
+endfunction
+" (ALE took the folder above a Dart project's: all the projects next to it were read, and gd failed until
+" they were; and "." for a file outside one)
+function! s:DartRoot(buffer) abort
+  let up = vimzip#file#Up(fnamemodify(bufname(a:buffer), ':p:h'))
+  let specs = map(findfile('pubspec.yaml', up, -1), 'fnamemodify(v:val, ":p")')
+  " (a member of a pub workspace: the workspace)
+  let i = !empty(specs) && match(readfile(specs[0]), '^resolution:\s*workspace') >= 0
+        \ ? indexof(specs, {_, f -> match(readfile(f), '^workspace:') >= 0}) : 0
+  return empty(specs) ? '' : fnamemodify(specs[max([0, i])], ':h')
+endfunction
+let g:ale_root = extend({'analysis_server': function('s:DartRoot'), 'pyright': function('VimzipPythonRoot'), 'pylsp': function('VimzipPythonRoot')},
+      \ type(get(g:, 'ale_root', {})) == v:t_dict ? get(g:, 'ale_root', {}) : {})
 let g:ale_rust_ignore_secondary_spans = 1  " (what an error refers to was an error of its own)
 augroup vimzip_lsp
   autocmd!
@@ -1597,6 +2101,7 @@ function! s:LspSet(id, ...) abort
   call mkdir(fnamemodify(s:lsp_file, ':h'), 'p')
   call writefile([json_encode(saved)], s:lsp_file)
   call s:LspSetup()
+  call ale#lsp#Again()
   if !on && linter !=# ''
     execute 'silent! ALEStopLSP!' linter
   endif
@@ -1640,35 +2145,34 @@ command! -nargs=* -complete=customlist,VimzipLspComplete Lsp
 let g:gutentags_cache_dir = s:cache . '/tags'
 " index only source files (huge projects also skip test dirs): LLVM 474 MB -> 140 MB of tags
 let g:gutentags_file_list_command = 'vimzip-files'
+let g:gutentags_ctags_executable = 'vimzip-tags'
 " (nor the names ctags makes up for the nameless, which completion then offered: anonymousObjecta4e9f68e0105)
 let g:gutentags_ctags_extra_args = ['--extras=-{anonymous}']
-" gutentags hands a saved file's path to a shell script inside quotes: a ' in the name broke the
-" script (the project's tags stopped updating) and a $ named another file. Those files wait for the
-" next full index (which reads the file list from a file, see autoload/gutentags/ctags.vim), but in
-" them too the project's symbols are there: Space ft was empty in $id.tsx
-function! VimzipTagsName(path) abort
-  return a:path !~# '[''"$`\\]'
-endfunction
+" (its shell script takes a \ in the project's folder as an escape: no symbols are kept there)
 function! VimzipTagsFor(path) abort
-  if !VimzipTagsName(a:path)
-    try
-      let b:gutentags_root = gutentags#get_project_root(fnamemodify(a:path, ':h'))
-    catch /^gutentags/
-      return 0
-    endtry
-    return VimzipTagsName(b:gutentags_root)
-  endif
-  return 1
+  try
+    return stridx(gutentags#get_project_root(fnamemodify(a:path, ':h')), '\') < 0
+  catch /^gutentags/
+    return 0
+  endtry
 endfunction
 let g:gutentags_init_user_func = 'VimzipTagsFor'
+" (Ruby's own settings take the option back when a file is read again, after a git checkout or :e:
+" gd and Space ft had no symbols from then on)
+function! s:TagsBack() abort
+  let file = get(get(b:, 'gutentags_files', {}), 'ctags', '')
+  if file !=# '' && stridx(&l:tags, g:gutentags_cache_dir) < 0
+    call gutentags#ctags#init(b:gutentags_root)
+  endif
+endfunction
 " (its own looks in the folder's name for wildcards: E220 as a file opened in a template's folder,
-" {{cookiecutter.name}} or x{a,b}, and no tags in one like x[1])
+" {{cookiecutter.name}} or x{a,b}, and no tags in one like x[1] or it's)
 let g:gutentags_project_root_finder = 'VimzipTagsRoot'
 function! VimzipTagsRoot(path) abort
   let dir = a:path
-  while dir =~# '[][{}*?]'
+  while dir =~# '[][{}*?''"$`,;]'
     for m in g:gutentags_project_root
-      if !empty(glob(escape(dir, '[]*?{}\') . '/' . m, 1))
+      if isdirectory(dir . '/' . m) || filereadable(dir . '/' . m)
         return dir
       endif
     endfor
@@ -2172,20 +2676,22 @@ augroup END
 
 " ─── search ──────────────────────────────────────────────────────────────────────────────────────
 " fzf
-let $FZF_DEFAULT_COMMAND = 'rg -j ' . s:jobs . ' --files --hidden --glob "!.git"'
+" (--no-config, here and at each call of rg: one's own ~/.ripgreprc with --heading, --glob or -w in it broke
+" the lists, or nothing was found)
+let $FZF_DEFAULT_COMMAND = 'rg --no-config -j ' . s:jobs . ' --files --hidden --glob "!.git"'
 
 " project search: run rg only while there is a query (fzf.vim's :RG greps every line on an empty one)
 function! s:Find(query, bang, ...) abort
   " a:1: match the text as typed (no regex)
   " a:2: a name in the code, in its own case (gr on cart listed every Cart too)
   let name = get(a:, 2, 0)
-  let rg = 'rg -j ' . s:jobs . ' --column --line-number --no-heading --color=always ' . (name ? '--case-sensitive' : '--smart-case') . ' --hidden --glob "!.git" '
+  let rg = 'rg --no-config -j ' . s:jobs . ' --column --line-number --no-heading --color=always ' . (name ? '--case-sensitive' : '--smart-case') . ' --hidden --glob "!.git" '
   " a query that is no valid regex (foo( or a[i), or that finds nothing as one ($name, call(1, 2)):
   " found as typed. (rg's 2 is also a folder it may not read, with all the rest found.) By sh, as fzf
   " runs it in the user's own shell: fish knows no { }, and nothing was found.
   let reload = 'sh -c ''[ -n "$1" ] || exit 0; ' . (get(a:, 1, 0) ? ''
         \ : rg . '-- "$1" 2>/dev/null; case $? in 0) exit;; 1) case $1 in *[!A-Za-z0-9_]*);; *) exit;; esac;; '
-        \ . '*) rg -q -- "$1" /dev/null 2>/dev/null; [ $? = 2 ] || exit 0;; esac; ')
+        \ . '*) rg --no-config -q -- "$1" /dev/null 2>/dev/null; [ $? = 2 ] || exit 0;; esac; ')
         \ . rg . '-F -- "$1" 2>/dev/null; :'' sh {q}'
   call fzf#vim#grep(':', fzf#vim#with_preview({'options': ['--disabled', '--query', a:query,
     \ '--prompt', name ? 'Uses> ' : 'Find> ', '--bind', 'start:reload:' . reload, '--bind', 'change:reload:' . reload]}), a:bang)
@@ -2205,13 +2711,13 @@ function! s:Tags(query, bang) abort
   let files = map(tagfiles(), 'fnamemodify(v:val, ":p")')
   if empty(files)
     " (fzf.vim asked to write a tags file in the project)
-    call s:Say(!VimzipTagsName(getcwd()) ? 'No symbols: none are kept in a folder with '' " $ ` or \ in its name'
+    call s:Say(getcwd() =~# '\\' ? 'No symbols: none are kept in a folder with \ in its name'
           \ : gutentags#inprogress() == [] ? 'No symbols: they are kept for projects (folders with git)'
           \ : 'The project''s symbols are still being read: again in a moment', 'WarningMsg')
     return
   endif
   " (in a folder of the project: the others' from there, ../web/app.js)
-  let git = finddir('.git', getcwd() . ';') ?? findfile('.git', getcwd() . ';')
+  let git = finddir('.git', vimzip#file#Up(getcwd())) ?? findfile('.git', vimzip#file#Up(getcwd()))
   let root = git ==# '' ? '' : fnamemodify(git, ':p:s?/$??:h')
   let up = root !=# '' && stridx(getcwd(), root . '/') == 0 ? repeat('../', len(split(getcwd()[len(root) :], '/'))) : ''
   let list = 'LC_ALL=C awk ' . s:Sh('/^!/ { next } /^(__anon|[Aa]nonymous[A-Za-z]*)[0-9a-f]+\t/ { next } '
@@ -2336,6 +2842,28 @@ let g:tagbar_map_togglepause = ''
 " which ctags alone takes seconds to read
 let g:tagbar_ctags_bin = $VIMZIP . '/bin/vimzip-ctags'
 let g:tagbar_file_size_limit = 3000000
+" % between {% if %}, {% else %} and {% endif %} (Jinja, Django), {{#if}} and {{/if}} (Handlebars)
+function! s:MatchTags() abort
+  " (if and for by themselves: with a \1 in the end, % on an else found nothing)
+  let own = &filetype =~# 'handlebars\|mustache'
+        \ ? join(map(['if', 'unless', 'each', 'with'], {_, w -> '{{\~\=#\s*' . w . '\>:{{\~\=\s*else\>:{{\~\=/\s*' . w . '\>'}), ',')
+        \   . ',{{\~\=[#^]>\=\s*\(\%(if\|unless\|each\|with\)\>\)\@![[:alnum:]_.-]\+:{{\~\=/'
+        \ : join(map(['if', 'for'], {_, w -> '{%[-+]\=\s*' . w . '\>:{%[-+]\=\s*\%(elif\|else\|empty\)\>:{%[-+]\=\s*end' . w . '\>'}), ',')
+        \   . ',{%[-+]\=\s*\(block\|macro\|call\|filter\|with\|raw\|trans\|autoescape\|blocktrans\|comment\|ifchanged\)\>:{%[-+]\=\s*end\1\>'
+  if stridx(get(b:, 'match_words', ''), own) < 0
+    let b:match_words = own . (get(b:, 'match_words', '') ==# '' ? '' : ',' . b:match_words)
+  endif
+endfunction
+augroup vimzip_match
+  autocmd!
+  autocmd FileType jinja,htmldjango,*handlebars*,*mustache* call s:MatchTags()
+augroup END
+augroup vimzip_kinds
+  autocmd!
+  autocmd SourcePre */tagbar/autoload/tagbar.vim ++once call vimzip#outline#Kinds()
+  " (a moment later: a new terminal is an empty file first)
+  autocmd BufEnter,FileType,BufWritePost * if exists('t:tagbar_buf_name') | call timer_start(0, {-> vimzip#outline#None()}) | endif
+augroup END
 " fzf preview beside the list, or above it when it would be under 40 columns wide (a narrow screen)
 let g:fzf_preview_window = ['right,50%,<40(up,50%)', 'ctrl-/']
 " the same keys as in the tree, the problems and a peeked definition: Enter opens, Ctrl+v beside,
@@ -2347,8 +2875,11 @@ let g:fzf_layout = {'window': {'width': 0.9, 'height': 0.8}}
 " a page, Shift+Up / Down a line (the mouse wheel over it works too)
 " (Tab marks a result and goes on to the next, upwards: fzf's goes down, from the first, at the
 " bottom, nowhere, and a second Tab took the mark off again; before the user's own options, which win)
+" (but for those that change what fzf gives back: with -1 -0 or --print-query for the shell a list of one
+" opened by itself, and Enter opened nothing)
 let $FZF_DEFAULT_OPTS = trim('--bind=tab:toggle-out ' . $FZF_DEFAULT_OPTS . ' --bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up'
-      \ . ',ctrl-f:preview-page-down,ctrl-b:preview-page-up,shift-down:preview-down,shift-up:preview-up')
+      \ . ',ctrl-f:preview-page-down,ctrl-b:preview-page-up,shift-down:preview-down,shift-up:preview-up'
+      \ . ' --no-select-1 --no-exit-0 --no-print-query --no-print0 --no-expect --no-header-lines')
 let g:NERDTreeGitStatusConcealBrackets = 1
 let g:NERDTreeGitStatusShowIgnored = 1
 let g:NERDTreeGitStatusIndicatorMapCustom = {
@@ -2498,6 +3029,33 @@ endfunction
 " and for a folder looked for every file right in it: one from a folder further down came up empty
 " under a path that is not there, and saving it made a second file)
 function! s:TreeMoveTo(node, old, new) abort
+  let failed = s:MoveWith(a:old, a:new, {-> a:node.rename(a:new)})
+  if failed < 0
+    return
+  endif
+  let g:NERDTreeOldSortOrder = []
+  call b:NERDTree.root.refresh()
+  call NERDTreeRender()
+  call a:node.putCursorHere(1, 0)
+  call s:BarRefresh()
+  redraw!
+  if failed
+    call s:Say(s:Count(failed, 'open file') . ' kept under the old name', 'WarningMsg')
+  endif
+endfunction
+" a module renamed by the language server (Rust's: mod util; is util.rs), see autoload/ale/code_action.vim
+function! VimzipMoveFile(old, new) abort
+  if filereadable(a:new) || isdirectory(a:new)
+    call s:Say('Not renamed: ' . fnamemodify(a:new, ':~:.') . ' is there already', 'WarningMsg')
+    return 0
+  endif
+  call mkdir(fnamemodify(a:new, ':h'), 'p')
+  let ok = s:MoveWith(a:old, a:new, {-> rename(a:old, a:new) ? execute('throw "it could not be renamed"') : 0}) >= 0
+  call s:BarRefresh()
+  return ok
+endfunction
+" (how many open files could not follow; -1: not moved)
+function! s:MoveWith(old, new, Move) abort
   let bufs = filter(getbufinfo(), {_, b -> (b.name ==# a:old || stridx(b.name, a:old . '/') == 0) && getbufvar(b.bufnr, '&buftype') ==# ''})
   " (not read yet, a tab of the last session: read now, or vim holds the file under its new name for
   " another one, and refuses to save it)
@@ -2508,10 +3066,10 @@ function! s:TreeMoveTo(node, old, new) abort
   endfor
   redraw
   try
-    call a:node.rename(a:new)
+    call a:Move()
   catch
     call s:Say('Not moved: ' . (v:exception =~# '^NERDTree' ? fnamemodify(a:old, ':~:.') : v:exception), 'ErrorMsg')
-    return
+    return -1
   endtry
   let failed = 0
   for b in bufs
@@ -2521,15 +3079,7 @@ function! s:TreeMoveTo(node, old, new) abort
       let failed += 1
     endtry
   endfor
-  let g:NERDTreeOldSortOrder = []
-  call b:NERDTree.root.refresh()
-  call NERDTreeRender()
-  call a:node.putCursorHere(1, 0)
-  call s:BarRefresh()
-  redraw!
-  if failed
-    call s:Say(s:Count(failed, 'open file') . ' kept under the old name', 'WarningMsg')
-  endif
+  return failed
 endfunction
 function! s:BufMoved(b, new) abort
   let b = a:b.bufnr
@@ -2563,7 +3113,10 @@ function! s:BufMoved(b, new) abort
       if !edited && readblob(a:new) != bytes
         call writefile(bytes, a:new)
         call win_execute(w, 'noautocmd setlocal nomodified fileencoding=' . enc)
+        let ar = &g:autoread
+        set autoread
         execute 'silent! noautocmd checktime' b
+        let &g:autoread = ar
       endif
     endif
     if a:b.loaded
@@ -2971,11 +3524,17 @@ let s:languages = {'c': 'C', 'cpp': 'C++', 'python': 'Python', 'sh': 'Shell Scri
   \ 'zsh': 'Shell Script', 'make': 'Makefile', 'cmake': 'CMake', 'markdown': 'Markdown', 'vim': 'Vim Script',
   \ 'json': 'JSON', 'yaml': 'YAML', 'javascript': 'JavaScript', 'typescript': 'TypeScript', 'go': 'Go',
   \ 'rust': 'Rust', 'java': 'Java', 'lua': 'Lua', 'html': 'HTML', 'css': 'CSS', 'xml': 'XML', 'sql': 'SQL',
-  \ 'dockerfile': 'Dockerfile', 'gitcommit': 'Git Commit', 'gitignore': 'Ignore', 'text': 'Plain Text',
+  \ 'dockerfile': 'Dockerfile', 'gitcommit': 'Git Commit', 'gitrebase': 'Git Rebase', 'gitignore': 'Ignore', 'text': 'Plain Text',
   \ 'cs': 'C#', 'php': 'PHP', 'typescriptreact': 'TypeScript JSX', 'javascriptreact': 'JavaScript JSX',
   \ 'objc': 'Objective-C', 'objcpp': 'Objective-C++', 'cuda': 'CUDA C++', 'toml': 'TOML', 'scss': 'SCSS',
   \ 'dosini': 'Ini', 'tex': 'LaTeX', 'gitconfig': 'Git Config', 'jsonc': 'JSON with Comments',
-  \ 'vimzipimage': 'Image', 'vimzippdf': 'PDF'}
+  \ 'vimzipimage': 'Image', 'vimzippdf': 'PDF', 'ocaml': 'OCaml', 'dosbatch': 'Batch', 'ps1': 'PowerShell', 'proto': 'Protocol Buffers',
+  \ 'postscr': 'PostScript', 'systemverilog': 'SystemVerilog', 'vhdl': 'VHDL', 'sbt': 'Scala', 'bzl': 'Starlark', 'rst': 'reStructuredText',
+  \ 'fsharp': 'F#', 'graphql': 'GraphQL', 'glsl': 'GLSL', 'hlsl': 'HLSL', 'wgsl': 'WGSL', 'gdscript': 'GDScript', 'csv': 'CSV', 'tsv': 'TSV',
+  \ 'hcl': 'HCL', 'cue': 'CUE', 'dot': 'DOT', 'asm': 'Assembly', 'nasm': 'Assembly', 'asciidoc': 'AsciiDoc', 'conf': 'Config', 'json5': 'JSON5',
+  \ 'dts': 'Device Tree', 'ld': 'Linker Script', 'llvm': 'LLVM IR', 'objdump': 'Object Dump', 'pyrex': 'Cython', 'rmd': 'R Markdown', 'jinja': 'Jinja',
+  \ 'htmldjango': 'Django HTML', 'eruby': 'ERB', 'gomod': 'Go Module', 'gosum': 'Go Checksums', 'gowork': 'Go Work', 'gotmpl': 'Go Template',
+  \ 'sshconfig': 'SSH Config', 'systemd': 'systemd', 'matlab': 'MATLAB', 'elm': 'Elm', 'awk': 'AWK', 'svg': 'SVG', 'less': 'Less', 'requirements': 'Pip Requirements'}
 function! VimzipProblems(...) abort
   let b = a:0 ? a:1 : bufnr('')
   if getbufvar(b, '&buftype') !=# '' || !exists('g:loaded_ale') && string(s:later) !~# 'ale\.vim' | return '' | endif
@@ -3357,11 +3916,30 @@ function! s:BufOf(file) abort
 endfunction
 function! s:Buf(cmd) abort
   call s:EditWin()
+  " (in a commit message with text in it, which vim does not leave: E37 and Press ENTER, or a file picked
+  " and not opened; the lists open it in the window beside)
+  if &modified && &bufhidden ==# 'wipe'
+    let other = filter(range(1, winnr('$')), 'getwinvar(v:val, "&buftype") ==# "" && v:val != winnr()')
+    if a:cmd =~# '^b' || empty(other)
+      return s:NotSaved(bufnr(''))
+    endif
+    execute other[0] 'wincmd w'
+  endif
   execute a:cmd
 endfunction
 function! s:CloseBuf() abort
   call s:EditWin()
   call s:BufClose(bufnr(''), '')
+endfunction
+" can :w! write it: a file of one's own, or one in a folder that can be written (vim puts a new file in its
+" place). For /etc/hosts it was offered, and failed (E212)
+function! s:CanForce(name) abort
+  let f = fnamemodify(a:name, ':p')
+  if f =~# '^\a\+://' || filewritable(f) || filewritable(fnamemodify(f, ':h')) == 2
+    return 1
+  endif
+  call system('test -O ' . shellescape(f))
+  return !v:shell_error
 endfunction
 " why a tab cannot close: changes that were not saved, and how to save or drop them
 function! s:NotSaved(b, ...) abort
@@ -3373,7 +3951,8 @@ function! s:NotSaved(b, ...) abort
   elseif name ==# ''
     call s:Say('No write since last change (Ctrl+s to save, ' . drop . ' to discard)', 'ErrorMsg')
   elseif getbufvar(a:b, '&readonly') || !filewritable(name) && filereadable(name)
-    call s:Say(fnamemodify(name, ':t') . ' is read-only: changes not saved (:w! to save anyway, ' . drop . ' to discard)', 'ErrorMsg')
+    call s:Say(fnamemodify(name, ':t') . (s:CanForce(name) ? ' is read-only: changes not saved (:w! to save anyway, '
+          \ : ' is not yours to write: changes not saved (:w !sudo tee %:S saves it as root, ') . drop . ' to discard)', 'ErrorMsg')
   else
     let bad = s:NotInEncoding(a:b)
     call s:Say(fnamemodify(name, ':t') . ': changes not saved ('
@@ -3776,6 +4355,7 @@ function! s:Outline() abort
     execute 'autocmd TagbarAutoCmds CursorHold * silent! call <SNR>' . sid
           \ . "_AutoUpdate(fnamemodify(expand('<afile>'), ':p'), 0)"
   endif
+  call vimzip#outline#None()
   call s:Layout()
 endfunction
 " (after dd, p or u the pause came first and the save after it: the outline still had the function
@@ -3977,6 +4557,9 @@ function! s:Explorer() abort
     NERDTreeClose
   elseif g:NERDTree.IsOpen()
     NERDTreeFocus
+  elseif getcwd() ==# ''
+    " (the tree of / opened, and stayed when the folder was back)
+    call s:Say('The folder was deleted: ' . fnamemodify(s:cwd, ':~'), 'WarningMsg')
   elseif &buftype ==# '' && stridx(expand('%:p'), getcwd() . '/') == 0 && filereadable(expand('%:p'))
     " (not a new file not saved yet: NERDTree did not find it and made the project's parent folder
     " the tree's top, or in a new folder did not open at all)
@@ -4001,7 +4584,7 @@ function! s:Words() abort
     call s:UseWords(f)
   endif
   let cmd = 'root=$(git -C ' . shellescape(getcwd()) . ' rev-parse --show-toplevel 2>/dev/null) || exit 1; '
-        \ . (s:lite ? 'nice -n 10 ' : '') . 'rg -j ' . s:jobs
+        \ . (s:lite ? 'nice -n 10 ' : '') . 'rg --no-config -j ' . s:jobs
         \ . ' --no-filename --no-line-number --only-matching --max-filesize 1M' . s:src_types
         \ . ' "[A-Za-z_][A-Za-z0-9_]{2,39}\b" "$root" | LC_ALL=C sort -u > ' . shellescape(f . '.tmp')
         \ . ' && mv ' . shellescape(f . '.tmp') . ' ' . shellescape(f)
@@ -4082,17 +4665,24 @@ function! s:OpenFiles(...) abort
     return
   endif
   let lines = []
+  " (getcurpos(), not line(): with the terminal gone, an SSH connection cut, vim has let go of the texts
+  " by now, and line() put the cursor of a window in another tab page in its first column)
   for b in getbufinfo({'buflisted': 1})
     if b.name !=# '' && b.name !~# '^\a\+://' && getbufvar(b.bufnr, '&buftype') ==# ''
-      call add(lines, 'badd +' . max([empty(b.windows) ? b.lnum : line('.', b.windows[0]), 1]) . ' ' . fnameescape(b.name))
+      call add(lines, 'badd +' . max([empty(b.windows) ? b.lnum : getcurpos(b.windows[0])[1], 1]) . ' ' . fnameescape(b.name))
     endif
   endfor
   let here = bufnr('')
   if bufname(here) !=# '' && bufname(here) !~# '^\a\+://' && getbufvar(here, '&buftype') ==# ''
     let s:open_here = 'edit ' . fnameescape(fnamemodify(bufname(here), ':p'))
   endif
+  " (quit from the tree or the help soon after opening it: the session was empty)
   if !exists('s:open_here')
-    return
+    let named = filter(getbufinfo({'buflisted': 1}), 'v:val.name !=# "" && v:val.name !~# "^\\a\\+://" && getbufvar(v:val.bufnr, "&buftype") ==# "" && v:val.lastused')
+    if empty(named)
+      return
+    endif
+    let s:open_here = 'edit ' . fnameescape(fnamemodify(sort(named, {a, b -> b.lastused - a.lastused})[0].name, ':p'))
   endif
   let lines = ['cd ' . fnameescape(getcwd(-1))] + lines + [s:open_here]
   if lines !=# get(s:, 'open_was', [])
@@ -4544,7 +5134,8 @@ augroup END
 function! s:Prune(...) abort
   let stamp = s:cache . '/.pruned'
   if localtime() - getftime(stamp) < 86400 | return | endif
-  call writefile([], stamp)
+  call s:CacheDirs()
+  silent! call writefile([], stamp)
   let day = 86400
   " (a hashed name, see s:CacheName, cannot be traced back to its file: it only ages)
   let Hashed = {f -> fnamemodify(f, ':t') !~# '%'}
@@ -4602,7 +5193,8 @@ function! s:UpdateCheck(...) abort
         \ || localtime() - getftime(stamp) < 86400 * get(g:, 'vimzip_update_days', 7)
     return
   endif
-  call writefile([], stamp)
+  call s:CacheDirs()
+  silent! call writefile([], stamp)
   call s:UpdateRun(mode ==# 'auto' ? '--get' : '--check', 0)
 endfunction
 " update.sh in the background: its last line said when something is new, or always when asked
@@ -4709,6 +5301,10 @@ endfunction
 " then failed: "is a directory")
 function! s:OpenDir(buf) abort
   if !bufexists(a:buf) || !isdirectory(bufname(a:buf))
+    return
+  endif
+  " (a file being edited, a folder in its place since, from another branch: its text was lost)
+  if getbufvar(a:buf, '&modified') && getbufvar(a:buf, 'vimzip_was_file', 0)
     return
   endif
   " (a popup has the keys, fzf's: once it is closed; the tree cannot open from there, E994, and the
@@ -4880,6 +5476,9 @@ function! s:ViewOpen(buf, kind) abort
       autocmd SafeState * ++once call s:ViewGitLater()
     augroup END
     return
+  endif
+  if bufname(a:buf) =~# '^\(tar\|zip\)file://'
+    call setbufvar(a:buf, 'vimzip_src', vimzip#archive#Copy(bufname(a:buf)))
   endif
   let b:vimzip_view = a:kind
   setlocal buftype= noswapfile noundofile undolevels=-1 bufhidden= nomodeline
@@ -5351,7 +5950,7 @@ xnoremap <silent> <C-S-f> <Esc>:call <SID>FindText(<SID>Selection())<CR>
 nnoremap <silent> <leader>ff :<C-u>call <SID>Buf('Files')<CR>
 nnoremap <silent> <leader>fs :<C-u>call <SID>Buf('Find')<CR>
 xnoremap <silent> <leader>fs <Esc>:call <SID>FindText(<SID>Selection())<CR>
-nnoremap <silent> <leader>fw :<C-u>call <SID>FindText(expand('<cword>'))<CR>
+nnoremap <silent> <leader>fw :<C-u>call <SID>FindText(<SID>Word())<CR>
 xnoremap <silent> <leader>fw <Esc>:call <SID>FindText(<SID>Selection())<CR>
 nnoremap <silent> <leader>fb :<C-u>call <SID>Buf('Buffers')<CR>
 nnoremap <silent> <leader>fr :<C-u>call <SID>Buf('History')<CR>
@@ -5533,10 +6132,36 @@ function! s:LinkOpen(link) abort
     normal! zz
   endif
 endfunction
+" the file an import names there
+function! s:Import(b, lnum, col, dir) abort
+  let line = get(getbufline(a:b, a:lnum), 0, '')
+  if getbufvar(a:b, '&buftype') !=# '' || len(line) > 1000
+    return ''
+  endif
+  let include = getbufvar(a:b, '&filetype') =~# '^\(c\|cpp\|objc\|objcpp\)$' ? matchstr(line, '^\s*#\s*\(include\|import\)\s*[<"]\zs[^>"]\+') : ''
+  return include !=# '' && a:b == bufnr('') ? s:IncludeFile(include) : vimzip#import#File(line, a:col, a:dir, getbufvar(a:b, '&filetype'))
+endfunction
+" gf: vim's, but for an import it does not know or takes for a folder, "a b.txt" and doc.md#part
+function! s:GoFile(keys) abort
+  let [name, dir] = [expand('<cfile>'), expand('%:p:h')]
+  let link = s:Import(bufnr(''), line('.'), col('.'), dir)
+  if link ==# '' && &buftype ==# '' && name !=# '' && findfile(name) ==# '' && finddir(name) ==# ''
+    let found = s:LinkIn(win_getid(), line('.'), col('.'))
+    let link = get(found, 0, '') ==# 'file' ? found[1] : ''
+  endif
+  return v:count || link ==# '' || !filereadable(link) ? a:keys
+        \ : ":\<C-u>" . (a:keys ==# 'gf' ? 'edit ' : 'split ') . fnameescape(fnamemodify(link, ':~:.')) . "\<CR>"
+endfunction
+nnoremap <silent> <expr> gf <SID>GoFile('gf')
+nnoremap <silent> <expr> <C-w>f <SID>GoFile("\<lt>C-w>f")
 " the link or file name in a window at a line and column
 function! s:LinkIn(win, lnum, col) abort
   let b = winbufnr(a:win)
   let dir = getbufvar(b, '&buftype') ==# 'terminal' ? s:TermCwd(b) : fnamemodify(bufname(b), ':p:h')
+  let import = s:Import(b, a:lnum, a:col, dir)
+  if import !=# ''
+    return ['file', import, 0, 0]
+  endif
   return s:LinkAt(get(getbufline(b, a:lnum), 0, ''), a:col, isdirectory(dir) ? dir : getcwd())
 endfunction
 function! s:CtrlClick() abort
@@ -5611,16 +6236,16 @@ endif
 " with a language server: its references and hover; otherwise the word searched in the project
 " (vim's own gr would start overwriting text) and the man page in a split
 function! s:Refs() abort
-  if s:LspHere()
-    let s:uses_of = expand('<cword>')
+  if s:LspHere('references')
+    let s:uses_of = s:Word()
     ALEFindReferences
-  elseif expand('<cword>') =~# '^\%(\w\|[^\x00-\x7f]\)\+$'
+  elseif s:Word() =~# '^\%(\w\|[^\x00-\x7f]\)*\%(\w\|[^\x00-\x7f⁰-₟]\)$'
     " the whole word only: calc should not list every calc_add and calc_eval
-    let w = expand('<cword>')
+    let w = s:Word()
     call s:EditWin()
     call s:Find('\b' . w . '\b', 0, 0, 1)
   else
-    call s:FindText(expand('<cword>'))
+    call s:FindText(s:Word())
   endif
 endfunction
 " (the answer of the language server: autoload/ale/references.vim)
@@ -5636,7 +6261,7 @@ function! VimzipUses(items, ...) abort
     let i.bufnr = bufadd(remove(i, 'filename'))
     if !has_key(texts, i.bufnr)
       let f = fnamemodify(bufname(i.bufnr), ':p')
-      let texts[i.bufnr] = bufloaded(i.bufnr) ? getbufline(i.bufnr, 1, '$') : filereadable(f) ? readfile(f) : []
+      let texts[i.bufnr] = bufloaded(i.bufnr) ? getbufline(i.bufnr, 1, '$') : s:FileLines(f)
     endif
     let i.text = trim(get(texts[i.bufnr], i.lnum - 1, ''))
   endfor
@@ -5651,8 +6276,16 @@ function! VimzipUses(items, ...) abort
   call s:EditWin()
   call s:Split('silent botright copen ' . max([6, min([12, n + 1])]))
 endfunction
+" (the server has none for it, see autoload/ale/hover.vim: K did nothing at all)
+function! VimzipNoDocs() abort
+  if exists('s:docs_at') && mode() ==# 'n' && s:docs_at[: 2] == [bufnr(''), line('.'), col('.')]
+    call s:Say('No documentation' . (s:docs_at[3] ==# '' ? ' here' : ' for ' . s:docs_at[3]))
+  endif
+  unlet! s:docs_at
+endfunction
 function! s:Docs() abort
-  if s:LspHere()
+  if s:LspHere('hover')
+    let s:docs_at = [bufnr(''), line('.'), col('.'), s:Word()]
     ALEHover
   elseif exists(':Man') == 2
     " (on a blank, :Man stopped at "E471: Argument required", on a { at "E219: Missing {")
@@ -5689,6 +6322,9 @@ nnoremap <silent> <leader>cl :<C-u>Lsp<CR>
 
 " a message on one line, cut to the screen's width (a longer one stopped everything at "Press
 " ENTER" on a narrow screen)
+function! VimzipSay(...) abort
+  call call('s:Say', a:000)
+endfunction
 function! s:Say(msg, ...) abort
   " (at least one cell: in a terminal 12 wide or less the cutting never ended)
   let room = max([1, &columns - 12])
@@ -5765,45 +6401,77 @@ function! s:AskOver(prompt, text, cancel) abort
 endfunction
 " (and the language server's rename)
 function! VimzipAleInput(message, value, ...) abort
-  let s:answer = a:0 ? input(a:message, a:value, a:1) : s:AskOver(a:message, a:value, '')
+  " (the whole name: ALE has "el" for $el)
+  let old = a:message =~# '^New name' ? g:vimzip_renamed : a:value
+  let s:answer = trim(a:0 ? input(a:message, old, a:1) : s:AskOver(a:message, old, ''))
   " (the old name again changes nothing: as Esc, not "Renamed in 3 places")
-  if s:answer ==# a:value
+  if s:answer ==# old
+    let s:answer = ''
+  elseif a:message =~# '^New name' && s:answer =~# '\s\|^\d'
+    " (TypeScript's and Python's servers put any text there, "1 a" too)
+    let s:not_name = s:answer
     let s:answer = ''
   endif
   return s:answer
 endfunction
 " Space cr: rename the symbol at the cursor everywhere (VSCode's F2; vimzip's F2 is the tree): the
 " language server's rename, or without one the word in this file
+" the name at the cursor and what its letters are, 'iskeyword' alone: vim ends a word where Korean
+" meets a digit, and 이름 to 성명 made 성명2 of 이름2, as x did of Julia's x₁. ($ is a letter in
+" JavaScript; ok and ok? are two names in Ruby)
+function! s:NameHere() abort
+  let [l, c] = [getline('.'), col('.')]
+  let k = &filetype =~# '^\(java\|type\)script' ? '\%(\k\|\$\)' : '\k'
+  let [w, at, _] = matchstrpos(l, k . '*\%' . c . 'c' . k . '\+')
+  if at < 0
+    let [w, at, _] = matchstrpos(l, k . '\+', c - 1)
+  endif
+  return [w . (&filetype ==# 'ruby' && at >= 0 ? matchstr(l, '^[?!][=~]\@!', at + len(w)) : ''), k]
+endfunction
+" (expand('<cword>'), but whole: gd on 이름2 went to 이름, on $el to el)
+function! s:Word() abort
+  let w = s:NameHere()[0]
+  return w !=# '' ? w : expand('<cword>')
+endfunction
+function! s:NamePat(w, k) abort
+  return '\C' . a:k . '\@1<!\V' . escape(a:w, '\') . '\m' . (&filetype ==# 'ruby' && a:w !~# '[?!]$' ? '\%(\k\|[?!][=~]\@!\)' : a:k) . '\@!'
+endfunction
 function! s:Rename() abort
-  let w = expand('<cword>')
+  let [w, k] = s:NameHere()
   if !&modifiable
     " (the tree, a help page: asked for the new name, then E21)
     call s:Say('Nothing to rename here: this cannot be changed')
     return
   endif
-  " (a name in Korean is one too in Python, Rust and others, and $x in JavaScript)
-  if w !~# '^\%(\h\|\$\|[^\x00-\x7f]\)\k*$' || w !~# '^\k\+$'
+  " (a name in Korean is one too in Python, Rust and others, $x in JavaScript, --color in CSS)
+  if w =~# '^\d' || w !~# '\a\|_\|\$\|[^\x00-\x7f]'
     call s:Say('No name under the cursor')
     return
   endif
-  if s:LspHere()
-    let s:answer = 'x'
+  if s:LspHere('rename')
+    let [s:answer, s:not_name] = ['x', '']
     let g:vimzip_renamed = w
     ALERename
     if s:answer ==# ''
       " (Esc: not "New name cannot be empty!")
       redraw
       echo ''
+      if s:not_name !=# ''
+        call s:Say('Not renamed: "' . s:not_name . '" is no name', 'WarningMsg')
+      endif
+    else
+      call ale#code_action#Asked(s:answer)
     endif
     return
   endif
-  let new = s:AskOver('Rename ' . w . ' in this file (no language server: :Lsp) to: ', w, '')
+  let new = trim(s:AskOver('Rename ' . w . ' in this file (no language server: :Lsp) to: ', w, ''))
   if new ==# '' || new ==# w
     return
   endif
   let view = winsaveview()
-  let n = len(filter(getline(1, '$'), 'v:val =~# ''\V\C\<'' . escape(w, ''\'') . ''\>'''))
-  execute 'keeppatterns %s/\V\C\<' . escape(w, '/\') . '\>/' . escape(new, '/\&~') . '/ge'
+  let pat = s:NamePat(w, k)
+  let n = len(filter(getline(1, '$'), 'v:val =~# pat'))
+  execute 'keeppatterns %s/' . escape(pat, '/') . '/' . escape(new, '/\&~') . '/ge'
   call winrestview(view)
   redraw
   call s:Say(printf('Renamed %s to %s on %d line%s', w, new, n, n == 1 ? '' : 's'))
@@ -5818,9 +6486,10 @@ endfunction
 let s:formatters = {'c': ['clang-format'], 'cpp': ['clang-format'], 'objc': ['clang-format'],
       \ 'cuda': ['clang-format'], 'java': ['google-java-format'], 'python': ['ruff', 'black'],
       \ 'go': ['gofmt'], 'rust': ['rustfmt'], 'sh': ['shfmt'], 'bash': ['shfmt'], 'lua': ['stylua'],
-      \ 'zig': ['zig'], 'cmake': ['cmake-format'], 'json': ['prettier', 'jq']}
+      \ 'zig': ['zig'], 'cmake': ['cmake-format'], 'json': ['prettier', 'jq'], 'proto': ['clang-format'],
+      \ 'terraform': ['terraform', 'tofu'], 'terraform-vars': ['terraform', 'tofu'], 'dart': ['dart'], 'toml': ['taplo']}
 for s:ft in ['javascript', 'typescript', 'javascriptreact', 'typescriptreact', 'css', 'scss', 'less',
-      \ 'html', 'vue', 'yaml', 'markdown', 'graphql']
+      \ 'html', 'vue', 'yaml', 'markdown', 'graphql', 'jsonc', 'json5', 'handlebars']
   let s:formatters[s:ft] = ['prettier']
 endfor
 " the file whose project's settings count: of a staged version (fugitive://) the file itself. Vim's
@@ -5843,27 +6512,49 @@ function! s:Formatter() abort
   let own = len(progs) > 1 ? filter(copy(progs), 's:FormatAsked(v:val)') : []
   for prog in own + progs
     " (a project's own prettier first)
-    let exe = prog ==# 'prettier' ? findfile('node_modules/.bin/prettier', dir . ';') : ''
+    let exe = prog ==# 'prettier' ? findfile('node_modules/.bin/prettier', vimzip#file#Up(dir)) : ''
     let exe = exe !=# '' ? fnamemodify(exe, ':p') : exepath(prog)
     if exe ==# ''
       continue
     endif
-    let edition = prog ==# 'rustfmt' ? matchstr(join(readfile(findfile('Cargo.toml', dir . ';') ?? '/dev/null'), "\n"), 'edition\s*=\s*"\zs\d\+') : ''
+    let edition = prog ==# 'rustfmt' ? matchstr(join(readfile(findfile('Cargo.toml', vimzip#file#Up(dir)) ?? '/dev/null'), "\n"), 'edition\s*=\s*"\zs\d\+') : ''
     let cmd = {'clang-format': [exe, '--assume-filename=' . file],
           \ 'google-java-format': [exe, '-'],
           \ 'ruff': [exe, 'format', '--stdin-filename', file, '-'],
           \ 'black': [exe, '-q', '--stdin-filename', file, '-'],
           \ 'gofmt': [exe],
-          \ 'rustfmt': [exe, '--edition', edition !=# '' ? edition : '2021'],
-          \ 'shfmt': [exe] + (&expandtab ? ['-i', string(shiftwidth())] : []),
-          \ 'stylua': [exe, '--stdin-filepath', file, '-'],
+          \ 'rustfmt': [exe, '--edition', edition !=# '' ? edition : '2021'] + s:FormatConf(prog, dir, '--config-path'),
+          \ 'shfmt': [exe] + (s:ShfmtConf(dir) ? ['--filename', file] : &expandtab ? ['-i', string(shiftwidth())] : []),
+          \ 'stylua': [exe] + s:FormatConf(prog, dir, '--config-path') + ['--stdin-filepath', file, '-'],
           \ 'zig': [exe, 'fmt', '--stdin'],
-          \ 'cmake-format': [exe, '-'],
+          \ 'cmake-format': [exe] + s:FormatConf(prog, dir, '-c') + ['--', '-'],
+          \ 'terraform': [exe, 'fmt', '-'], 'tofu': [exe, 'fmt', '-'], 'dart': [exe, 'format'],
+          \ 'taplo': [exe, 'fmt'] + s:FormatConf(prog, dir, '--config') + ['--stdin-filepath', file, '-'],
           \ 'prettier': [exe, '--stdin-filepath', file],
           \ 'jq': [exe, '--indent', string(min([7, max([1, shiftwidth()])])), '.']}[prog]
     return [prog, cmd]
   endfor
   return ['', []]
+endfunction
+" the settings files of each
+let s:format_files = {'clang-format': ['.clang-format', '_clang-format'],
+      \ 'rustfmt': ['rustfmt.toml', '.rustfmt.toml'], 'stylua': ['stylua.toml', '.stylua.toml'], 'taplo': ['.taplo.toml', 'taplo.toml'],
+      \ 'cmake-format': ['.cmake-format', '.cmake-format.py', '.cmake-format.yaml', '.cmake-format.json'],
+      \ 'prettier': ['.prettierrc', '.prettierrc.json', '.prettierrc.yaml', '.prettierrc.yml',
+      \   '.prettierrc.js', '.prettierrc.cjs', '.prettierrc.mjs', '.prettierrc.toml',
+      \   'prettier.config.js', 'prettier.config.cjs', 'prettier.config.mjs']}
+" (rustfmt, stylua and cmake-format look for their settings from the folder vim is in when they are given the
+" text: a project elsewhere was formatted, on every save too, as if it had none)
+function! s:FormatConf(prog, dir, flag) abort
+  let here = map(copy(get(s:format_files, a:prog, [])), 'findfile(v:val, vimzip#file#Up(a:dir))')
+  " (the nearest one)
+  let found = sort(map(filter(here, 'v:val !=# ""'), 'fnamemodify(v:val, ":p")'), {a, b -> len(fnamemodify(b, ':h')) - len(fnamemodify(a, ':h'))})
+  return empty(found) ? [] : [a:flag, found[0]]
+endfunction
+" (shfmt's own settings in the .editorconfig count only without an -i)
+function! s:ShfmtConf(dir) abort
+  let file = findfile('.editorconfig', vimzip#file#Up(a:dir))
+  return file !=# '' && match(readfile(file), '^\s*\%(shell_variant\|binary_next_line\|switch_case_indent\|space_redirects\|keep_padding\|function_next_line\|simplify\)\s*=') >= 0
 endfunction
 " does the project ask for its formatter (a settings file for it above this file)?
 function! s:FormatWanted(prog) abort
@@ -5876,14 +6567,8 @@ endfunction
 " (the project has that formatter's settings)
 function! s:FormatAsked(prog) abort
   let dir = fnamemodify(s:FormatName(), ':h')
-  let files = {'clang-format': ['.clang-format', '_clang-format'],
-        \ 'rustfmt': ['rustfmt.toml', '.rustfmt.toml'], 'stylua': ['stylua.toml', '.stylua.toml'],
-        \ 'cmake-format': ['.cmake-format', '.cmake-format.py', '.cmake-format.yaml', '.cmake-format.json'],
-        \ 'prettier': ['.prettierrc', '.prettierrc.json', '.prettierrc.yaml', '.prettierrc.yml',
-        \   '.prettierrc.js', '.prettierrc.cjs', '.prettierrc.mjs', '.prettierrc.toml',
-        \   'prettier.config.js', 'prettier.config.cjs', 'prettier.config.mjs']}
-  for f in get(files, a:prog, [])
-    if findfile(f, dir . ';') !=# ''
+  for f in get(s:format_files, a:prog, [])
+    if findfile(f, vimzip#file#Up(dir)) !=# ''
       return 1
     endif
   endfor
@@ -5892,7 +6577,7 @@ function! s:FormatAsked(prog) abort
   let section = {'ruff': '^\[\(tool\.ruff\.\)\=format\]', 'black': '^\[tool\.black\]', 'prettier': '"prettier"\s*:'}
   let in = {'prettier': ['package.json'], 'ruff': ['pyproject.toml', 'ruff.toml', '.ruff.toml'], 'black': ['pyproject.toml']}
   for name in get(in, a:prog, [])
-    let f = findfile(name, dir . ';')
+    let f = findfile(name, vimzip#file#Up(dir))
     if f !=# '' && match(readfile(f), section[a:prog]) >= 0
       return 1
     endif
@@ -6039,6 +6724,20 @@ augroup vimzip_format
 augroup END
 " Ctrl+s also formats a file the autosave has already written
 function! s:Save() abort
+  " (in the tree, a list or the help: the file beside it, as VSCode's; "E382: Cannot write" it was)
+  if &buftype !~# '^\%(acwrite\)\=$'
+    let [here, File] = [win_getid(), {n -> n > 0 && getwinvar(n, '&buftype') ==# ''}]
+    let n = File(winnr('#')) ? winnr('#') : get(filter(range(1, winnr('$')), {_, n -> File(n)}), 0, 0)
+    if n > 0
+      call win_gotoid(win_getid(n))
+      try
+        call s:Save()
+      finally
+        call win_gotoid(here)
+      endtry
+    endif
+    return
+  endif
   if &buftype ==# '' && bufname('') ==# ''
     " a new file: asked where (VSCode's Save As; :update stopped at a press-ENTER error)
     let name = trim(input('Save as: ', '', 'file'))
@@ -6118,7 +6817,10 @@ function! s:Save() abort
       update
     else
       silent update
-      call s:Say(printf('"%s" %dL written', expand('%:~:.'), line('$')))
+      " (one on another machine that failed said so)
+      if !&modified
+        call s:Say(printf('"%s" %dL written', expand('%:~:.'), line('$')))
+      endif
     endif
   catch /E45:/
     call s:NotSaved(bufnr(''))
@@ -6131,7 +6833,7 @@ endfunction
 " Space ca / Ctrl+.: the language server's quick fixes and refactorings for this place (VSCode's
 " lightbulb), in a menu
 function! s:CodeAction() abort
-  if !s:LspHere()
+  if !s:LspHere('code_actions')
     call s:Say('No quick fixes: they come from a language server (:Lsp)')
     return
   endif
@@ -6157,11 +6859,14 @@ function! s:CodeActionMenu() abort
     return
   endif
   let items = filter(s:actions.items, '!empty(v:val[0])')
+  " (gopls' that show a web page of its own: nothing happened)
+  call filter(items, 'get(v:val[2], "kind", "") !~# ''^\%(source\.\%(assembly\|doc\|freesymbols\|splitPackage\)\|gopls\.doc\.\)''')
   if empty(items)
     call s:Say('No quick fixes here')
     return
   endif
-  let titles = map(copy(items), {i, v -> printf('%d  %s', i + 1, get(v[2], 'title', get(v[2], 'description', '?')))})
+  " (name: TypeScript's refactorings, as "Convert to ..."; they were listed as "?")
+  let titles = map(copy(items), {i, v -> printf('%d  %s', i + 1, substitute(trim(get(v[2], 'title', get(v[2], 'description', get(v[2], 'name', '?')))), '\_s\+', ' ', 'g'))})
   call popup_menu(titles, {'title': ' Quick fix  Enter: apply  Esc: close ', 'filter': function('s:PopupMenuKey'), 'callback': function('s:CodeActionPicked'),
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1],
         \ 'pos': 'topleft', 'line': 'cursor+1', 'col': 'cursor', 'maxwidth': &columns - 4})
@@ -6343,40 +7048,83 @@ augroup END
 " cargo, go, zig or npm's build script; g:vimzip_build sets the command. Its errors join the
 " problems (Space cp, ]q).
 function! s:BuildCommand() abort
+  let s:build_top = getcwd()
   if get(g:, 'vimzip_build', '') !=# ''
     return g:vimzip_build
   endif
-  let s:build_top = getcwd()
   let cmake = vimzip#cmake#command('.', s:jobs)
   if cmake !=# ''
     return cmake
-  elseif filereadable('Makefile') || filereadable('makefile') || filereadable('GNUmakefile')
-    return 'make -j' . s:jobs
-  elseif filereadable('Cargo.toml')
-    return 'cargo build --message-format short'
-  elseif filereadable('go.mod')
-    return 'go build ./...'
-  elseif filereadable('build.zig')
-    return 'zig build'
-  elseif filereadable('package.json') && match(readfile('package.json'), '"build"\s*:') >= 0
-    return 'npm run build'
-  elseif filereadable('tsconfig.json') && (executable('node_modules/.bin/tsc') || executable('tsc'))
-    " (no build of its own: the types checked, nothing written)
-    return (executable('node_modules/.bin/tsc') ? 'node_modules/.bin/tsc' : 'tsc') . ' --noEmit --pretty false -p .'
   endif
-  " (vim started in a folder of the project, src/: its CMake build)
+  let own = s:BuildIn(getcwd())
+  if own !=# ''
+    return own
+  endif
+  " (vim started in a folder of the project, src/, or elsewhere, with a file of it: the project's, its
+  " topmost CMakeLists.txt or the nearest of the others)
   let e = s:EditorWin()
-  let root = e && getbufvar(winbufnr(e), '&buftype') ==# '' ? s:CMakeRoot(fnamemodify(bufname(winbufnr(e)), ':p')) : ''
-  if root !=# '' && stridx(getcwd() . '/', root . '/') == 0
+  let file = e && getbufvar(winbufnr(e), '&buftype') ==# '' ? fnamemodify(bufname(winbufnr(e)), ':p') : ''
+  let root = file ==# '' ? '' : s:CMakeRoot(file)
+  if root !=# '' && root !=# '/'
     let s:build_top = root
     return vimzip#cmake#command(root, s:jobs)
+  endif
+  for from in [getcwd()] + (file ==# '' ? [] : [fnamemodify(file, ':h')])
+    let top = s:GitTop(from)
+    let dir = from
+    while top !=# '' && isdirectory(dir)
+      let cmd = s:BuildIn(dir)
+      if cmd !=# ''
+        let s:build_top = dir
+        return cmd
+      elseif dir ==# top || dir ==# '/'
+        break
+      endif
+      let dir = fnamemodify(dir, ':h')
+    endwhile
+  endfor
+  return ''
+endfunction
+function! s:GitTop(dir) abort
+  let git = finddir('.git', vimzip#file#Up(a:dir)) ?? findfile('.git', vimzip#file#Up(a:dir))
+  return git ==# '' ? '' : fnamemodify(git, ':p:s?/$??:h')
+endfunction
+" the build of what is in a folder: [files, command, the programs it needs (none: any)]
+let s:builds = [
+      \ [['Makefile', 'makefile', 'GNUmakefile'], 'make -j' . s:jobs, []],
+      \ [['Cargo.toml'], 'cargo build --message-format short', []], [['go.mod'], 'go build ./...', []], [['build.zig'], 'zig build', []],
+      \ [['mvnw'], 'sh ./mvnw -q -B compile', []], [['pom.xml'], 'mvn -q -B compile', []],
+      \ [['gradlew'], 'sh ./gradlew classes --console=plain', []], [['build.gradle', 'build.gradle.kts'], 'gradle classes --console=plain', []],
+      \ [['Package.swift'], 'swift build', []], [['build.sbt'], 'sbt -no-colors compile', []], [['mix.exs'], 'mix compile', []],
+      \ [['dune-project'], 'dune build', []], [['stack.yaml'], 'stack build', []], [['cabal.project', '*.cabal'], 'cabal build', []],
+      \ [['*.sln', '*.slnx', '*.csproj', '*.fsproj', '*.vbproj'], 'dotnet build --nologo', []],
+      \ [['build.ninja'], 'ninja', []], [['build/build.ninja'], 'ninja -C build', []], [['justfile', 'Justfile', '.justfile'], 'just', ['just']]]
+function! s:BuildIn(dir) abort
+  let d = a:dir . '/'
+  for [files, cmd, needs] in s:builds
+    if !empty(filter(copy(files), {_, f -> f =~# '^\*' ? !empty(globpath(escape(a:dir, ',\ *?[{`$'), f, 1, 1)) : filereadable(d . f)}))
+          \ && (empty(needs) || executable(needs[0]))
+      return cmd
+    endif
+  endfor
+  if filereadable(d . 'package.json') && match(readfile(d . 'package.json'), '"build"\s*:') >= 0
+    " (by the one the project is kept with)
+    for [lock, npm] in [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['bun.lock', 'bun'], ['bun.lockb', 'bun']]
+      if filereadable(d . lock) && executable(npm)
+        return npm . ' run build'
+      endif
+    endfor
+    return 'npm run build'
+  elseif filereadable(d . 'tsconfig.json') && (executable(d . 'node_modules/.bin/tsc') || executable('tsc'))
+    " (no build of its own: the types checked, nothing written)
+    return (executable(d . 'node_modules/.bin/tsc') ? 'node_modules/.bin/tsc' : 'tsc') . ' --noEmit --pretty false -p .'
   endif
   return ''
 endfunction
 function! s:Build() abort
   let cmd = s:BuildCommand()
   if cmd ==# ''
-    call s:Say('No build file here (Makefile, CMake, cargo, go, zig, npm): or set g:vimzip_build')
+    call s:Say('No build file here (Makefile, CMake, cargo, go, npm, Maven, Gradle, .NET ...): or set g:vimzip_build')
     return
   endif
   call s:QuietWrite('wall')
@@ -6394,8 +7142,8 @@ function! s:Build() abort
   endif
   let blank = bufnr('')
   " (the CMake setting for every build: a Makefile or script that runs CMake gets it too)
-  let s:build = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_name': 'Build: ' . cmd,
-        \ 'env': s:CMakeEnv(), 'term_kill': 'hup', 'exit_cb': {_, status -> timer_start(100, {-> s:BuildDone(status)})}})
+  let s:build = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_name': 'Build: ' . cmd, 'cwd': get(s:, 'build_top', getcwd()),
+        \ 'env': s:CMakeEnv(), 'term_kill': 'hup', 'exit_cb': {job, status -> timer_start(100, {-> s:BuildDone(status, job)})}})
   if bufexists(blank) && blank != s:build
     execute 'silent! bwipeout' blank
   endif
@@ -6410,11 +7158,12 @@ endfunction
 function! s:Count(n, what) abort
   return a:n . ' ' . a:what . (a:n == 1 ? '' : 's')
 endfunction
-function! s:BuildDone(status) abort
-  if !bufexists(get(s:, 'build', -1))
+function! s:BuildDone(status, job) abort
+  " (the one another Space cb stopped said "Build failed" while the new one ran)
+  if !bufexists(get(s:, 'build', -1)) || term_getjob(s:build) isnot a:job
     return
   endif
-  let lines = getbufline(s:build, 1, '$')
+  let lines = vimzip#build#Lines(getbufline(s:build, 1, '$'))
   " (its last lines, which say how it went: vim counts none for the long ones folded over, and they were
   " below the panel)
   for w in win_findbuf(s:build)
@@ -6422,14 +7171,24 @@ function! s:BuildDone(status) abort
       call win_execute(w, 'normal! Gzb')
     endif
   endfor
-  let efm = &errorformat
-  " (the kind of each message apart from its text, notes left out, Rust's error[E0425], and
-  " TypeScript's file(line,col))
-  let &errorformat = '%f:%l:%c: %trror: %m,%f:%l:%c: fatal %trror: %m,%f:%l:%c: %tarning: %m,'
+  " (the kind of each message apart from its text, notes left out, Rust's error[E0425], Maven's
+  " [ERROR] file:[line,col], .NET's and TypeScript's file(line,col), Kotlin's e: file://, sbt's
+  " [error] and OCaml's File "a.ml", line 1)
+  let efm = '%f:%l:%c: %trror: %m,%f:%l:%c: fatal %trror: %m,%f:%l:%c: %tarning: %m,'
         \ . '%f:%l:%c: %trror[%*[^]]]: %m,%f:%l:%c: %tarning[%*[^]]]: %m,'
-        \ . '%-G%f:%l:%c: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat
-  let qf = getqflist({'lines': vimzip#cmake#errors(lines, get(s:, 'build_top', getcwd())) + lines, 'efm': &errorformat}).items
-  let &errorformat = efm
+        \ . '[%tRROR] %f:[%l\,%c] %m,[%tARNING] %f:[%l\,%c] %m,%\s%#%f(%l\,%c): %trror %m,%\s%#%f(%l\,%c): %tarning %m,'
+        \ . '%t: file://%f:%l:%c %m,[%trror] %f:%l:%c: %m,[%tarn] %f:%l:%c: %m,%EFile "%f"\, line %l\, characters %c-%*\d:,%ZError: %m,'
+        \ . '%-G%f:%l:%c: note: %m,%-G%f:%l: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat . (&errorformat ==# &g:errorformat ? '' : ',' . &g:errorformat)
+  " (Zig's "referenced by:", places in its library and no messages: "4 errors" of one)
+  call filter(lines, 'v:val !~# ''^\s\+\S[^:]*: \f\+:\d\+:\d\+\s*$''')
+  let top = get(s:, 'build_top', getcwd())
+  " (built from a folder above this one: its names are from there)
+  let from = top ==# getcwd() ? [] : ["make: Entering directory '" . top . "'"]
+  if !empty(from)
+    " (the file's language may have formats of its own, Rust's, that do not know this line)
+    let efm = "%Dmake: Entering directory '%f'," . efm
+  endif
+  let qf = getqflist({'lines': from + vimzip#cmake#errors(lines, top) + lines, 'efm': efm}).items
   let s:build_problems = map(filter(qf, 'v:val.valid && v:val.bufnr'), 'extend(v:val, {"type": v:val.type ==# "" ? "E" : toupper(v:val.type)})')
   call vimzip#cols#build(s:build_problems, lines)
   let errors = len(filter(copy(s:build_problems), 'v:val.type ==# "E"'))
@@ -6531,7 +7290,7 @@ function! s:MultiStart(text, word) abort
     return
   endif
   let s:multi = {'buf': bufnr(''), 'text': a:text, 'win': win_getid(), 'match': -1, 'pos': [],
-        \ 'pat': '\V\C' . (a:word ? '\<' : '') . escape(a:text, '\') . (a:word ? '\>' : '')}
+        \ 'pat': a:word !=# '' ? s:NamePat(a:text, a:word) : '\V\C' . escape(a:text, '\')}
   for k in s:multi_keys
     execute 'nnoremap <buffer> <nowait> <silent>' k ':<C-u>call <SID>MultiKey("' . substitute(k, '<', '<lt>', 'g') . '")<CR>'
   endfor
@@ -6597,10 +7356,10 @@ function! s:MultiAdd(visual) abort
     if a:visual
       let text = s:Selection()
       let start = getpos("'<")[1 : 2]
-      call s:MultiStart(text, 0)
+      call s:MultiStart(text, '')
     else
-      let text = expand('<cword>')
-      call s:MultiStart(text, text =~# '^\k\+$')
+      let [text, k] = s:NameHere()
+      call s:MultiStart(text !=# '' ? text : expand('<cword>'), text !=# '' ? k : '')
       if empty(s:multi)
         return
       endif
@@ -6703,6 +7462,9 @@ function! s:MultiApply() abort
   let more = line('$') - e.lines
   let now = more < 0 ? [] : getline(e.lnum, e.lnum + more)
   let [before, after] = [strpart(e.line, 0, e.col - 1), strpart(e.line, e.col - 1)]
+  " (Enter takes the blanks after it with it: " = 1" came as "= 1", and only the first place changed)
+  let trim = more > 0 && !empty(now) && strpart(now[-1], len(now[-1]) - len(after)) !=# after ? len(matchstr(after, '^\s\+')) : 0
+  let after = strpart(after, trim)
   if empty(now) || line('.') < e.lnum || line('.') > e.lnum + more
         \ || strpart(now[0], 0, len(before)) !=# before || strpart(now[-1], len(now[-1]) - len(after)) !=# after
         \ || (more == 0 && len(now[0]) < len(e.line))
@@ -6717,7 +7479,7 @@ function! s:MultiApply() abort
   " bottom to top, right to left: the places not done yet keep their columns
   for [l, c] in reverse(e.pos[1 :])
     if l == first[0]
-      let c += end + 1 - e.col - (e.op ==# 'c' ? e.len : 0)
+      let c += end + 1 - e.col - trim - (e.op ==# 'c' ? e.len : 0)
     endif
     let l += more
     let t = getline(l)
@@ -6727,7 +7489,8 @@ function! s:MultiApply() abort
     let own = l == first[0] + more ? indent : matchstr(t, '^\s*')
     call map(new, 'v:key && stridx(v:val, indent) == 0 ? own . strpart(v:val, len(indent)) : v:val')
     let new[0] = strpart(t, 0, at) . new[0]
-    let new[-1] .= strpart(t, e.op ==# 'c' ? at + e.len : at)
+    let rest = strpart(t, e.op ==# 'c' ? at + e.len : at)
+    let new[-1] .= trim ? substitute(rest, '^\s\+', '', '') : rest
     undojoin | call setline(l, new[0])
     if more
       undojoin | call append(l, new[1 :])
@@ -6762,13 +7525,14 @@ function! s:ReplaceList(find, with) abort
   call s:QuietWrite('wall')
   " (the files the search looks in: hidden ones too, not .git, in order of their paths; long lines
   " shown in part; -0: the path ends in a NUL, a line end here, not at the first :12: in a file's name)
-  let out = systemlist('rg -n -H -0 --no-heading --color=never --fixed-strings --case-sensitive --hidden --glob "!.git" --sort path -- '
+  let out = systemlist('rg --no-config -n -H -0 --no-heading --color=never --fixed-strings --case-sensitive --hidden --glob "!.git" --sort path -- '
         \ . shellescape(find) . ' .')
   let matches = []
   for l in out
     let m = matchlist(l, '^\([^\n]*\)\n\(\d\+\):\(.*\)$')
-    if !empty(m) && stridx(m[3], find) >= 0
-      call add(matches, [substitute(m[1], '^\./', '', ''), str2nr(m[2]), m[3]])
+    let t = empty(m) ? '' : s:Decoded(m[3], s:EncOf([m[3]]))
+    if !empty(m) && stridx(t, find) >= 0
+      call add(matches, [substitute(m[1], '^\./', '', ''), str2nr(m[2]), t])
     endif
   endfor
   if empty(matches)
@@ -6828,6 +7592,21 @@ function! s:ReplaceClose() abort
   close
   call win_gotoid(from)
 endfunction
+" the encoding of a file's lines as readfile() gives them, '' for UTF-8: 한글 written into a CP949 file as
+" UTF-8 left it with both, and c is also the second byte of 똠
+function! s:EncOf(lines) abort
+  if get(a:lines, 0, '') =~# '^\%(\%xff\%xfe\|\%xfe\%xff\)' || strpart(get(a:lines, 0, ''), 0, 2) =~# "^\xff\xfe\\|^\xfe\xff"
+    return 'utf-16'
+  endif
+  let text = join(filter(copy(a:lines), {_, l -> l =~# '[^\x00-\x7f]'}), "\n")
+  if text ==# '' || list2str(str2list(text)) ==# text
+    return ''
+  endif
+  return iconv(iconv(text, 'cp949', 'utf-8'), 'utf-8', 'cp949') ==# text ? 'cp949' : 'latin1'
+endfunction
+function! s:Decoded(text, enc) abort
+  return a:enc =~# '^$\|^utf-16$' ? a:text : iconv(a:text, a:enc, 'utf-8')
+endfunction
 function! s:ReplaceApply() abort
   let [find, with, at] = [b:vimzip_replace.find, b:vimzip_replace.with, b:vimzip_replace.at]
   let todo = {}
@@ -6868,18 +7647,24 @@ function! s:ReplaceApply() abort
       " (one gone since, or not ours to write, is left out: its error stopped the rest half way)
       try
         let lines = readfile(path, 'b')
+        let enc = s:EncOf(lines)
+        if enc ==# 'utf-16' || enc !=# '' && iconv(iconv(with, 'utf-8', enc), enc, 'utf-8') !=# with
+          throw 'encoding'
+        endif
         for l in lnums
           if l <= len(lines)
-            let done += len(split(lines[l - 1], pat, 1)) - 1
+            let t = s:Decoded(lines[l - 1], enc)
+            let done += len(split(t, pat, 1)) - 1
             let was[l - 1] = lines[l - 1]
-            let lines[l - 1] = substitute(lines[l - 1], pat, rep, 'g')
+            let t = substitute(t, pat, rep, 'g')
+            let lines[l - 1] = enc ==# '' ? t : iconv(t, 'utf-8', enc)
           endif
         endfor
         call writefile(lines, path, 'b')
         let kept[path] = {'raw': 1, 'was': was, 'now': lines}
       catch
         let done = before
-        call add(failed, f)
+        call add(failed, f . (v:exception ==# 'encoding' ? ' (' . (enc ==# 'utf-16' ? 'UTF-16: open it first' : 'not in its encoding, ' . toupper(enc)) . ')' : ''))
         continue
       endtry
       if b > 0 && bufloaded(b)
@@ -6923,9 +7708,9 @@ inoremap <silent> <M-Up> <Cmd>call <SID>MoveLines(line('.'), line('.'), -1)<CR>
 inoremap <silent> <M-Down> <Cmd>call <SID>MoveLines(line('.'), line('.'), 1)<CR>
 xnoremap <silent> <M-Up> :<C-u>call <SID>MoveLines(line("'<"), line("'>"), -1)<CR>gv
 xnoremap <silent> <M-Down> :<C-u>call <SID>MoveLines(line("'<"), line("'>"), 1)<CR>gv
-nnoremap <silent> <leader>fc :<C-u>call <SID>Replace(expand('<cword>'))<CR>
+nnoremap <silent> <leader>fc :<C-u>call <SID>Replace(<SID>Word())<CR>
 xnoremap <silent> <leader>fc <Esc>:call <SID>Replace(<SID>Selection())<CR>
-nnoremap <silent> <C-S-h> :<C-u>call <SID>Replace(expand('<cword>'))<CR>
+nnoremap <silent> <C-S-h> :<C-u>call <SID>Replace(<SID>Word())<CR>
 xnoremap <silent> <C-S-h> <Esc>:call <SID>Replace(<SID>Selection())<CR>
 nnoremap <silent> <C-n> :<C-u>call <SID>MultiAdd(0)<CR>
 xnoremap <silent> <C-n> <Esc>:call <SID>MultiAdd(1)<CR>
@@ -6941,10 +7726,10 @@ nnoremap <silent> [x :<C-u>call <SID>NextConflict(1)<CR>
 " blank, the line's end or a closing bracket, and a quote not right after a letter (don't);
 " g:vimzip_autopairs = 0 turns it off
 let s:pairs = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'", '`': '`'}
-" (languages where a quote is not a pair: Rust's lifetimes 'a, Lisp's 'x, prose's apostrophes;
+" (languages where a quote is not a pair: Rust's lifetimes 'a, Lisp's 'x and `x, TeX's ``x'', prose's apostrophes;
 " vim script's comments start with ")
-let s:no_pair = {"'": '^\(rust\|lisp\|scheme\|clojure\|racket\|text\|markdown\|gitcommit\|tex\|ocaml\)$',
-      \ '"': '^vim$', '`': '^\(c\|cpp\|python\|java\|rust\|lua\|vim\|text\|gitcommit\)$'}
+let s:no_pair = {"'": '^\(rust\|lisp\|scheme\|clojure\|racket\|text\|markdown\|gitcommit\|tex\|ocaml\|fennel\|verilog\|systemverilog\|ada\)$',
+      \ '"': '^vim$', '`': '^\(c\|cpp\|python\|java\|rust\|lua\|vim\|text\|gitcommit\|tex\|lisp\|scheme\|clojure\|racket\|fennel\|ocaml\|verilog\|systemverilog\)$'}
 function! s:PairsOn() abort
   " (not in Replace mode, R: each letter there takes the place of one, Backspace gives it back)
   return get(g:, 'vimzip_autopairs', 1) && &buftype ==# '' && !&paste && mode() ==# 'i'
@@ -7151,9 +7936,9 @@ inoremap <expr> <silent> <CR> <SID>PairCR()
 " the word under the cursor marked where else it is in view (VSCode's occurrence highlight), once
 " the cursor rests on it; g:vimzip_word_highlight = 0 turns it off
 function! s:WordMark() abort
-  let word = &buftype ==# '' && mode() ==# 'n' && get(g:, 'vimzip_word_highlight', 1) ? expand('<cword>') : ''
+  let [word, k] = &buftype ==# '' && mode() ==# 'n' && get(g:, 'vimzip_word_highlight', 1) ? s:NameHere() : ['', '']
   " (a name, under the cursor: not the next word on the line, not a number or punctuation)
-  if word !~# '^\k\+$' || word =~# '^[0-9_]\+$' || matchstr(getline('.'), '\%' . col('.') . 'c.') !~# '\k'
+  if word ==# '' || word =~# '^[0-9_]\+$' || matchstr(getline('.'), '\%' . col('.') . 'c.') !~# '\k'
     let word = ''
   endif
   " (nor a keyword: every int or return lit up)
@@ -7172,7 +7957,7 @@ function! s:WordMark() abort
   call s:WordUnmark()
   if word !=# ''
     let w:vimzip_word = word
-    let w:vimzip_word_match = matchadd('VimzipWord', '\V\C\<' . escape(word, '\') . '\>', -1)
+    let w:vimzip_word_match = matchadd('VimzipWord', s:NamePat(word, k), -1)
   endif
 endfunction
 function! s:LongLineInView() abort
@@ -7193,7 +7978,7 @@ endfunction
 augroup vimzip_word
   autocmd!
   autocmd CursorHold * call s:WordMark()
-  autocmd CursorMoved * if get(w:, 'vimzip_word', '') !=# '' && expand('<cword>') !=# w:vimzip_word | call s:WordUnmark() | endif
+  autocmd CursorMoved * if get(w:, 'vimzip_word', '') !=# '' && s:NameHere()[0] !=# w:vimzip_word | call s:WordUnmark() | endif
   autocmd InsertEnter,WinLeave * if get(w:, 'vimzip_word', '') !=# '' | call s:WordUnmark() | endif
   " (scrolled to a very long line: in the window scrolled, the mouse's wheel's too)
   autocmd WinScrolled * for s:id in filter(keys(v:event), 'v:val =~# "^\\d\\+$"')
@@ -7460,10 +8245,8 @@ endif
 let s:lsp_waiting = {}
 function! s:LspAsk(capability, Message, Callback) abort
   for linter in exists('g:loaded_ale') ? ale#lsp_linter#GetEnabled(bufnr('')) : []
-    if linter.lsp !=# 'tsserver'
-      call ale#lsp_linter#StartLSP(bufnr(''), linter, function('s:LspReady', [a:capability, a:Message, a:Callback]))
-      return 1
-    endif
+    call ale#lsp_linter#StartLSP(bufnr(''), linter, function('s:LspReady', [a:capability, a:Message, a:Callback]))
+    return 1
   endfor
   return 0
 endfunction
@@ -7475,28 +8258,37 @@ function! s:LspReady(capability, Message, Callback, linter, details) abort
   endif
   call ale#lsp#NotifyForChanges(id, a:details.buffer)
   call ale#lsp#RegisterCallback(id, function('s:LspAnswer'))
-  let s:lsp_waiting[ale#lsp#Send(id, a:Message(a:details.buffer))] = a:Callback
+  let s:lsp_waiting[ale#lsp#Send(id, a:Message(a:details.buffer, a:linter.lsp ==# 'tsserver'))] = a:Callback
 endfunction
 function! s:LspAnswer(conn_id, response) abort
   if has_key(a:response, 'id') && !has_key(a:response, 'method') && has_key(s:lsp_waiting, a:response.id)
     call call(remove(s:lsp_waiting, a:response.id), [get(a:response, 'result', v:null)])
+  elseif get(a:response, 'type', '') ==# 'response' && has_key(s:lsp_waiting, get(a:response, 'request_seq', 0))
+    " (TypeScript's, in its own form: Alt+F12 and Space fS had only the tags there, none outside git)
+    let body = get(a:response, 'body', [])
+    call call(remove(s:lsp_waiting, a:response.request_seq), [map(type(body) == v:t_list ? copy(body) : [], 's:TsPlace(v:val)')])
   endif
+endfunction
+function! s:TsPlace(item) abort
+  let place = {'uri': ale#util#ToURI(a:item.file), 'range': {'start': {'line': a:item.start.line - 1, 'character': a:item.start.offset - 1}}}
+  return extend({'location': place, 'name': get(a:item, 'name', ''), 'kind': get(a:item, 'kind', ''),
+        \ 'containerName': get(a:item, 'containerName', '')}, place)
 endfunction
 
 " Alt+F12 / Space cd: the definition in a popup at the cursor, without leaving (VSCode's Peek):
 " j / k scroll, Enter goes there, Esc closes
 function! s:Peek() abort
-  let w = expand('<cword>')
+  let w = s:Word()
   if w ==# ''
     return
   endif
   let [l, c] = [line('.'), min([col('.'), len(getline('.'))])]
-  if s:LspHere() && s:LspAsk('definition', {b -> ale#lsp#message#Definition(b, l, c)},
+  if s:LspHere('definition') && s:LspAsk('definition', {b, ts -> ts ? ale#lsp#tsserver_message#Definition(b, l, c) : ale#lsp#message#Definition(b, l, c)},
         \ function('s:PeekLsp', [w, [bufnr(''), l, col('.')]]))
     return
   endif
   " (no server: the tags, the system headers' too)
-  let tags = taglist('^\V' . escape(w, '\') . '\$')
+  let tags = s:TagsOf(w)
   if empty(tags) && &filetype =~# '^\(c\|cpp\)$' && s:SysTags()
     let tags = taglist('^\V' . escape(w, '\') . '\$')
   endif
@@ -7504,7 +8296,7 @@ function! s:Peek() abort
     call s:Say('No definition found: ' . w, 'WarningMsg')
     return
   endif
-  let t = tags[0]
+  let t = tags[get(s:OwnTags(tags), 0, 0)]
   let file = fnamemodify(t.filename, ':p')
   let lines = s:PeekLines(file)
   let lnum = t.cmd =~# '^\d\+$' ? str2nr(t.cmd) : 0
@@ -7518,7 +8310,26 @@ function! s:Peek() abort
 endfunction
 function! s:PeekLines(file) abort
   let b = s:BufOf(a:file)
-  return b > 0 && bufloaded(b) ? getbufline(b, 1, '$') : filereadable(a:file) ? readfile(a:file) : []
+  return b > 0 && bufloaded(b) ? getbufline(b, 1, '$') : s:FileLines(a:file)
+endfunction
+" a file's lines as vim would show them: its Korean in EUC-KR (cp949) was garbage in the popup
+function! s:FileLines(file) abort
+  let blob = filereadable(a:file) ? readblob(a:file) : 0z
+  if empty(blob)
+    return []
+  endif
+  for enc in ['utf-8', 'cp949']
+    try
+      let lines = blob2str(blob, {'encoding': enc})
+      if len(lines) > 1 && lines[-1] ==# ''
+        call remove(lines, -1)
+      endif
+      let lines[0] = substitute(lines[0], '^\%ufeff', '', '')
+      return map(lines, 'v:val[-1 :] ==# "\r" ? v:val[: -2] : v:val')
+    catch /^Vim\%((\a\+)\)\=:E1515:/
+    endtry
+  endfor
+  return readfile(a:file)
 endfunction
 function! s:PeekLsp(word, at, result) abort
   " (an answer that came late, once the cursor had moved on or a : command or typing had started:
@@ -7595,7 +8406,7 @@ let s:symbol_kinds = {1: 'file', 2: 'module', 3: 'namespace', 4: 'package', 5: '
       \ 13: 'variable', 14: 'constant', 22: 'enum member', 23: 'struct', 24: 'event', 25: 'operator',
       \ 26: 'type parameter'}
 function! s:Symbols() abort
-  if !s:LspHere()
+  if !s:LspHere('symbol_search')
     call s:Buf('Tags')
     return
   endif
@@ -7603,7 +8414,8 @@ function! s:Symbols() abort
   if q ==# "\x01" || q ==# ''
     return
   endif
-  if !s:LspAsk('symbol_search', {b -> ale#lsp#message#Symbol(q)}, function('s:SymbolsGot', [q]))
+  if !s:LspAsk('symbol_search', {b, ts -> ts ? [0, 'ts@navto', {'searchValue': q, 'maxResultCount': 1000, 'file': fnamemodify(bufname(b), ':p')}]
+        \ : ale#lsp#message#Symbol(q)}, function('s:SymbolsGot', [q]))
     call s:Buf('Tags')
   endif
 endfunction
@@ -7613,6 +8425,9 @@ function! s:SymbolsGot(query, result) abort
     return
   endif
   let items = type(a:result) == v:t_list ? a:result : []
+  " (TypeScript's come with those of every library, the browser's hundreds before one's own)
+  let own = filter(copy(items), 'get(get(v:val, "location", {}), "uri", "") !~# "/node_modules/"')
+  let items = empty(own) ? items : own
   if empty(items)
     call s:Say('No symbols found: ' . a:query . ' (the server may still be reading the project)', 'WarningMsg')
     return
@@ -7622,7 +8437,7 @@ function! s:SymbolsGot(query, result) abort
     let loc = get(i, 'location', {})
     let file = fnamemodify(ale#util#ToResource(get(loc, 'uri', '')), ':~:.')
     let line = get(get(get(loc, 'range', {}), 'start', {}), 'line', 0) + 1
-    call add(rows, printf("%s\t%s\t%s\t%s:%d", i.name, get(s:symbol_kinds, get(i, 'kind', 0), ''),
+    call add(rows, printf("%s\t%s\t%s\t%s:%d", i.name, get(s:symbol_kinds, get(i, 'kind', 0), type(get(i, 'kind')) == v:t_string ? i.kind : ''),
           \ get(i, 'containerName', ''), file, line))
   endfor
   call s:EditWin()
@@ -7726,7 +8541,12 @@ function! s:GitAfter(before) abort
   return gone
 endfunction
 function! s:GitRecheck() abort
+  call s:CwdBack()
   silent! checktime
+  " (the folder deleted, by a branch without it: nothing to look at till it is back, see s:CwdBack)
+  if getcwd() ==# ''
+    return
+  endif
   " the checks and the language server told of the files as they are now (they kept the old
   " text's problems: a branch's errors showed on another, or none where it had some)
   if exists('g:loaded_ale')
@@ -7741,7 +8561,7 @@ function! s:GitRecheck() abort
   endif
   " the whole tree read again and its git colors asked for: going by the folders' times missed
   " those changed in the second they were last looked at, and a folder shut at the time
-  if exists('g:NERDTree') && g:NERDTree.IsOpen()
+  if exists('g:NERDTree') && g:NERDTree.IsOpen() && isdirectory(getbufvar(winbufnr(g:NERDTree.GetWinNum()), 'NERDTree').root.path.str())
     call win_execute(win_getid(g:NERDTree.GetWinNum()), 'call b:NERDTree.root.refresh() | call b:NERDTree.render()')
     silent! doautocmd <nomodeline> User FugitiveChanged
   endif
@@ -8478,17 +9298,42 @@ function! s:GitLog(cmd) abort
     call s:Say('No file here to show the history of')
     return
   endif
-  " (gv.vim reads git's log with :read !, where a # or ! in the file's name stands for another file
-  " or command: E194, and a tab left empty; the timeline lists the same commits)
-  if a:cmd !=# 'GV' && expand('%') =~# '[#!]'
-    if bufwinnr(s:tl.buf) <= 0 && a:cmd ==# 'GV!'
-      call s:ToggleTimeline()
-    endif
-    call s:Say("The file's history cannot be shown for a name with # or ! in it: the timeline (Space gt) lists its commits", 'WarningMsg')
+  " (from a folder of the project gv.vim goes to its top with a :cd that a # % | or " in the name breaks:
+  " there before it, and back in every window it opened or left)
+  let [cwd, from] = [getcwd(), win_getid()]
+  let root = FugitiveFind(':/')
+  if root !=# cwd && root =~# '[#%|"!<$`*?[{\\]' && isdirectory(root)
+    call chdir(root)
+    try
+      execute a:cmd
+    finally
+      for w in uniq([from, win_getid()])
+        call win_execute(w, 'call chdir(' . string(cwd) . ')')
+      endfor
+    endtry
     return
   endif
   execute a:cmd
 endfunction
+" gv.vim reads git's log with :read !, where a # or ! in the name of the file or the project's folder
+" stands for another file or command ("cannot change to ...", E194), and opens a commit with :e, which
+" a | or " in it ends: both its functions, without that
+function! s:GvNames() abort
+  let sid = get(getscriptinfo({'name': 'gv\.vim/plugin/gv\.vim$'}), 0, {'sid': 0}).sid
+  " (it is read twice: at the start only to say it is there, see s:later)
+  if !sid || !exists('*<SNR>' . sid . '_fill') || !exists('*<SNR>' . sid . '_type')
+    return
+  endif
+  let s:gv_type = funcref('<SNR>' . sid . '_type')
+  execute join(['function! <SNR>' . sid . '_fill(cmd) abort', 'setlocal modifiable', 'silent %delete _',
+        \ 'call setline(1, systemlist(a:cmd))', 'keepjumps normal! gg0', 'setlocal nomodifiable', 'endfunction'], "\n")
+  execute join(['function! <SNR>' . sid . '_type(visual) abort', 'return ' . expand('<SID>') . 'GvType(a:visual)', 'endfunction'], "\n")
+endfunction
+function! s:GvType(visual) abort
+  let [type, target] = s:gv_type(a:visual)
+  return [type, type ==# 'commit' ? escape(target, "\t\n*?[{`$\\%#'\"|!<") : target]
+endfunction
+autocmd SourcePost */gv.vim/plugin/gv.vim call s:GvNames()
 nnoremap <silent> <leader>gh :<C-u>call <SID>EditWin()<Bar>call <SID>GitLog('GV!')<CR>
 xnoremap <silent> <leader>gh :<C-u>call <SID>GitLog("'<,'>GV")<CR>
 nnoremap <silent> <leader>gl :<C-u>call <SID>EditWin()<Bar>call <SID>GitLog('GV')<CR>
@@ -8606,7 +9451,7 @@ function! s:Welcome() abort
     return
   endif
   silent! call mkdir(s:cache, 'p')
-  call writefile([], mark)
+  silent! call writefile([], mark)
   let rows = [['Ctrl+p', 'open a file by name'], ['Ctrl+Shift+f', 'find text in the project (Space fs)'],
         \ ['Space e', 'the file tree'], ['F4', 'a terminal'], ['Ctrl+s', 'save (files save themselves too)'],
         \ [':q', 'close the tab (the last one: quit)'], ['', ''],
@@ -8766,6 +9611,16 @@ function! s:Debug() abort
     endif
     let was[getcwd()] = run
     let s:debugged = was
+    " (Rust's own gdb, which comes with rustup, for a Rust program: K on a Vec or a String showed the
+    " pointers it is made of, not what is in it)
+    let rust = &filetype ==# 'rust' || name =~# '\<target/\%([^/]\+/\)\=\%(debug\|release\)/'
+    if get(g:termdebug_config, 'command', 'rust-gdb') ==# 'rust-gdb'
+      if rust && s:Installed('rust-gdb') && s:Installed('rustc')
+        let g:termdebug_config.command = 'rust-gdb'
+      else
+        silent! call remove(g:termdebug_config, 'command')
+      endif
+    endif
     execute 'TermdebugCommand' run
   endif
 endfunction
@@ -8773,7 +9628,18 @@ endfunction
 function! s:Built() abort
   let [new, at] = ['', -1]
   let below = vimzip#cmake#programs('.')
-  for dir in uniq(sort(['.', expand('%:.:h'), 'build', 'build/bin', 'bin', 'out', 'target/debug', 'zig-out/bin', 'cmake-build-debug']))
+  let dirs = ['build', 'build/bin', 'bin', 'out', 'target/debug', 'zig-out/bin', 'cmake-build-debug']
+  " (vim started in a folder of the project, src/: also what Space cb built, which is above)
+  let top = s:GitTop(getcwd())
+  if (top ==# '' || top ==# getcwd()) && isdirectory(get(s:, 'build_top', ''))
+    let top = s:build_top
+  endif
+  if top !=# '' && top !=# getcwd()
+    let up = stridx(getcwd(), top . '/') == 0 ? repeat('../', len(split(getcwd()[len(top) :], '/'))) : top . '/'
+    let dirs += ['..', up[:-2]] + map(copy(dirs), 'up . v:val')
+    let below += map(vimzip#cmake#programs(top), {_, f -> substitute(f, '^\V' . escape(top . '/', '\'), up, '')})
+  endif
+  for dir in uniq(sort(['.', expand('%:.:h')] + dirs))
     for f in isdirectory(dir) ? readdir(dir, {n -> n !~# '^\.\|\.\%(so\|o\|dylib\)\%(\.\|$\)' && executable(fnamemodify(dir, ':p') . n)}) : []
       call add(below, dir ==# '.' ? './' . f : dir . '/' . f)
     endfor
@@ -8872,7 +9738,9 @@ function! s:DebugStarted() abort
     for sign in sign_getplaced(b.bufnr, {'group': 'vimzip_break'})[0].signs
       " (quoted for gdb: a name with a space, escaped for vim, was two words to it, "Garbage
       " following <location>", and the breakpoint was not set)
-      execute 'Break' '"' . escape(fnamemodify(b.name, ':p') . ':' . sign.lnum, '\"') . '"'
+      " (and one with a comma or a quote is not read as name:line)
+      let name = fnamemodify(b.name, ':p')
+      execute 'Break' name =~# '[,''":]' ? '--source "' . escape(name, '\"') . '" --line ' . sign.lnum : '"' . escape(name . ':' . sign.lnum, '\"') . '"'
     endfor
   endfor
   let s:breaks_timer = timer_start(100, function('s:BreaksTaken', [10]))
@@ -8918,8 +9786,48 @@ nnoremap <silent> <leader>do :silent! Finish<CR>
 " ─── personal overrides ──────────────────────────────────────────────────────────────────────────
 " personal overrides
 let s:blame_default = g:vimzip_blame
+" words added to the dictionary (zg): vim keeps them in the first folder of 'runtimepath' it may write to,
+" vimzip's own, and an update took them away; in a shared install there was none (E764)
+let s:spell_dir = expand('~/.config/vimzip/spell')
+function! s:SpellDir(key) abort
+  if &spellfile ==# ''
+    silent! call mkdir(s:spell_dir, 'p')
+    if filewritable(s:spell_dir) == 2
+      let &spellfile = s:spell_dir . '/words.utf-8.add'
+    endif
+  endif
+  return a:key
+endfunction
+" (the words kept there until now, a while after the start)
+function! s:SpellMove(...) abort
+  let file = s:spell_dir . '/words.utf-8.add'
+  for d in filter([$VIMZIP . '/spell', $VIMZIP . '.old/spell'], 'filewritable(v:val) == 2')
+    for f in glob(d . '/*.utf-8.add', 1, 1)
+      try
+        call mkdir(s:spell_dir, 'p')
+        call writefile(readfile(f), file, 'a')
+        call rename(f, f . '.moved')
+        call delete(f . '.spl')
+        execute 'silent mkspell!' fnameescape(file)
+        let &spellfile = file
+      catch
+      endtry
+    endfor
+  endfor
+endfunction
+autocmd VimEnter * ++once call timer_start(4000, function('s:SpellMove'))
+for s:k in ['zg', 'zw']
+  execute 'nnoremap <silent> <expr>' s:k '<SID>SpellDir("' . s:k . '")'
+  execute 'xnoremap <silent> <expr>' s:k '<SID>SpellDir("' . s:k . '")'
+endfor
+if filereadable(s:spell_dir . '/words.utf-8.add')
+  let &spellfile = s:spell_dir . '/words.utf-8.add'
+endif
 if filereadable(expand('~/.config/vimzip/vimrc'))
   execute 'source' fnameescape(expand('~/.config/vimzip/vimrc'))
+  if &showtabline != 2 && !s:tabline_due
+    let g:lightline#bufferline#min_buffer_count = 0  " (it set the tab line back to 2)
+  endif
 endif
 " termdebug's commands until it is loaded (see "termdebug" above), unless the vimrc loaded it
 if exists(':Termdebug') != 2

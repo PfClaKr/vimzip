@@ -1,0 +1,65 @@
+diff --git a/runtime/pack/dist/opt/termdebug/plugin/termdebug.vim b/runtime/pack/dist/opt/termdebug/plugin/termdebug.vim
+--- a/runtime/pack/dist/opt/termdebug/plugin/termdebug.vim
++++ b/runtime/pack/dist/opt/termdebug/plugin/termdebug.vim
+@@ -1096,7 +1096,7 @@
+     #\ multi-byte characters arrive in octal form
+     #\ NULL-values must be kept encoded as those break the string otherwise
+     ->substitute('\\000', NullRepl, 'g')
+-    ->substitute('\\\(\o\o\o\)', (m) => nr2char(str2nr(m[1], 8)), 'g')
++    ->substitute('\%(\\\o\o\o\)\+', (m) => OctalText(m[0]), 'g')
+     # You could also  use ->substitute('\\\\\(\o\o\o\)', '\=nr2char(str2nr(submatch(1), 8))', "g")
+     #\ Note: GDB docs also mention hex encodings - the translations below work
+     #\       but we keep them out for performance-reasons until we actually see
+@@ -1113,6 +1113,16 @@
+ enddef
+ const NullRepl = 'XXXNULLXXX'
+ 
++# Several bytes in octal form, "\355\225\234", are the characters they make up.
++def OctalText(octal: string): string
++  var bytes = split(octal, '\\')->mapnew((_, o) => str2nr(o, 8))
++  try
++    return blob2str(list2blob(bytes))->join("\n")
++  catch
++    return bytes->mapnew((_, b) => nr2char(b))->join('')
++  endtry
++enddef
++
+ # Extract the "name" value from a gdb message with fullname="name".
+ def GetLocalFullname(msg: string): string
+   if msg !~ 'fullname'
+@@ -1607,6 +1617,10 @@
+ def DefaultBreakpointLocation(): string
+   # Use the fname:lnum format, older gdb can't handle --source.
+   var fname = Remote2LocalPath(expand('%:p'))
++  # A name with one of these is not read as fname:lnum by any gdb.
++  if fname =~ '[,''":]'
++    return $'--source {QuoteArg(fname)} --line {line(".")}'
++  endif
+   return QuoteArg($"{fname}:{line('.')}")
+ enddef
+ 
+@@ -1722,7 +1736,6 @@
+ 
+ def ClearBreakpoint()
+   var fname = Remote2LocalPath(expand('%:p'))
+-  fname = fnameescape(fname)
+   var lnum = line('.')
+   var bploc = printf('%s:%d', fname, lnum)
+   var nr = 0
+@@ -1760,7 +1773,6 @@
+ 
+ def ToggleBreak()
+   var fname = Remote2LocalPath(expand('%:p'))
+-  fname = fnameescape(fname)
+   var lnum = line('.')
+   var bploc = printf('%s:%d', fname, lnum)
+   if has_key(breakpoint_locations, bploc)
+@@ -1946,7 +1958,7 @@
+     ->substitute('\\\\', '\\', 'g')
+     #\ multi-byte characters arrive in octal form, replace everything but NULL values
+     ->substitute('\\000', NullRepl, 'g')
+-    ->substitute('\\\(\o\o\o\)', (m) => nr2char(str2nr(m[1], 8)), 'g')
++    ->substitute('\%(\\\o\o\o\)\+', (m) => OctalText(m[0]), 'g')
+     #\ Note: GDB docs also mention hex encodings - the translations below work
+     #\       but we keep them out for performance-reasons until we actually see
+     #\       those in mi-returns
