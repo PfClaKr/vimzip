@@ -9884,6 +9884,8 @@ nnoremap <silent> <leader>do :silent! Finish<CR>
 " ─── personal overrides ──────────────────────────────────────────────────────────────────────────
 " personal overrides
 let s:blame_default = g:vimzip_blame
+" (:set spell: Korean, Chinese and Japanese are not checked: every word of a Korean text was marked as wrong)
+set spelllang=en,cjk
 " words added to the dictionary (zg): vim keeps them in the first folder of 'runtimepath' it may write to,
 " vimzip's own, and an update took them away; in a shared install there was none (E764)
 let s:spell_dir = expand('~/.config/vimzip/spell')
