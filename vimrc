@@ -482,6 +482,7 @@ function! s:CwdBack(...) abort
   endif
   if isdirectory(s:cwd)
     execute 'silent!' ['cd', 'lcd', 'tcd'][haslocaldir()] fnameescape(s:cwd)
+    call timer_start(100, {-> s:GitRecheck()})
   endif
 endfunction
 augroup vimzip_cwd
@@ -574,6 +575,7 @@ augroup vimzip_disk
   autocmd FileChangedShell * call s:DiskChanged()
   autocmd FileChangedShellPost * if exists('*vimzip#reread#After') | call vimzip#reread#After(str2nr(expand('<abuf>'))) | endif
   autocmd BufReadPost,BufWritePost * unlet! b:vimzip_disk_changed b:vimzip_disk_gone b:vimzip_disk_note
+  autocmd BufReadPost * let b:vimzip_was_file = 1
   autocmd BufReadPost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://'
         \ | call timer_start(200, function({b, stat, _ -> s:DiskNote(b, stat)}, [str2nr(expand('<abuf>')), s:DiskStat(expand('<afile>:p'))])) | endif
   autocmd BufWritePost * if &buftype ==# '' && expand('<afile>') !~# '^\a\+://' && !&modified
@@ -650,6 +652,7 @@ function! s:AutoSave(...) abort
         let b:vimzip_bad_said = bad
         return
       endif
+      let bad = get(b:, 'vimzip_bad_said', '')
       unlet! b:vimzip_bad_said
       let s:autosaving = 1
       " (a file with thousands of problems: ALE took seconds after each save, vim frozen meanwhile,
@@ -670,6 +673,9 @@ function! s:AutoSave(...) abort
       " to the first and the last line)
       silent lockmarks update
       let b:vimzip_lint_due = a:0 == 1
+      if bad !=# '' && !&modified
+        call s:Say('Saved ' . expand('%:t'))
+      endif
     catch
       echohl ErrorMsg
       echomsg (&modified ? 'Not saved: ' : 'Saved, but: ') . substitute(v:exception, '^Vim(\a\+):', '', '')
@@ -5040,6 +5046,10 @@ function! s:OpenDir(buf) abort
   if !bufexists(a:buf) || !isdirectory(bufname(a:buf))
     return
   endif
+  " (a file being edited, a folder in its place since, from another branch: its text was lost)
+  if getbufvar(a:buf, '&modified') && getbufvar(a:buf, 'vimzip_was_file', 0)
+    return
+  endif
   " (a popup has the keys, fzf's: once it is closed; the tree cannot open from there, E994, and the
   " folder stayed an empty buffer that typing then marked as changed)
   if win_gettype() ==# 'popup'
@@ -8227,7 +8237,12 @@ function! s:GitAfter(before) abort
   return gone
 endfunction
 function! s:GitRecheck() abort
+  call s:CwdBack()
   silent! checktime
+  " (the folder deleted, by a branch without it: nothing to look at till it is back, see s:CwdBack)
+  if getcwd() ==# ''
+    return
+  endif
   " the checks and the language server told of the files as they are now (they kept the old
   " text's problems: a branch's errors showed on another, or none where it had some)
   if exists('g:loaded_ale')
@@ -8242,7 +8257,7 @@ function! s:GitRecheck() abort
   endif
   " the whole tree read again and its git colors asked for: going by the folders' times missed
   " those changed in the second they were last looked at, and a folder shut at the time
-  if exists('g:NERDTree') && g:NERDTree.IsOpen()
+  if exists('g:NERDTree') && g:NERDTree.IsOpen() && isdirectory(getbufvar(winbufnr(g:NERDTree.GetWinNum()), 'NERDTree').root.path.str())
     call win_execute(win_getid(g:NERDTree.GetWinNum()), 'call b:NERDTree.root.refresh() | call b:NERDTree.render()')
     silent! doautocmd <nomodeline> User FugitiveChanged
   endif
