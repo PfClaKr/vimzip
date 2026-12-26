@@ -519,6 +519,11 @@ function! s:DiskChanged() abort
     " ("same": patches/vim, no "really write?" at the next save)
     let v:fcs_choice = 'same'
     return
+  elseif v:fcs_reason ==# 'conflict' && s:DiskIsMine(b)
+    " (:w !sudo tee %, or another vim that saved the same: it stayed "not saved", and :qa stopped at it)
+    let v:fcs_choice = 'reload'
+    call vimzip#reread#Before(b)
+    return
   elseif v:fcs_reason ==# 'conflict'
     let v:fcs_choice = ''
     call setbufvar(b, 'vimzip_disk_changed', 1)
@@ -583,6 +588,18 @@ function! s:DiskNote(b, stat) abort
   if bufexists(a:b) && a:stat[1] >= 0 && a:stat ==# s:DiskStat(f)
     call setbufvar(a:b, 'vimzip_disk_note', a:stat + [a:stat[1] < 300000 && filereadable(f) ? sha256(join(readfile(f, 'b'), "\n")) : ''])
   endif
+endfunction
+function! s:DiskIsMine(b) abort
+  let f = fnamemodify(bufname(a:b), ':p')
+  let [enc, end] = [getbufvar(a:b, '&fileencoding'), {'dos': "\r\n", 'mac': "\r"}->get(getbufvar(a:b, '&fileformat'), "\n")]
+  if !filereadable(f) || getfsize(f) > 20000000 || getbufvar(a:b, '&bomb') || enc =~? '^\%(ucs\|utf-\=\%(16\|32\)\)'
+    return 0
+  endif
+  let text = join(getbufline(a:b, 1, '$'), end)
+  let text = enc ==# '' || enc ==? &encoding ? text : iconv(text, &encoding, enc)
+  " (tee ends the last line always)
+  let ends = getbufvar(a:b, '&endofline') || getbufvar(a:b, '&fixendofline') ? [end] : ['', end]
+  return index(map(ends, 'text . v:val'), join(readfile(f, 'b'), "\n")) >= 0
 endfunction
 function! s:DiskSame(b) abort
   let f = fnamemodify(bufname(a:b), ':p')
@@ -657,6 +674,10 @@ function! s:AutoSave(...) abort
       endif
       return
     endif
+  endif
+  " (:w! that failed leaves 'readonly' off: E505 after each edit, and twice at :qa)
+  if &modified && &buftype ==# '' && !&readonly && filereadable(expand('%:p')) && !filewritable(expand('%:p'))
+    setlocal readonly
   endif
   if &modified && &buftype ==# '' && &modifiable && !&readonly && expand('%') !=# ''
         \ && (expand('%') !~# '^fugitive://' || expand('%') =~# '^fugitive://.*//[0-3]/')
@@ -3901,6 +3922,16 @@ function! s:CloseBuf() abort
   call s:EditWin()
   call s:BufClose(bufnr(''), '')
 endfunction
+" can :w! write it: a file of one's own, or one in a folder that can be written (vim puts a new file in its
+" place). For /etc/hosts it was offered, and failed (E212)
+function! s:CanForce(name) abort
+  let f = fnamemodify(a:name, ':p')
+  if f =~# '^\a\+://' || filewritable(f) || filewritable(fnamemodify(f, ':h')) == 2
+    return 1
+  endif
+  call system('test -O ' . shellescape(f))
+  return !v:shell_error
+endfunction
 " why a tab cannot close: changes that were not saved, and how to save or drop them
 function! s:NotSaved(b, ...) abort
   let drop = a:0 ? a:1 : ':q!'
@@ -3911,7 +3942,8 @@ function! s:NotSaved(b, ...) abort
   elseif name ==# ''
     call s:Say('No write since last change (Ctrl+s to save, ' . drop . ' to discard)', 'ErrorMsg')
   elseif getbufvar(a:b, '&readonly') || !filewritable(name) && filereadable(name)
-    call s:Say(fnamemodify(name, ':t') . ' is read-only: changes not saved (:w! to save anyway, ' . drop . ' to discard)', 'ErrorMsg')
+    call s:Say(fnamemodify(name, ':t') . (s:CanForce(name) ? ' is read-only: changes not saved (:w! to save anyway, '
+          \ : ' is not yours to write: changes not saved (:w !sudo tee %:S saves it as root, ') . drop . ' to discard)', 'ErrorMsg')
   else
     let bad = s:NotInEncoding(a:b)
     call s:Say(fnamemodify(name, ':t') . ': changes not saved ('
