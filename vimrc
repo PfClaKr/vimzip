@@ -5993,6 +5993,9 @@ function! s:NameHere() abort
   endif
   return [w . (&filetype ==# 'ruby' && at >= 0 ? matchstr(l, '^[?!][=~]\@!', at + len(w)) : ''), k]
 endfunction
+function! s:NamePat(w, k) abort
+  return '\C' . a:k . '\@1<!\V' . escape(a:w, '\') . '\m' . (&filetype ==# 'ruby' && a:w !~# '[?!]$' ? '\%(\k\|[?!][=~]\@!\)' : a:k) . '\@!'
+endfunction
 function! s:Rename() abort
   let [w, k] = s:NameHere()
   if !&modifiable
@@ -6026,9 +6029,9 @@ function! s:Rename() abort
     return
   endif
   let view = winsaveview()
-  let pat = '\C' . k . '\@1<!\V' . escape(w, '/\') . '\m' . (&filetype ==# 'ruby' && w !~# '[?!]$' ? '\%(\k\|[?!][=~]\@!\)' : k) . '\@!'
+  let pat = s:NamePat(w, k)
   let n = len(filter(getline(1, '$'), 'v:val =~# pat'))
-  execute 'keeppatterns %s/' . pat . '/' . escape(new, '/\&~') . '/ge'
+  execute 'keeppatterns %s/' . escape(pat, '/') . '/' . escape(new, '/\&~') . '/ge'
   call winrestview(view)
   redraw
   call s:Say(printf('Renamed %s to %s on %d line%s', w, new, n, n == 1 ? '' : 's'))
@@ -6825,7 +6828,7 @@ function! s:MultiStart(text, word) abort
     return
   endif
   let s:multi = {'buf': bufnr(''), 'text': a:text, 'win': win_getid(), 'match': -1, 'pos': [],
-        \ 'pat': '\V\C' . (a:word ? '\<' : '') . escape(a:text, '\') . (a:word ? '\>' : '')}
+        \ 'pat': a:word !=# '' ? s:NamePat(a:text, a:word) : '\V\C' . escape(a:text, '\')}
   for k in s:multi_keys
     execute 'nnoremap <buffer> <nowait> <silent>' k ':<C-u>call <SID>MultiKey("' . substitute(k, '<', '<lt>', 'g') . '")<CR>'
   endfor
@@ -6891,10 +6894,10 @@ function! s:MultiAdd(visual) abort
     if a:visual
       let text = s:Selection()
       let start = getpos("'<")[1 : 2]
-      call s:MultiStart(text, 0)
+      call s:MultiStart(text, '')
     else
-      let text = expand('<cword>')
-      call s:MultiStart(text, text =~# '^\k\+$')
+      let [text, k] = s:NameHere()
+      call s:MultiStart(text !=# '' ? text : expand('<cword>'), text !=# '' ? k : '')
       if empty(s:multi)
         return
       endif
@@ -7449,9 +7452,9 @@ inoremap <expr> <silent> <CR> <SID>PairCR()
 " the word under the cursor marked where else it is in view (VSCode's occurrence highlight), once
 " the cursor rests on it; g:vimzip_word_highlight = 0 turns it off
 function! s:WordMark() abort
-  let word = &buftype ==# '' && mode() ==# 'n' && get(g:, 'vimzip_word_highlight', 1) ? expand('<cword>') : ''
+  let [word, k] = &buftype ==# '' && mode() ==# 'n' && get(g:, 'vimzip_word_highlight', 1) ? s:NameHere() : ['', '']
   " (a name, under the cursor: not the next word on the line, not a number or punctuation)
-  if word !~# '^\k\+$' || word =~# '^[0-9_]\+$' || matchstr(getline('.'), '\%' . col('.') . 'c.') !~# '\k'
+  if word ==# '' || word =~# '^[0-9_]\+$' || matchstr(getline('.'), '\%' . col('.') . 'c.') !~# '\k'
     let word = ''
   endif
   " (nor a keyword: every int or return lit up)
@@ -7470,7 +7473,7 @@ function! s:WordMark() abort
   call s:WordUnmark()
   if word !=# ''
     let w:vimzip_word = word
-    let w:vimzip_word_match = matchadd('VimzipWord', '\V\C\<' . escape(word, '\') . '\>', -1)
+    let w:vimzip_word_match = matchadd('VimzipWord', s:NamePat(word, k), -1)
   endif
 endfunction
 function! s:LongLineInView() abort
