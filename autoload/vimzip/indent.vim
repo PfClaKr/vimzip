@@ -132,7 +132,14 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
   var end = len(text)
   while i < end
     var top = empty(open) ? '' : open[-1][0]
-    if top ==# '!' || top =~ '^["'']'
+    if top ==# '"' && &filetype ==# 'rust'
+      i = matchend(text, '\%(\\.\|[^\\"]\)*"', i)
+      if i < 0
+        break
+      endif
+      remove(open, -1)
+      continue
+    elseif top ==# '!' || top =~ '^["'']'
       i = stridx(text, top ==# '!' ? '-->' : top, i)
       if i < 0
         break
@@ -192,6 +199,16 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
     elseif c ==# "'" && long && &filetype ==# 'rust' && strpart(text, i) !~ '^''\%(\\[^'']\+\|\\''\|[^\\]\)'''
       # (a lifetime: &'a)
       i += 1
+      continue
+    elseif c ==# '"' && long && &filetype ==# 'rust'
+      # (a string may go on for lines, r#"..."# with quotes in it)
+      var hashes = matchstr(strpart(text, 0, i), '\<b\=r\zs#\+$')
+      if hashes !=# '' && stridx(text, '"' .. hashes, i + 1) >= 0
+        i = stridx(text, '"' .. hashes, i + 1) + 1 + len(hashes)
+      else
+        add(open, ['"' .. hashes, lnum, false])
+        i += 1
+      endif
       continue
     elseif c ==# '"' || c ==# "'"
       var close = matchend(text, c .. '\%(\\.\|[^\\' .. c .. ']\)*' .. c, i)
@@ -428,6 +445,14 @@ enddef
 
 # the indent of a line by what it is in, -1 when that does not say
 # (from: the first line of the code, in a <script>)
+# whether the lines of a comment have a * in front, by the first below its /*
+def Starred(at: number, lnum: number): bool
+  return at + 1 >= lnum || getline(at) =~ '^\s*/\*\*\=\s*\S' && getline(at) !~ '/\*!' && getline(at + 1) =~ '^\s*\*' || getline(at + 1) =~ '^\s\+\*'
+enddef
+# whether the line starts in a comment or a string: its text says nothing of where a block begins
+def InText(lnum: number): bool
+  return indexof(synstack(lnum, 1), (_, id) => synIDattr(id, 'name') =~? 'comment\|string') >= 0
+enddef
 def Inside(lnum: number, from = 0): number
   if lnum < 2
     return -1
@@ -440,14 +465,14 @@ def Inside(lnum: number, from = 0): number
   var Begin = &filetype =~# Other ? '\C^\%(\%(case\|default\|else\|catch\)\>\|\w\+:(\)\@!\%([[:alpha:]_@]\|[-+]\s*(\)' : Start
   var start = first
   var above = getline(lnum - 1)
-  if asked == [bufnr(), lnum - 1] && b:changedtick - tick <= 1 && (from > 0 ? from == first : above !~# Begin)
+  if asked == [bufnr(), lnum - 1] && b:changedtick - tick <= 1 && (from > 0 ? from == first : above !~# Begin || InText(lnum - 1))
         && !empty(read) && first + len(read) == lnum - 1 && (lnum == first + 1 || getline(lnum - 2) ==# read[-1])
     add(after, Read(trim(above), lnum - 1, after[-1]))
     add(read, above)
   else
     var view = getcurpos()
     cursor(lnum, 1)
-    start = from > 0 ? from : search(Begin, 'bnW', max([1, lnum - 3000]))
+    start = from > 0 ? from : search(Begin, 'bnW', max([1, lnum - 3000]), 0, () => InText(line('.')))
     setpos('.', view)
     if start == 0
       if lnum > 3000
@@ -464,20 +489,35 @@ def Inside(lnum: number, from = 0): number
   var step = shiftwidth()
   # (Dart and Java go on two steps in)
   var on = &filetype ==# 'dart' || &filetype ==# 'java' && wide ? 2 * step : step
+  var other = &filetype =~# Other
+  # (a comment within a chain of .calls(): in line with the next of them)
+  if other && line =~ '^//' && line !~ '^//[/!]'
+    var next = nextnonblank(lnum + 1)
+    while next > 0 && next < lnum + 30 && getline(next) =~ '^\s*//'
+      next = nextnonblank(next + 1)
+    endwhile
+    if next > 0 && getline(next) =~ '^\s*?\=\.\a'
+      line = trim(getline(next))
+    endif
+  endif
   # the last line of code before it
   var p = lnum - 1
-  while p > start && (trim(read[p - start]) =~ '^\%($\|//\|/\*\%(.*\*/\s*\S\)\@!\|\*\)' || &filetype =~# '^\%(cs\|objc\|objcpp\)$' && read[p - start] =~# Directive)
+  while p > start && (trim(read[p - start]) =~ '^\%($\|//\|/\*\%(.*\*/\s*\S\)\@!\|\*\)' || &filetype =~# '^\%(cs\|objc\|objcpp\)$' && read[p - start] =~# Directive
+      || other && !empty(after[p - start - 1]) && after[p - start - 1][-1][0] ==# '*' && read[p - start] !~ '\*/\s*\S')
     p -= 1
   endwhile
   var before = substitute(trim(read[p - start]), '\s*\%(//[^''"`]*\|/\*[^*]*\*/\)$', '', '')
   var open = after[-1]
   var [kind, at, last] = empty(open) ? ['', start, true] : open[-1]
+  # (the end of a string of many lines: from the line it starts in)
+  while other && p > start && !empty(after[p - start - 1]) && after[p - start - 1][-1][0] =~ '^["'']' && after[p - start - 1][-1][1] > at
+    p = after[p - start - 1][-1][1]
+  endwhile
   if p == start && kind ==# '' && &filetype =~# Other && trim(read[0]) =~ '^\%(/[/*]\|\*/\)'
     # (nothing but a comment above it)
     return indent(start)
   endif
   var opener = getline(at)
-  var other = &filetype =~# Other
   if &filetype =~# '^objc' && (kind ==# '' || kind ==# '[' || kind ==# '(')
     var n = Message(line, start, at, p, kind, len(open), before)
     if n >= 0
@@ -490,12 +530,13 @@ def Inside(lnum: number, from = 0): number
     return indent(at) + (line =~ '^/\?>' ? 0 : step)
   elseif kind ==# '`'
     # (its text is not code: = leaves it)
-    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : indent(lnum)
+    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif kind ==# '*'
-    return &filetype !~# Other ? -1 : line =~ '^\*' ? indent(at) + 1 : mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : indent(lnum)
-  elseif len(kind) == 3
+    return &filetype !~# Other ? -1 : line =~ '^\*' && Starred(at, lnum) ? indent(at) + 1
+      : line =~ '^\*/' ? indent(at) : mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
+  elseif len(kind) == 3 || kind =~ '^"' && &filetype ==# 'rust'
     # (a string's text: = leaves it)
-    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : indent(lnum)
+    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif kind =~ '["''!]'
     # (what is in it by its brackets)
     return max([0, indent(p) + (trim(read[p - start]) =~ '[[({]$' ? step : 0) - (line =~ '^[])}]' ? step : 0)])
@@ -538,7 +579,7 @@ def Inside(lnum: number, from = 0): number
     # (a block given to a message: from the line of the message)
     origin = open[-2][1]
   endif
-  var own = indent(origin) + (kind !=# '' && opener =~ '^\s*[?:|] ' ? (&expandtab ? 2 : step) : 0)
+  var own = indent(origin) + (kind !=# '' && &filetype !=# 'rust' && opener =~ '^\s*[?:|] ' ? (&expandtab ? 2 : step) : 0)
   # (its named arguments, f(a, {: in line with the first ones)
   if &filetype ==# 'dart' && opener =~ '^[^(]*, [[{]$'
     own -= step
@@ -590,6 +631,11 @@ def Inside(lnum: number, from = 0): number
   endif
   if p == at && kind !=# '' || line =~ '^<\a'
     return base
+  elseif &filetype =~# '^\%(solidity\|java\|cs\|dart\)$' && before =~# '^return$'
+    return indent(p) + on
+  elseif !other && kind ==# '{' && before =~ '^\%([[:alnum:]_$]\+\|\([''"`]\).*\1\|\[.*\]\):$' && before !=# 'default:' && line !~# '^\%(for\|while\|do\|switch\|case\|default\)\>'
+    # (a: with its value below)
+    return indent(p) + step
   elseif &filetype ==# 'proto' && (before =~ '^"' && line =~ '^["\]]' || before =~ '\%(=\|\w\|"\)$' && line =~ '^["[[:digit:]]')
     # (a field that goes on: two steps in)
     return indent(p) + (before =~ '^"' ? 0 : 2 * step)
@@ -597,6 +643,13 @@ def Inside(lnum: number, from = 0): number
     return indent(Head(start, at, p, len(open)))
   elseif &filetype ==# 'rust' && before =~# '^where$'
     return indent(p) + step
+  elseif &filetype ==# 'rust' && line =~ '^{' && p > start && read[p - start - 1] =~ '\w:$'
+    # (trait A:  B + C  {)
+    return indent(p - 1)
+  elseif &filetype ==# 'rust' && kind !=# '' && (before =~ '^\..*,$' || line =~ '^&&\@!' && before =~ '[;}]$'
+      || line =~ '^||\@!' && kind ==# '{' && opener =~# '\<match\>' && before !~ '=>$')
+    # (a .chain() ended; &a as the value; A  | B of a match)
+    return base
   elseif &filetype ==# 'rust' && line =~ '^\.' && before =~ '^[])}]'
     # (rustfmt: "}" and ".b()" in line)
     return indent(p)
@@ -655,7 +708,7 @@ def Inside(lnum: number, from = 0): number
       return base
     endif
     var q = prevnonblank(p - 1)
-    return indent(p) + (q > at && (read[q - start] =~ Going || read[q - start] =~ '\%(=>\|[=:]\)$') ? 0 : on)
+    return indent(p) + (q > at && (read[q - start] =~ Going || read[q - start] =~# '\%(=>\|[=:]\|^\s*return\)$') ? 0 : on)
   elseif kind ==# '' || kind ==# '{'
     # a statement without its ";"
     if Header(before)
@@ -671,6 +724,7 @@ def Inside(lnum: number, from = 0): number
 enddef
 
 export def Script(): number
+  vimzip#blocks#Anew()
   var n = Inside(v:lnum)
   return n >= 0 ? n : &filetype =~# '^typescript' ? g:GetTypescriptIndent() : Javascript()
 enddef
@@ -732,6 +786,7 @@ def ReadCmake(lnum: number)
 enddef
 
 export def Cmake(): number
+  vimzip#blocks#Anew()
   var lnum = v:lnum
   # (as in gg=G: read on)
   if c_asked != [bufnr(), lnum - 1] || b:changedtick - c_tick > 1
@@ -750,7 +805,7 @@ export def Cmake(): number
   [c_asked, c_tick] = [[bufnr(), lnum], b:changedtick]
   var line = getline(lnum)
   if c_in !=# ''
-    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : indent(lnum)
+    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif !empty(c_open)
     var [at, last, begun] = c_open[-1]
     return line =~ '^\s*)' ? indent(at) : begun > 0 ? indent(begun) : indent(at) + shiftwidth()
@@ -930,26 +985,22 @@ export def C(): number
   return cindent(v:lnum)
 enddef
 
-# Python: after a bracket with a comment behind it, x = (  # why, vim put the lines under the bracket,
-# as if the comment were its first argument
+# Python: what is in a string stays as it is
 export def Python(): number
+  vimzip#blocks#Anew()
   var n = python#GetIndent(v:lnum)
-  if n > 0
-    var view = getcurpos()
-    cursor(v:lnum, 1)
-    var [at, col] = searchpos('[[({]\s*#[^''"]*$', 'bnW', max([1, v:lnum - 300]))
-    setpos('.', view)
-    if at > 0 && col == n
-      var inner = nextnonblank(at + 1)
-      return getline(v:lnum) =~ '^\s*[])}]' ? indent(at) : inner > 0 && inner < v:lnum ? indent(inner) : indent(at) + shiftwidth()
-    endif
-  endif
-  return n
+  return n < 0 && mode() !=# 'i' ? vimzip#blocks#Same(v:lnum) : n
 enddef
 
 # HTML: vim's put the line after </script> or </style> at column 1 and the style's rules too, and
 # did not indent TypeScript. In Vue's files script and style are at the tag's own column.
 export def Html(): number
+  vimzip#blocks#Anew()
+  var n = HtmlLine()
+  # (in a <pre>)
+  return n < 0 && mode() !=# 'i' ? vimzip#blocks#Same(v:lnum) : n
+enddef
+def HtmlLine(): number
   var lnum = v:lnum
   var line = trim(getline(lnum))
   var p = prevnonblank(lnum - 1)
@@ -1004,6 +1055,7 @@ var hash = false
 var plain = false
 var wide = true
 export def Braces(): number
+  vimzip#blocks#Anew()
   # (Scala 3 without braces; Swift with what is in an #if one step in)
   if asked != [bufnr(), v:lnum - 1]
     plain = &filetype ==# 'scala' && search('\C^\s*\%(extension\|given\|end\)\s\|\%(^\s*\%(class\|trait\|object\|enum\)\>.*:\|\<then\)$', 'nw') > 0

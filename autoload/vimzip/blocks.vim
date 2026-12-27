@@ -1,5 +1,5 @@
 vim9script
-# 'indentexpr' for R, Lua, SCSS, Less, CSS, PowerShell, fish, shell, Nix, Prisma, DOT, CUE: vim's look at the line above alone, or (R) put all of a call's
+# 'indentexpr' for R, Lua, SCSS, Less, CSS, PowerShell, fish, shell, Nix, Prisma, DOT, CUE, Go: vim's look at the line above alone, or (R) put all of a call's
 # lines under its "(" and took half a minute for a file of 1000 lines.
 # Only brackets, and in Lua, fish and shell their words, are counted, in what is no text and no comment.
 
@@ -15,13 +15,14 @@ const Texts = {
   'prisma': '//\|"',
   'dot': '/\*\|//\|^#\|"',
   'cue': '//\|"""\|"',
+  'go': '/\*\|//\|["''`]',
   'sh': '\%(^\|[[:blank:];(]\)\zs#\|["'']\|<\@1<!<<<\@!-\=\s*\\\=["'']\=\h\w*["'']\=',
 }
 const Sign = '[][(){}]'
 const Signs = {'lua': Sign .. '\|\<\%(function\|if\|do\|repeat\|end\|until\)\>',
   'nix': Sign .. '\|\<\%(let\|in\)\>',
   'fish': '[()]\|\%(^\|[;(]\s*\|\<\%(and\|or\|not\|if\|while\|command\)\s\+\)\@20<=\%(function\|if\|for\|while\|switch\|begin\|end\)\>',
-  'sh': '[()]\|\%(^\|[[:blank:];&|()]\)\@1<=[{}]\ze\%($\|[[:blank:];&|()]\)\|\%(^\|[;&|(){}!]\s*\|\<\%(then\|do\|else\|elif\|if\|while\|until\|time\)\s\+\)\@20<=\%(if\|case\|do\|fi\|esac\|done\)\>=\@!'}
+  'sh': '[()]\|\%(^\|[[:blank:];&|()]\)\@1<=[{}]\ze\%($\|[[:blank:];&|()]\)\|\%(^\|[;&|(){}!]\s*\|\<\%(then\|do\|else\|elif\|if\|while\|until\|time\|for\s\+\h\w*\)\s\+\)\@40<=\%(if\|case\|do\|fi\|esac\|done\)\>=\@!'}
 const Close = {'lua': '^\%([])}]\|\%(end\|until\|then\|else\|elseif\)\>\)', 'fish': '^\%()\|\%(end\|else\)\>\)',
   'nix': '^\%([])}]\|in\>\)',
   'sh': '^\%()\|}\|\%(fi\|esac\|done\|then\|else\|elif\)\>\)'}
@@ -30,6 +31,7 @@ const On = {
   'r': '\%(%[^% ]*%\||>\|[-+*/~=^&|<>!:]\|\<function([^()]*)\|\<else\)$',
   'lua': '\%([^=<>~]=\|[=<>~]=\|\.\.\|[-+*/%^<>]\|\<\%(and\|or\|not\|return\)\)$',
   'nix': '\%([^=<>!]=\|[^+]+\|++\|//\|&&\|||\|->\|\<\%(then\|else\|or\)\|\<inherit\%(\s*([^()]*)\)\=\)$',
+  'go': '\%([^+]+\|[^-]-\|[*/%&|^<>=!]\|[[:alnum:]_)\]}]\.\|^\%(return\|case\)\>.*,\)$',
   'ps1': '\%(`\||\|=\|[^+]+\|\s-\%(and\|or\|eq\|ne\|f\|join\|match\|like\)\)$',
   'fish': '\%(\\\||\)$',
   'sh': '\%(\\\||\|&&\)$',
@@ -103,7 +105,7 @@ def ReadOn(kind: string, line: string, lnum: number, before: list<any>)
     endif
     if i < 0
       # (a ' or " ends with its line in some)
-      if len(ends) > 1 || kind =~# '^\%(r\|ps1\|fish\|sh\)$'
+      if len(ends) > 1 || ends ==# '`' && kind ==# 'go' || kind =~# '^\%(r\|ps1\|fish\|sh\)$'
         Count(kind, got, lnum, stack)
         add(code, trim(got))
         add(open, add(stack, [ends, lnum]))
@@ -125,6 +127,8 @@ def Past(text: string, ends: string, from: number): number
   elseif ends ==# "'" && &filetype =~# '^\%(sh\|bash\|zsh\|ps1\)$'
     # (no \' in these)
     return matchend(text, "'", from)
+  elseif ends ==# '`' && &filetype ==# 'go'
+    return matchend(text, '`', from)
   endif
   return len(ends) == 1 ? matchend(text, '\%(' .. (&filetype ==# 'ps1' ? '`' : '\\') .. '.\|[^' .. (&filetype ==# 'ps1' ? '`' : '\\') .. ends .. ']\)*' .. ends, from) : stridx(text, ends, from) < 0 ? -1 : stridx(text, ends, from) + len(ends)
 enddef
@@ -201,12 +205,15 @@ def First(lnum: number, depth: number): number
   return l
 enddef
 
+# a property and its value: no selector, h1:hover span
+const Value = '^[-$@[:alnum:]_]\+\s*:\%(:\|\%(hover\|focus\|active\|visited\|link\|first\|last\|only\|nth\|before\|after\|checked\|disabled\|enabled\|empty\|target\)\|\%(not\|is\|where\|has\|lang\|host\)(\)\@!'
+
 # whether it goes on from the line above
 def Goes(kind: string, line: string, above: number, inside: string): bool
   if kind =~# 'css$\|^less$'
     return inside !=# '(' && code[above - 1] =~ ':$\|,$'
       && (code[above - 1] =~ '^[-$@[:alnum:]_]\+\s*:\%(\s\|$\)' || above > 1 && code[above - 1] =~ ',$' && Above(above) > 0
-        && Depth(above) == Depth(Above(above)) && code[Above(above) - 1] =~ '\%(^[-$@[:alnum:]_]\+\s*:.*,\|:\)$')
+        && Depth(above) == Depth(Above(above)) && code[Above(above) - 1] =~ '\%(' .. Value .. '.*,\|:\)$')
   endif
   if kind ==# 'nix' && inside =~# '^\%({\|let\)$' && code[above - 1] !~ '[;,]$'
     return true
@@ -214,7 +221,26 @@ def Goes(kind: string, line: string, above: number, inside: string): bool
   return code[above - 1] =~# get(On, kind, '^$a') || line =~# get(From, kind, '^$a')
 enddef
 
+# a line = leaves as it is, to the letter: vim writes its indent anew, and 8 blanks in a <<EOF, a list or a
+# text on several lines became a tab. Not with 'preserveindent', on until the next line or the end
+var kept = 0
+export def Same(lnum: number): number
+  if !&l:preserveindent
+    &l:preserveindent = true
+    kept = bufnr()
+    autocmd_add([{group: 'vimzip_same', event: 'SafeState', pattern: '*', once: true, replace: true, cmd: 'call vimzip#blocks#Anew()'}])
+  endif
+  return indent(lnum)
+enddef
+export def Anew()
+  if kept > 0
+    setbufvar(kept, '&preserveindent', false)
+    kept = 0
+  endif
+enddef
+
 export def Indent(): number
+  Anew()
   var lnum = v:lnum
   var kind = &filetype =~# '^\%(bash\|zsh\)$' ? 'sh' : &filetype
   # (gg=G: the line after the last one asked for)
@@ -249,7 +275,7 @@ export def Indent(): number
     if stack[-1][0][0] ==# "\n" && stack[-1][1] == lnum - 1 && mode() ==# 'i'
       return stack[-1][0][1] ==# '-' ? indent(lnum - 1) : 0
     endif
-    return stack[-1][0] ==# '*/' && line =~ '^\*' ? indent(stack[-1][1]) + 1 : mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : indent(lnum)
+    return stack[-1][0] ==# '*/' && line =~ '^\*' && (kind !=# 'go' || mode() ==# 'i') ? indent(stack[-1][1]) + 1 : mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : Same(lnum)
   endif
   var depth = len(stack)
   var p = Above(lnum)
@@ -261,6 +287,11 @@ export def Indent(): number
   if depth > 0
     at = stack[-1][1]
     var from = code[at - 1] =~# get(Close, kind, '^[])}]') ? at : First(at, depth - 1)
+    # (the "while" of a "do" some lines below it)
+    while (stack[-1][0] ==# 'do' && code[from - 1] !~# '^\%(while\|until\|for\|select\|do\)\>' || kind ==# 'go' && stack[-1][0] ==# '{') && Above(from) > 0
+        && Depth(from) >= depth - 1 && Goes(kind, code[from - 1], Above(from), '')
+      from = First(Above(from), depth - 1)
+    endwhile
     if line =~# get(Close, kind, '^[])}]')
       return indent(from)
     endif
@@ -269,6 +300,9 @@ export def Indent(): number
     return 0
   endif
   var inside = depth > 0 ? stack[-1][0] : ''
+  if kind ==# 'go'
+    return Go(line, lnum, p, at, base, inside)
+  endif
   var s = First(p, depth)
   if kind ==# 'sh' && line =~# '^do\>'
     # (the "while" it is of)
@@ -315,6 +349,10 @@ export def Indent(): number
   var last = s
   while true
     var q = Above(s)
+    if going && q == at && at > 0 && kind =~# '^\%(lua\|sh\|r\|ps1\)$' && Goes(kind, code[s - 1], q, inside)
+      # (the third line of "if a and")
+      return indent(last)
+    endif
     if q <= at || !Goes(kind, code[s - 1], q, inside)
       return going ? indent(last) + (last == s ? shiftwidth() : 0) : indent(s)
     endif
@@ -327,17 +365,43 @@ export def Indent(): number
   return -1
 enddef
 
+# Go as gofmt has it (vim's: nothing further in after "f(a,", "a &&" and "case 1: // one")
+def Go(line: string, lnum: number, p: number, at: number, base: number, inside: string): number
+  const Case = '^\%(case\>\|default\s*:\)'
+  if inside ==# '{'
+    if line =~# Case || mode() !=# 'i' && line =~ '^\h\w*:\s*\%(//.*\)\=$'
+      return base - shiftwidth()
+    elseif line =~ '^//' && mode() !=# 'i' && indent(lnum) == base - shiftwidth()
+      # (above a "case": in line with it or with what is above)
+      var next = nextnonblank(lnum + 1)
+      while next > 0 && getline(next) =~ '^\s*//'
+        next = nextnonblank(next + 1)
+      endwhile
+      if trim(getline(next)) =~# '^\%(case\>\|default\s*:\)'
+        return indent(lnum)
+      endif
+    endif
+  endif
+  var depth = Depth(lnum)
+  var s = First(p, depth)
+  if s <= at || !Goes('go', line, p, inside)
+    return base
+  endif
+  var q = Above(s)
+  return indent(s) + (q > at && Goes('go', code[s - 1], q, inside) ? 0 : shiftwidth())
+enddef
+
 # the ones no rule is known of (Markdown, plain text, a patch, Dockerfile, Nim, Haskell ...): = took them
 # for C, and a list lost its levels, the Python of a ``` block its indent. They stay as they are
 export def Keep(): number
-  return -1
+  return mode() ==# 'i' ? -1 : Same(v:lnum)
 enddef
 
 # SQL, reStructuredText, Nix, YAML: = has as many styles to break as there are, and in YAML the meaning (a
 # "---" went into the list above it, a script in a "|" lost its levels). Enter goes by vim's
 export def KeepLines(): number
   if mode() !=# 'i'
-    return -1
+    return Same(v:lnum)
   elseif &filetype ==# 'yaml'
     var line = trim(getline(v:lnum))
     var p = prevnonblank(v:lnum - 1)

@@ -250,15 +250,15 @@ function! s:DetectIndent() abort
   let [tabs, spaces, steps, prev] = [0, 0, {}, 0]
   " (the text of a long comment on top is not indented as code is)
   let comments = &comments =~# '/\*'
-  let [inside, seen] = [0, 0]
+  let [inside, seen, close] = [0, 0, '']
   for l in getline(1, 5000)
     if inside
-      let inside = stridx(l, '*/') < 0
+      let inside = stridx(l, close) < 0
       continue
     elseif l =~# '^\s*$' || comments && l =~# '^\s*//'
       continue
     elseif comments && l =~# '^\s*/\*' && stridx(l, '*/') < 0
-      let inside = 1
+      let [inside, close] = [1, '*/']
       continue
     endif
     let seen += 1
@@ -279,6 +279,9 @@ function! s:DetectIndent() abort
       let steps[n - prev] = get(steps, n - prev, 0) + 1
     endif
     let prev = n
+    " (nor is that of a Python string of many lines)
+    let close = &filetype ==# 'python' ? matchstr(l, '\%("\{3}\|''\{3}\)') : ''
+    let inside = close !=# '' && count(l, close) == 1
   endfor
   if tabs > spaces
     setlocal noexpandtab
@@ -313,6 +316,8 @@ endfunction
 " (a new main.tf: vim took it for TinyFugue's until there was something in it)
 " (PHP's case: a step in from its switch, as PSR-12 has it)
 let g:PHP_vintage_case_default_indent = get(g:, 'PHP_vintage_case_default_indent', 1)
+" (Ruby's @x ||= begin, x = if: what is in it a step in, not under the word begin)
+let g:ruby_indent_assignment_style = get(g:, 'ruby_indent_assignment_style', 'variable')
 let g:filetype_tf = get(g:, 'filetype_tf', 'terraform')
 function! s:KeepIndent() abort
   if &buftype ==# '' && &l:indentexpr ==# '' && !&cindent && !&lisp && !&smartindent && &equalprg ==# ''
@@ -336,9 +341,10 @@ augroup vimzip_indent
   autocmd FileType elixir if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Elixir()
         \ indentkeys=0),0],0},!^F,o,O,0=end,0=else,0=rescue,0=catch,0=after,0=\\|>,=->,0=when
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
-  autocmd FileType r,lua,scss,less,css,ps1,fish,sh,bash,zsh,nix,prisma,dot,cue if &l:indentexpr !~# '^vimzip#' | setlocal indentexpr=vimzip#blocks#Indent()
+  autocmd FileType r,lua,scss,less,css,ps1,fish,sh,bash,zsh,nix,prisma,dot,cue,go if &l:indentexpr !~# '^vimzip#' | setlocal indentexpr=vimzip#blocks#Indent()
         \ indentkeys=0{,0},0),0],!^F,o,O,e,0=end,0=until,0=elseif,0=then,0=and,0=or,0=..
         \ | if &filetype ==# 'fish' | setlocal indentkeys+=0=else,0=case | endif
+        \ | if &filetype ==# 'go' | setlocal indentkeys=0},0),0],!^F,o,O,<:> | endif
         \ | if &filetype =~# 'sh$' && &filetype !=# 'fish' | setlocal indentkeys=0{,0},0),!^F,o,O,e,0=fi,0=esac,0=done,0=then,0=else,0=elif,0=do,;; | endif
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType sql,rst,yaml,nix if &l:indentexpr !~# '^$\|KeepLines' | let b:vimzip_typed_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
@@ -352,14 +358,14 @@ augroup vimzip_indent
   autocmd BufReadPost,BufNewFile * let b:vimzip_indented = 1
   autocmd FileType * if exists('b:vimzip_indented') | call s:IndentAgain() | endif
   autocmd FileType ruby,eruby,haml call s:TagsBack()
+  " (vim's own set these for every file opened after one: gcc put // into a Makefile.am or a hosts file)
+  autocmd FileType pascal,rmd,rnoweb setglobal commentstring& comments&
   " (the first time only did vim's own files set these)
   autocmd FileType jsonc unlet! b:did_ftplugin_jsonc
   autocmd FileType python setlocal indentkeys-=0#
   autocmd BufNewFile * if &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$' | call vimzip#indent#ClangWidth() | endif
   autocmd FileType c,cpp,cuda,objc,objcpp if &cindent && &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#C()
         \ | let b:undo_indent = get(b:, 'undo_indent', 'setl cin<') . ' | setl inde< cino< | unlet! b:vimzip_cstyle' | endif
-  " (vim's own set these for every file opened after one: gcc put // into a Makefile.am or a hosts file)
-  autocmd FileType pascal,rmd,rnoweb setglobal commentstring& comments&
   " a file opened again starts where it was left (vim's defaults.vim does this, which -u skips);
   " not a commit message, which is new each time
   autocmd BufReadPost * if line("'\"") > 1 && line("'\"") <= line('$') && &filetype !~# '^git\(commit\|rebase\)$'
@@ -7895,6 +7901,10 @@ function! s:PairOpen(ch) abort
   let word = matchstr(strpart(line, 0, col('.') - 1), '\<\k\+$')
   let prefix = &filetype ==# 'python' ? word =~? '^\%([fburt]\|[rb][fbr]\|[fb]r\)$'
         \ : &filetype =~# '^\%(c\|cpp\)$' && word =~# '^\%(L\|u\|U\|u8\)$'
+  " (nor after a bracket where it turns a matrix round, (a + b)' and a.': a second ' was left in the line)
+  if a:ch ==# "'" && prev =~# '[])}.]' && &filetype =~# '^\%(matlab\|octave\|julia\|scilab\)$'
+    return a:ch
+  endif
   if a:ch =~# '[''"`]' && prev =~# '\k\|[''"`\\]' && (!prefix || count(strpart(line, 0, col('.') - 1), a:ch) % 2)
     return a:ch
   endif
@@ -7903,10 +7913,6 @@ function! s:PairOpen(ch) abort
     return a:ch
   endif
   call add(s:closers, s:PairPlace(s:pairs[a:ch], line('.'), len(line) - col('.') + 1))
-  " (nor after a bracket where it turns a matrix round, (a + b)' and a.': a second ' was left in the line)
-  if a:ch ==# "'" && prev =~# '[])}.]' && &filetype =~# '^\%(matlab\|octave\|julia\|scilab\)$'
-    return a:ch
-  endif
   return a:ch . s:pairs[a:ch] . "\<C-g>U\<Left>"
 endfunction
 " the closing ones put in since Insert mode began, by how much text is after them: this stays the same
