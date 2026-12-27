@@ -30,16 +30,25 @@
 --kinddef-VzSwift=v,var,variables
 --kinddef-VzSwift=t,typealias,typealiases
 --regex-VzSwift=/^\}///{scope=clear}{placeholder}{exclusive}
+# (one written on one line, class A {}, holds nothing of what follows)
+--regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(class|actor)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\5/c/{scope=clear}{exclusive}
 --regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(class|actor)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/c/{scope=set}{exclusive}
 --regex-VzSwift=/^[ \t]+((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(class|actor)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/c/{scope=ref}{exclusive}
+--regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(struct)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\5/s/{scope=clear}{exclusive}
 --regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(struct)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/s/{scope=set}{exclusive}
 --regex-VzSwift=/^[ \t]+((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(struct)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/s/{scope=ref}{exclusive}
+--regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(enum)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\5/e/{scope=clear}{exclusive}
 --regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(enum)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/e/{scope=set}{exclusive}
 --regex-VzSwift=/^[ \t]+((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(enum)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/e/{scope=ref}{exclusive}
+--regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(protocol)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\5/p/{scope=clear}{exclusive}
 --regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(protocol)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/p/{scope=set}{exclusive}
 --regex-VzSwift=/^[ \t]+((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(protocol)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/p/{scope=ref}{exclusive}
+--regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*extension[ \t]+([A-Za-z_][A-Za-z0-9_.]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/x/{scope=clear}{exclusive}
 --regex-VzSwift=/^((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*extension[ \t]+([A-Za-z_][A-Za-z0-9_.]*)/\4/x/{scope=set}{exclusive}
 --regex-VzSwift=/^[ \t]+((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*extension[ \t]+([A-Za-z_][A-Za-z0-9_.]*)/\4/x/{scope=ref}{exclusive}
+--regex-VzSwift=/^[ \t]*((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*(init|subscript)[?!]?[ \t]*(<[^()]*>)?\(/\4/f/{scope=ref}{exclusive}
+--regex-VzSwift=/^[ \t]*(deinit)[ \t]*(\{|$)/\1/f/{scope=ref}{exclusive}
+--regex-VzSwift=/^[ \t]*((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*func[ \t]+(`([^`]+)`|([-+*%<>=!&|^~?.\/]+))[ \t]*[(<]/\5\6/f/{scope=ref}{exclusive}
 --regex-VzSwift=/^[ \t]*((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*func[ \t]+(`?[A-Za-z_][A-Za-z0-9_]*)/\4/f/{scope=ref}{exclusive}
 --regex-VzSwift=/^[ \t]*((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|class|override|mutating|nonmutating|indirect|convenience|required|lazy|weak|unowned|nonisolated|isolated|dynamic|optional|distributed)(\([a-z]*\))?[ \t]+)*typealias[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/t/{scope=ref}{exclusive}
 --regex-VzSwift=/^[ \t]*((@[A-Za-z]+|public|private|fileprivate|internal|open|final|static|override|lazy|weak|unowned)(\([a-z]*\))?[ \t]+)+(let|var)[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/v/{scope=ref}{exclusive}
@@ -56,15 +65,24 @@
 --kinddef-VzDart=v,variable,variables
 --regex-VzDart=/^\}///{scope=clear}{placeholder}{exclusive}
 --regex-VzDart=/^[ \t]*(return|await|else|throw|new|case|yield|assert|if|for|while|switch|catch|import|export|part|in|is|as|super|this|break|continue|do|try|rethrow)([^A-Za-z0-9_]|$)///{placeholder}{exclusive}
+# (one written on one line, class A {}, holds nothing of what follows)
+--regex-VzDart=/^((abstract|base|interface|final|sealed|mixin)[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\3/c/{scope=clear}{exclusive}
 --regex-VzDart=/^((abstract|base|interface|final|sealed|mixin)[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\3/c/{scope=set}{exclusive}
 --regex-VzDart=/^[ \t]+((abstract|base|interface|final|sealed|mixin)[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\3/c/{scope=ref}{exclusive}
+--regex-VzDart=/^(base[ \t]+)?mixin[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\2/m/{scope=clear}{exclusive}
 --regex-VzDart=/^(base[ \t]+)?mixin[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/m/{scope=set}{exclusive}
 --regex-VzDart=/^[ \t]+(base[ \t]+)?mixin[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/m/{scope=ref}{exclusive}
+--regex-VzDart=/^enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\1/e/{scope=clear}{exclusive}
 --regex-VzDart=/^enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/e/{scope=set}{exclusive}
 --regex-VzDart=/^[ \t]+enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/e/{scope=ref}{exclusive}
+--regex-VzDart=/^extension[ \t]+(type[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\2/x/{scope=clear}{exclusive}
 --regex-VzDart=/^extension[ \t]+(type[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)/\2/x/{scope=set}{exclusive}
 --regex-VzDart=/^[ \t]+extension[ \t]+(type[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)/\2/x/{scope=ref}{exclusive}
 --regex-VzDart=/^[ \t]*typedef[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/t/{exclusive}
+--regex-VzDart=/^[ \t]*[A-Za-z_][A-Za-z0-9_<>,?. ]*[ \t]+(operator)[ \t]*([^ \t(A-Za-z]+)[ \t]*\(/\1 \2/f/{scope=ref}{exclusive}
+# (its constructors; Name(x); alone may as well be a call)
+--regex-VzDart=/^  ((const|factory|external)[ \t]+)+([A-Z][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?)\(/\3/f/{scope=ref}{exclusive}
+--regex-VzDart=/^  ([A-Z][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?)\((\{$|.*(this|super)\.[A-Za-z_]|[^()]*\)[ \t]*(:|\{|=))/\1/f/{scope=ref}{exclusive}
 --regex-VzDart=/^[ \t]*([A-Za-z_][A-Za-z0-9_<>,?. ]*[ \t]+)?(get|set)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(=>|\{|\(|async)/\3/f/{scope=ref}{exclusive}
 --regex-VzDart=/^[ \t]*((static|external|late|covariant)[ \t]+)*[A-Za-z_][][A-Za-z0-9_<>,?.(){} ]*[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(<[^()]*>)?\([^;=]*$/\3/f/{scope=ref}{exclusive}
 --regex-VzDart=/^[ \t]*((static|external)[ \t]+)*[A-Za-z_][][A-Za-z0-9_<>,?. ]*[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(<[^()]*>)?\(.*\)[ \t]*((async|sync)[*]?[ \t]*)?(=>|\{)/\3/f/{scope=ref}{exclusive}
@@ -84,16 +102,21 @@
 --kinddef-VzScala=l,constant,constants
 --kinddef-VzScala=v,variable,variables
 --regex-VzScala=/^\}///{scope=clear}{placeholder}{exclusive}
+# (one written on one line, class A {}, holds nothing of what follows)
+--regex-VzScala=/^((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/c/{scope=clear}{exclusive}
 --regex-VzScala=/^((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/c/{scope=set}{exclusive}
 --regex-VzScala=/^[ \t]+((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/c/{scope=ref}{exclusive}
+--regex-VzScala=/^((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*object[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/o/{scope=clear}{exclusive}
 --regex-VzScala=/^((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*object[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/o/{scope=set}{exclusive}
 --regex-VzScala=/^[ \t]+((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*object[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/o/{scope=ref}{exclusive}
+--regex-VzScala=/^((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*trait[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/t/{scope=clear}{exclusive}
 --regex-VzScala=/^((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*trait[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/t/{scope=set}{exclusive}
 --regex-VzScala=/^[ \t]+((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*trait[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/t/{scope=ref}{exclusive}
+--regex-VzScala=/^((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/e/{scope=clear}{exclusive}
 --regex-VzScala=/^((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/e/{scope=set}{exclusive}
 --regex-VzScala=/^[ \t]+((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/e/{scope=ref}{exclusive}
 --regex-VzScala=/^[ \t]*((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*type[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/T/{scope=ref}{exclusive}
---regex-VzScala=/^[ \t]*((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*def[ \t]+([^][ \t(:=;{]+)/\4/m/{scope=ref}{exclusive}
+--regex-VzScala=/^[ \t]*((private|protected|implicit|override|final|sealed|abstract|lazy|inline|transparent|open|infix|case|opaque)(\[[A-Za-z]*\])?[ \t]+)*def[ \t]+(`([^`]+)`|([^][ \t(:=;{`]+))/\5\6/m/{scope=ref}{exclusive}
 --regex-VzScala=/^(  )?((private|protected|implicit|override|final|lazy)(\[[A-Za-z]*\])?[ \t]+)*val[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/l/{scope=ref}{exclusive}
 --regex-VzScala=/^(  )?((private|protected|implicit|override|final|lazy)(\[[A-Za-z]*\])?[ \t]+)*var[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\5/v/{scope=ref}{exclusive}
 
@@ -108,17 +131,22 @@
 --kinddef-VzZig=v,variable,variables
 --kinddef-VzZig=t,test,tests
 --regex-VzZig=/^\};///{scope=clear}{placeholder}{exclusive}
+# (one written on one line, class A {}, holds nothing of what follows)
+--regex-VzZig=/^((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^=]*)?=[ \t]*((packed|extern)[ \t]+)?struct([^A-Za-z0-9_]|$)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/s/{scope=clear}{exclusive}
 --regex-VzZig=/^((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^=]*)?=[ \t]*((packed|extern)[ \t]+)?struct([^A-Za-z0-9_]|$)/\4/s/{scope=set}{exclusive}
 --regex-VzZig=/^[ \t]+((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^=]*)?=[ \t]*((packed|extern)[ \t]+)?struct([^A-Za-z0-9_]|$)/\4/s/{scope=ref}{exclusive}
+--regex-VzZig=/^((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^=]*)?=[ \t]*((packed|extern)[ \t]+)?enum([^A-Za-z0-9_]|$)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/e/{scope=clear}{exclusive}
 --regex-VzZig=/^((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^=]*)?=[ \t]*((packed|extern)[ \t]+)?enum([^A-Za-z0-9_]|$)/\4/e/{scope=set}{exclusive}
 --regex-VzZig=/^[ \t]+((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^=]*)?=[ \t]*((packed|extern)[ \t]+)?enum([^A-Za-z0-9_]|$)/\4/e/{scope=ref}{exclusive}
+--regex-VzZig=/^((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^=]*)?=[ \t]*((packed|extern)[ \t]+)?union([^A-Za-z0-9_]|$)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/u/{scope=clear}{exclusive}
 --regex-VzZig=/^((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^=]*)?=[ \t]*((packed|extern)[ \t]+)?union([^A-Za-z0-9_]|$)/\4/u/{scope=set}{exclusive}
 --regex-VzZig=/^[ \t]+((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^=]*)?=[ \t]*((packed|extern)[ \t]+)?union([^A-Za-z0-9_]|$)/\4/u/{scope=ref}{exclusive}
 --regex-VzZig=/^[ \t]*((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*error[ \t]*\{/\4/r/{exclusive}
---regex-VzZig=/^[ \t]*((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*fn[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/f/{scope=ref}{exclusive}
+--regex-VzZig=/^[ \t]*((pub|export|inline|noinline|threadlocal|extern([ \t]+"[a-z]*")?)[ \t]+)*fn[ \t]+(@"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))/\5\6/f/{scope=ref}{exclusive}
 --regex-VzZig=/^((pub|export)[ \t]+)*const[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\3/c/{exclusive}
 --regex-VzZig=/^((pub|export|threadlocal)[ \t]+)*var[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\3/v/{exclusive}
 --regex-VzZig=/^test[ \t]+"([^"]+)"/\1/t/{exclusive}
+--regex-VzZig=/^test[ \t]+([A-Za-z_][A-Za-z0-9_.]*)/\1/t/{exclusive}
 
 --langdef=VzSolidity
 --map-VzSolidity=+.sol
@@ -132,13 +160,18 @@
 --kinddef-VzSolidity=s,struct,structs
 --kinddef-VzSolidity=n,enum,enums
 --regex-VzSolidity=/^\}///{scope=clear}{placeholder}{exclusive}
+# (one written on one line, class A {}, holds nothing of what follows)
+--regex-VzSolidity=/^(abstract[ \t]+)?contract[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\2/c/{scope=clear}{exclusive}
 --regex-VzSolidity=/^(abstract[ \t]+)?contract[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/c/{scope=set}{exclusive}
 --regex-VzSolidity=/^[ \t]+(abstract[ \t]+)?contract[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/c/{scope=ref}{exclusive}
+--regex-VzSolidity=/^(abstract[ \t]+)?interface[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\2/i/{scope=clear}{exclusive}
 --regex-VzSolidity=/^(abstract[ \t]+)?interface[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/i/{scope=set}{exclusive}
 --regex-VzSolidity=/^[ \t]+(abstract[ \t]+)?interface[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/i/{scope=ref}{exclusive}
+--regex-VzSolidity=/^(abstract[ \t]+)?library[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\2/l/{scope=clear}{exclusive}
 --regex-VzSolidity=/^(abstract[ \t]+)?library[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/l/{scope=set}{exclusive}
 --regex-VzSolidity=/^[ \t]+(abstract[ \t]+)?library[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/l/{scope=ref}{exclusive}
 --regex-VzSolidity=/^[ \t]*function[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/f/{scope=ref}{exclusive}
+--regex-VzSolidity=/^[ \t]*(constructor|receive|fallback)[ \t]*\(/\1/f/{scope=ref}{exclusive}
 --regex-VzSolidity=/^[ \t]*modifier[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/m/{scope=ref}{exclusive}
 --regex-VzSolidity=/^[ \t]*event[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/e/{scope=ref}{exclusive}
 --regex-VzSolidity=/^[ \t]*error[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/r/{scope=ref}{exclusive}
@@ -159,6 +192,8 @@
 --kinddef-VzGraphQL=m,mutation,mutations
 --kinddef-VzGraphQL=b,subscription,subscriptions
 --kinddef-VzGraphQL=f,fragment,fragments
+--kinddef-VzGraphQL=d,directive,directives
+--regex-VzGraphQL=/^directive[ \t]+(@[A-Za-z_][A-Za-z0-9_]*)/\1/d/{exclusive}
 --regex-VzGraphQL=/^(extend[ \t]+)?type[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/t/{exclusive}
 --regex-VzGraphQL=/^(extend[ \t]+)?interface[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/i/{exclusive}
 --regex-VzGraphQL=/^(extend[ \t]+)?enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\2/e/{exclusive}
@@ -175,6 +210,8 @@
 --kinddef-VzPrisma=m,model,models
 --kinddef-VzPrisma=e,enum,enums
 --kinddef-VzPrisma=t,type,types
+--kinddef-VzPrisma=v,view,views
+--regex-VzPrisma=/^view[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/v/
 --regex-VzPrisma=/^model[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/m/
 --regex-VzPrisma=/^enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/e/
 --regex-VzPrisma=/^type[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/t/
@@ -196,11 +233,11 @@
 --kinddef-VzNim=a,macro,macros
 --kinddef-VzNim=T,type,types
 --kinddef-VzNim=c,const,constants
---regex-VzNim=/^[ \t]*(proc|func|converter)[ \t]+`?([A-Za-z_][A-Za-z0-9_]*)/\2/f/{exclusive}
---regex-VzNim=/^[ \t]*method[ \t]+`?([A-Za-z_][A-Za-z0-9_]*)/\1/m/{exclusive}
---regex-VzNim=/^[ \t]*iterator[ \t]+`?([A-Za-z_][A-Za-z0-9_]*)/\1/i/{exclusive}
---regex-VzNim=/^[ \t]*template[ \t]+`?([A-Za-z_][A-Za-z0-9_]*)/\1/t/{exclusive}
---regex-VzNim=/^[ \t]*macro[ \t]+`?([A-Za-z_][A-Za-z0-9_]*)/\1/a/{exclusive}
+--regex-VzNim=/^[ \t]*(proc|func|converter)[ \t]+(`([^`]+)`|([A-Za-z_][A-Za-z0-9_]*))/\3\4/f/{exclusive}
+--regex-VzNim=/^[ \t]*method[ \t]+(`([^`]+)`|([A-Za-z_][A-Za-z0-9_]*))/\2\3/m/{exclusive}
+--regex-VzNim=/^[ \t]*iterator[ \t]+(`([^`]+)`|([A-Za-z_][A-Za-z0-9_]*))/\2\3/i/{exclusive}
+--regex-VzNim=/^[ \t]*template[ \t]+(`([^`]+)`|([A-Za-z_][A-Za-z0-9_]*))/\2\3/t/{exclusive}
+--regex-VzNim=/^[ \t]*macro[ \t]+(`([^`]+)`|([A-Za-z_][A-Za-z0-9_]*))/\2\3/a/{exclusive}
 --regex-VzNim=/^(type[ \t]+|  )([A-Za-z_][A-Za-z0-9_]*)[*]?[ \t]*(\[[^]]*\])?[ \t]*(\{\.[^}]*\})?[ \t]*=[ \t]*(ref[ \t]+|ptr[ \t]+)?(object|enum|tuple|distinct|concept)/\2/T/{exclusive}
 --regex-VzNim=/^const[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/c/{exclusive}
 
@@ -220,16 +257,23 @@
 --kinddef-VzGroovy=t,task,tasks
 --regex-VzGroovy=/^\}///{scope=clear}{placeholder}{exclusive}
 --regex-VzGroovy=/^[ \t]*(return|else|throw|new|case|assert|if|for|while|switch|catch|import|package)([^A-Za-z0-9_]|$)///{placeholder}{exclusive}
+# (one written on one line, class A {}, holds nothing of what follows)
+--regex-VzGroovy=/^((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/c/{scope=clear}{exclusive}
 --regex-VzGroovy=/^((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/c/{scope=set}{exclusive}
 --regex-VzGroovy=/^[ \t]+((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/c/{scope=ref}{exclusive}
+--regex-VzGroovy=/^((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*trait[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/c/{scope=clear}{exclusive}
 --regex-VzGroovy=/^((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*trait[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/c/{scope=set}{exclusive}
 --regex-VzGroovy=/^[ \t]+((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*trait[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/c/{scope=ref}{exclusive}
+--regex-VzGroovy=/^((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*interface[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/i/{scope=clear}{exclusive}
 --regex-VzGroovy=/^((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*interface[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/i/{scope=set}{exclusive}
 --regex-VzGroovy=/^[ \t]+((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*interface[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/i/{scope=ref}{exclusive}
+--regex-VzGroovy=/^((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\4/e/{scope=clear}{exclusive}
 --regex-VzGroovy=/^((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/e/{scope=set}{exclusive}
 --regex-VzGroovy=/^[ \t]+((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\4/e/{scope=ref}{exclusive}
 --regex-VzGroovy=/^[ \t]*task[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/t/{exclusive}
 --regex-VzGroovy=/^[ \t]*tasks\.(register|create)\([ \t]*['"]([^'"]+)/\2/t/{exclusive}
+--regex-VzGroovy=/^[ \t]*def[ \t]+"([^"]+)"[ \t]*\(/\1/m/{scope=ref}{exclusive}
+--regex-VzGroovy=/^[ \t]*def[ \t]+'([^']+)'[ \t]*\(/\1/m/{scope=ref}{exclusive}
 --regex-VzGroovy=/^[ \t]*((@[A-Za-z]+|public|private|protected|static|final|abstract|synchronized)(\([a-z]*\))?[ \t]+)*(def|void|[A-Za-z_][][A-Za-z0-9_<>,?.]*)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*\([^;]*\)[ \t]*(throws[^{]*)?\{/\5/m/{scope=ref}{exclusive}
 
 --langdef=VzFSharp
@@ -243,9 +287,10 @@
 --kinddef-VzFSharp=m,member,members
 --regex-VzFSharp=/^[ \t]*namespace[ \t]+(rec[ \t]+)?([A-Za-z0-9_.]+)/\2/n/{exclusive}
 --regex-VzFSharp=/^[ \t]*module[ \t]+((rec|private|internal|public)[ \t]+)*([A-Za-z0-9_.]+)/\3/M/{exclusive}
---regex-VzFSharp=/^[ \t]*(type|and)[ \t]+((private|internal|public)[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[^=]*(=|$)/\4/t/{exclusive}
+--regex-VzFSharp=/^( {4})?and[ \t]+((inline|private|internal)[ \t]+)*([a-z_][A-Za-z0-9_']*)([ \t]+[^=]*|[ \t]*\([^=]*|[ \t]*)=/\4/f/{exclusive}
+--regex-VzFSharp=/^[ \t]*(type|and|\[<[^]]*>\][ \t]*type)[ \t]+((private|internal|public)[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[^=]*(=|$)/\4/t/{exclusive}
 --regex-VzFSharp=/^( {4})?let[ \t]+((rec|inline|private|internal|mutable)[ \t]+)*([A-Za-z_][A-Za-z0-9_']*)[^=]*=/\4/f/{exclusive}
---regex-VzFSharp=/^[ \t]*(static[ \t]+)?(member|abstract|override|default)[ \t]+((private|internal|public|inline)[ \t]+)*([A-Za-z_][A-Za-z0-9_]*\.)?([A-Za-z_][A-Za-z0-9_]*)/\6/m/{exclusive}
+--regex-VzFSharp=/^[ \t]*(static[ \t]+)?(member|abstract|override|default)[ \t]+((private|internal|public|inline|val|member)[ \t]+)*([A-Za-z_][A-Za-z0-9_]*\.)?([A-Za-z_][A-Za-z0-9_]*)/\6/m/{exclusive}
 
 --langdef=VzVue
 --map-VzVue=+.vue
@@ -306,11 +351,15 @@
 
 --langdef=VzYaml
 --kinddef-VzYaml=k,key,keys
+# (one written on one line, class A {}, holds nothing of what follows)
+--regex-VzYaml=/^(["']?)([A-Za-z0-9_.$\/@*-][^:#"']*)\1:([ \t]|$)[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\2/k/{scope=clear}{exclusive}
 --regex-VzYaml=/^(["']?)([A-Za-z0-9_.$\/@*-][^:#"']*)\1:([ \t]|$)/\2/k/{scope=set}{exclusive}
 --regex-VzYaml=/^  (["']?)([A-Za-z0-9_.$\/@*-][^:#"']*)\1:([ \t]|$)/\2/k/{scope=ref}{exclusive}
 
 --langdef=VzJson
 --kinddef-VzJson=k,key,keys
+# (one written on one line, class A {}, holds nothing of what follows)
+--regex-VzJson=/^(  |\t)"([^"]+)"[ \t]*:[^{]*\{.*\}[ \t;]*(\/\/.*)?$/\2/k/{scope=clear}{exclusive}
 --regex-VzJson=/^(  |\t)"([^"]+)"[ \t]*:/\2/k/{scope=set}{exclusive}
 --regex-VzJson=/^(    |\t\t)"([^"]+)"[ \t]*:/\2/k/{scope=ref}{exclusive}
 
@@ -353,14 +402,18 @@
 
 --langdef=VzTypst
 --kinddef-VzTypst=h,heading,headings
+--kinddef-VzTypst=f,function,functions
+--regex-VzTypst=/^=+[ \t]+(.*[^ \t])[ \t]+<[A-Za-z0-9_:.-]+>[ \t]*$/\1/h/{exclusive}
 --regex-VzTypst=/^=+[ \t]+(.*[^ \t])/\1/h/
+--regex-VzTypst=/^#let[ \t]+([A-Za-z_][A-Za-z0-9_-]*)\(/\1/f/
 
 --langdef=VzJust
 --kinddef-VzJust=r,recipe,recipes
---regex-VzJust=/^@?([A-Za-z_][A-Za-z0-9_-]*)[^:=]*:([^=]|$)/\1/r/
+--regex-VzJust=/^@?([A-Za-z_][A-Za-z0-9_-]*)([ \t]+[^ \t:=]+(=("[^"]*"|'[^']*'|[^ \t:]*))?)*[ \t]*:([^=]|$)/\1/r/
 
 --langdef=VzBzl
 --kinddef-VzBzl=f,function,functions
 --kinddef-VzBzl=t,target,targets
 --regex-VzBzl=/^def[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/f/
+--regex-VzBzl=/^[A-Za-z_][A-Za-z0-9_.]*\([ \t]*name[ \t]*=[ \t]*"([^"]+)"/\1/t/
 --regex-VzBzl=/^[ \t]+name[ \t]*=[ \t]*"([^"]+)"/\1/t/

@@ -1842,7 +1842,14 @@ let s:kin = [['c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx', 'inl', 'ipp', 'm
 function! s:OwnTags(tags) abort
   let ext = expand('%:e')
   let kin = get(filter(copy(s:kin), 'index(v:val, ext) >= 0'), 0, [ext])
-  return filter(range(len(a:tags)), {_, i -> index(kin, fnamemodify(a:tags[i].filename, ':e')) >= 0})
+  let own = filter(range(len(a:tags)), {_, i -> index(kin, fnamemodify(a:tags[i].filename, ':e')) >= 0})
+  " (a class, not its constructors beside it: gd on Foo asked which of the two)
+  let types = filter(copy(own), {_, i -> !s:Constructor(a:tags[i])})
+  return empty(types) ? own : types
+endfunction
+function! s:Constructor(tag) abort
+  let in = get(a:tag, 'class', get(a:tag, 'struct', get(a:tag, 'enum', get(a:tag, 'record', ''))))
+  return a:tag.kind =~# '^[fmp]$' && matchstr(in, '[^.:]*$') ==# a:tag.name
 endfunction
 " the definitions the tags have of a name (Ruby's a.val = 1 calls val=)
 function! s:TagsOf(w) abort
