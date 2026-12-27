@@ -9074,7 +9074,10 @@ function! s:MdUpdate(src) abort
   call setbufvar(a:src, 'vimzip_md_stale', 0)
   let [src, first] = s:MdPart(a:src)
   try
-    let [lines, props, map, s:md_code] = vimzip#md#Render(src, width, function('s:MdPictures'))
+    " (a long file's part: what the [name]s in it stand for may be at the file's end)
+    let refs = len(src) < getbufinfo(a:src)[0].linecount
+          \ ? map(matchbufline(a:src, '^\s*\[[^]]\+\]:.*', 1, '$'), 'v:val.text') : []
+    let [lines, props, map, s:md_code] = vimzip#md#Render(src, width, function('s:MdPictures'), refs)
   finally
     let ctx = s:md_ctx
     unlet s:md_ctx
