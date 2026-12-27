@@ -6201,24 +6201,41 @@ function! s:LinkAt(text, col, dir) abort
     return s:LinkFile(py[1], str2nr(py[2]), 0, a:dir)
   endif
   if !empty(m)
-    return s:LinkFile(m[0], get(l:, 'anchor'), 0, a:dir)
+    " (Node's stack traces: file:///a.mjs:3:5)
+    let p = matchlist(m[0], '^\(.\{-}\):\(\d\+\)\%(:\(\d\+\)\)\=$')
+    return empty(p) ? s:LinkFile(m[0], get(l:, 'anchor'), 0, a:dir) : s:LinkFile(p[1], str2nr(p[2]), str2nr(p[3]), a:dir)
   endif
   " a name with blanks, in quotes or at the start of the line up to its line number; one with [ ] or ( )
   " in it (web's app/(shop)/[id]/page.tsx); as vim takes a file name; without its commas (a.c,b.c)
-  let at = '\%(:\d\+\%(:\d\+\)\=\|(\d\+\%(,\s*\d\+\)\=)\||\d\+\%( col \d\+\)\=\%(-\d\+\)\=|\)'
+  let at = '\%(:\d\+\%([:.]\d\+\)\=\|(\d\+\%(,\s*\d\+\)\=)\||\d\+\%( col \d\+\)\=\%(-\d\+\)\=|\)'
   for pat in ['\(["''`]\)[^"''`]* [^"''`]*\1' . at . '\=', '^\s*\zs\f[^:|]* [^:|]*' . at, '\%(\f\|[][()]\)\+' . at . '\=',
         \ '\f\+' . at . '\=', '\%(,\@!\f\)\+' . at . '\=']
     let m = Covering(pat)
     if !empty(m)
-      let p = matchlist(m[0], '^\(["''`]\=\)\(.\{-}\)\1\%(:\(\d\+\)\%(:\(\d\+\)\)\=\|(\(\d\+\)\%(,\s*\(\d\+\)\)\=)\||\(\d\+\)\%( col \(\d\+\)\)\=\%(-\d\+\)\=|\)\=$')
+      let p = matchlist(m[0], '^\(["''`]\=\)\(.\{-}\)\1\%(:\(\d\+\)\%([:.]\(\d\+\)\)\=\|(\(\d\+\)\%(,\s*\(\d\+\)\)\=)\||\(\d\+\)\%( col \(\d\+\)\)\=\%(-\d\+\)\=|\)\=$')
       " (main(0) in the code is no line of a file called main)
-      let link = p[3] ==# '' && p[2] !~# '[/.]' ? [] : s:LinkFile(p[2], str2nr(p[3] . p[5] . p[7]), str2nr(p[4] . p[6] . p[8]), a:dir)
+      let [l, k] = p[3] . p[5] . p[7] !=# '' ? [p[3] . p[5] . p[7], p[4] . p[6] . p[8]] : s:LineAfter(strpart(t, m[1]), p[2])
+      let link = p[3] ==# '' && p[2] !~# '[/.]' ? [] : s:LinkFile(p[2], str2nr(l), str2nr(k), a:dir)
+      if empty(link) && p[2] =~# '#L\=\d\+$'
+        let link = s:LinkFile(matchstr(p[2], '^.*\ze#'), str2nr(matchstr(p[2], '\d\+$')), 0, a:dir)
+      endif
       if !empty(link)
         return link
       endif
     endif
   endfor
   return []
+endfunction
+" the line said after a name in other words: .NET's a.cs:line 3, PHP's a.php on line 3, a shell's a.sh: line 3,
+" Sass' a.scss 3:5, a.ts (3,5), a.c[3], a.js#L3 (they opened the file at its top)
+function! s:LineAfter(text, name) abort
+  let rest = strpart(a:text, stridx(a:text, a:name) + len(substitute(a:name, '[.,;:(]\+$', '', '')))
+  let m = matchlist(rest, '^["''`]\=\%(:\=,\=\s*\%(on \|at \)\=lines\= \(\d\+\)\%(,\= col\%(umn\|\.\)\= \(\d\+\)\)\=\|:\=\s\+\(\d\+\):\(\d\+\)\>'
+        \ . '\|:\=\s*(\(\d\+\)\%([,:]\s*\(\d\+\)\)\=)\)')
+  if !empty(m)
+    return [m[1] . m[3] . m[5], m[2] . m[4] . m[6]]
+  endif
+  return matchlist(rest . ' ', '^\%(\[\|#L\=\)\(\d\+\)\%(,\s*\(\d\+\)\)\=\>')[1 : 2] ?? ['', '']
 endfunction
 " %20 and the like back to what they stand for (bytes: %ED%95%9C is one Hangul letter)
 function! s:Unescape(s) abort
@@ -6262,7 +6279,8 @@ function! s:LinkFile(name, lnum, col, dir) abort
   let bare = substitute(substitute(n, '[\x21-\x7e]\zs[^\x00-\x7f]\+$', '', ''), '^\%([^=]*=\)\=\%([^\x00-\x7f]\+\ze[\x21-\x7e]\)\=', '', '')
   let tries = []
   let names = filter(uniq([n, substitute(n, '[\x21-\x7e]\zs[^\x00-\x7f]\+$', '', ''), bare]), 'v:val =~# word && v:val !~# "^\\.\\+$"')
-  for n in map(names, 's:Home(v:val)')
+  " (webpack's own names: webpack:///./src/a.js)
+  for n in map(names, 's:Home(substitute(v:val, "^///\\=\\ze\\./", "", ""))')
     let tries += n =~# '^/' ? [n] : [a:dir . '/' . n, getcwd() . '/' . n]
     " (git's a/ and b/ in a diff)
     if n =~# '^[ab]/'

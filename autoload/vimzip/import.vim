@@ -42,7 +42,11 @@ def OfScript(name: string, dir: string): string
     # tsconfig.json's "paths": {"@/*": ["./src/*"]}
     for conf in ['tsconfig.json', 'jsconfig.json', 'tsconfig.app.json']
       var file = findfile(conf, vimzip#file#Up(dir))
-      if file !=# ''
+      # (and the one it extends)
+      for _ in range(3)
+        if file ==# '' || !filereadable(file)
+          break
+        endif
         var text = join(filter(readfile(file, '', 2000), (_, l) => l !~ '^\s*//'), ' ')
         var home = fnamemodify(file, ':p:h')
         var base = home .. '/' .. (matchstr(text, '"baseUrl"\s*:\s*"\zs[^"]*') ?? '.')
@@ -61,8 +65,14 @@ def OfScript(name: string, dir: string): string
         if text =~ '"baseUrl"'
           add(bases, base .. '/' .. name)
         endif
-      endif
+        var more = matchstr(text, '"extends"\s*:\s*\[\=\s*"\zs\.[^"]*')
+        file = more ==# '' ? '' : simplify(home .. '/' .. more .. (more =~ '\.json$' ? '' : '.json'))
+      endfor
     endfor
+    if name =~ '^\$lib\%(/\|$\)'
+      var kit = findfile('package.json', vimzip#file#Up(dir))
+      add(bases, (kit ==# '' ? Root(dir) : fnamemodify(kit, ':p:h')) .. '/src' .. '/lib' .. name[4 :])
+    endif
     # (Vite's, Nuxt's and Next.js' usual ones, set in a file that is a program)
     if name =~ '^[@~]/'
       var root = Root(dir)
@@ -81,7 +91,7 @@ def OfScript(name: string, dir: string): string
       return found
     endif
   endfor
-  return ''
+  return name =~ '^\.' ? '' : vimzip#modules#OfPackage(name, dir, Root(dir))
 enddef
 
 def OfPython(line: string, col: number, dir: string): string
@@ -129,11 +139,16 @@ def OfPython(line: string, col: number, dir: string): string
   return ''
 enddef
 
+# (vimzip#modules#: the languages that name a module, not a file)
 export def File(line: string, col: number, dir: string, type: string): string
   var text = Quoted(line, col)
+  return Known(line, col, dir, type, text) ?? vimzip#modules#File(line, col, dir, type, text, Root(dir))
+enddef
+
+def Known(line: string, col: number, dir: string, type: string, text: string): string
   if type =~# '^\%(javascript\|typescript\)\|^\%(vue\|svelte\|astro\)$'
-    return text !=# '' && line =~# '\<\%(import\|from\|require\|export\|mock\|resolve\)\>' ? OfScript(text, dir) : ''
-  elseif type ==# 'python'
+    return text !=# '' && line =~# '\<\%(import\|from\|require\|export\|mock\|resolve\)\>' ? OfScript(substitute(text, '?.*', '', ''), dir) : ''
+  elseif type ==# 'python' && text ==# ''
     return OfPython(line, col, dir)
   elseif type ==# 'lua'
     if text ==# '' || line !~# '\<\%(require\|dofile\|loadfile\)\>'
