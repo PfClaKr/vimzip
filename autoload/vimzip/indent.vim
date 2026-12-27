@@ -1642,3 +1642,9 @@ def Unended(l: number): bool
   text = mark > 0 ? strpart(text, 0, mark) : text
   return text !~ '[;{}(\[]\s*$\|^\s*\%(#\|=\a\|__\|\w\+:$\)' && text !~# '^\s*\%(}\s*\)\=\%(sub\|package\|else\|elsif\|if\|unless\|while\|until\|for\|foreach\|do\|eval\|BEGIN\)\>'
 enddef
+
+# Vim script: a line that goes on, "\ ...", stays where it is put under the one before (= moved all of them)
+export def Vim(): number
+  vimzip#blocks#Anew()
+  return mode() !=# 'i' && getline(v:lnum) =~ '^\s*\\' ? vimzip#blocks#Same(v:lnum) : g:VimIndent()
+enddef

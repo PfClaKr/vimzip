@@ -37,7 +37,7 @@ const On = {
   'sh': '\%(\\\||\|&&\)$',
 }
 const From = {
-  'lua': '^\%(\%(and\|or\)\>\|\.\.\|--\@![-+*/%^]\|[.:]\a\|[<>=~]=\)',
+  'lua': '^\%(\%(and\|or\)\>\|\.\.\|\%(--\)\@![-+*/%^]\|[.:]\a\|[<>=~]=\)',
   'ps1': '^\.\a',
   'nix': '^\%(++\|//\|&&\|||\|->\|==\)',
 }
@@ -211,11 +211,19 @@ const Value = '^[-$@[:alnum:]_]\+\s*:\%(:\|\%(hover\|focus\|active\|visited\|lin
 # whether it goes on from the line above
 def Goes(kind: string, line: string, above: number, inside: string): bool
   if kind =~# 'css$\|^less$'
+    # (.a / > .b {, and a map's "key": / value)
+    if line =~ '^[>+~]\s' && code[above - 1] !~ '[,;{}]$' || inside ==# '(' && code[above - 1] =~ '^[-$[:alnum:]_]\+\s*:$'
+      return true
+    endif
     return inside !=# '(' && code[above - 1] =~ ':$\|,$'
       && (code[above - 1] =~ '^[-$@[:alnum:]_]\+\s*:\%(\s\|$\)' || above > 1 && code[above - 1] =~ ',$' && Above(above) > 0
         && Depth(above) == Depth(Above(above)) && code[Above(above) - 1] =~ '\%(' .. Value .. '.*,\|:\)$')
   endif
   if kind ==# 'nix' && inside =~# '^\%({\|let\)$' && code[above - 1] !~ '[;,]$'
+    return true
+  endif
+  if kind ==# 'lua' && inside !~ '[[({]' && code[above - 1] =~ ',$'
+    # (local a, b = c,)
     return true
   endif
   return code[above - 1] =~# get(On, kind, '^$a') || line =~# get(From, kind, '^$a')
@@ -288,7 +296,8 @@ export def Indent(): number
     at = stack[-1][1]
     var from = code[at - 1] =~# get(Close, kind, '^[])}]') ? at : First(at, depth - 1)
     # (the "while" of a "do" some lines below it)
-    while (stack[-1][0] ==# 'do' && code[from - 1] !~# '^\%(while\|until\|for\|select\|do\)\>' || kind ==# 'go' && stack[-1][0] ==# '{') && Above(from) > 0
+    while (stack[-1][0] ==# 'do' && code[from - 1] !~# '^\%(while\|until\|for\|select\|do\)\>' || kind ==# 'go' && stack[-1][0] ==# '{'
+        || kind =~# 'css$\|^less$' && code[from - 1] =~ '^[>+~]\s') && Above(from) > 0
         && Depth(from) >= depth - 1 && Goes(kind, code[from - 1], Above(from), '')
       from = First(Above(from), depth - 1)
     endwhile
@@ -317,7 +326,9 @@ export def Indent(): number
     elseif here
       return indent(s) + (line =~ '^|' ? shiftwidth() : 0)
     elseif First(p, depth) == s
-      return indent(s) + shiftwidth()
+      # (a)  cmd: the next ones in line with it, where the file has them so)
+      var beside = matchend(getline(s), '^\s*(\=[^()]*)\s\+\ze[^#[:blank:]]')
+      return mode() !=# 'i' && beside > 0 && indent(lnum) == virtcol([s, beside + 1]) - 1 ? indent(lnum) : indent(s) + shiftwidth()
     endif
     at = s
     base = indent(s) + shiftwidth()

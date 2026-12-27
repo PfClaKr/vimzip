@@ -355,6 +355,10 @@ augroup vimzip_indent
   autocmd FileType php if &l:indentexpr ==# 'GetPhpIndent()' | setlocal indentexpr=vimzip#indent#Php() | endif
   autocmd FileType perl if &l:indentexpr =~# '^GetPerlIndent(' | let &l:indentexpr = 'vimzip#indent#Perl("g:' . &l:indentexpr . '")' | endif
   autocmd FileType ruby if &l:indentexpr =~# '^GetRubyIndent(' | let &l:indentexpr = 'vimzip#indent#Ruby("g:' . &l:indentexpr . '")' | endif
+  autocmd FileType vim if &l:indentexpr =~# '^\%(g:\)\=VimIndent()' | setlocal indentexpr=vimzip#indent#Vim() | endif
+  autocmd FileType lisp,scheme,racket,clojure if &l:indentexpr ==# '' && &l:lisp || &l:indentexpr ==# 'GetClojureIndent()'
+        \ | let &l:indentexpr = 'vimzip#lisp#Indent("' . substitute(&l:indentexpr, '^\ze\u', 'g:', '') . '")' | setlocal lispoptions=expr:1
+        \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< lispoptions<' | endif
   autocmd FileType html,vue if &l:indentexpr ==# 'HtmlIndent()' | setlocal indentexpr=vimzip#indent#Html() indentkeys+=0=</,0},0),0]
         \ | call vimzip#indent#HtmlTags() | endif
   autocmd FileType kotlin,swift,dart,scala,java,cs,groovy,solidity,zig,proto,rust,objc,objcpp if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
@@ -367,6 +371,7 @@ augroup vimzip_indent
         \ indentkeys=0{,0},0),0],!^F,o,O,e,0=end,0=until,0=elseif,0=then,0=and,0=or,0=..
         \ | if &filetype ==# 'fish' | setlocal indentkeys+=0=else,0=case | endif
         \ | if &filetype ==# 'go' | setlocal indentkeys=0},0),0],!^F,o,O,<:> | endif
+        \ | if &filetype =~# '^\%(scss\|less\)$' | setlocal indentkeys+=0=> | endif
         \ | if &filetype =~# 'sh$' && &filetype !=# 'fish' | setlocal indentkeys=0{,0},0),!^F,o,O,e,0=fi,0=esac,0=done,0=then,0=else,0=elif,0=do,;; | endif
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType sql,rst,yaml,nix if &l:indentexpr !~# '^$\|KeepLines' | let b:vimzip_typed_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')
