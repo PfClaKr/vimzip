@@ -247,7 +247,7 @@ function! s:DetectIndent() abort
   if &buftype !=# '' || exists('b:vimzip_view') || &filetype ==# 'make'
     return
   endif
-  let [tabs, spaces, steps, prev] = [0, 0, {}, 0]
+  let [tabs, spaces, steps, prev, sure, begun] = [0, 0, {}, 0, {}, 0]
   " (the text of a long comment on top is not indented as code is)
   let comments = &comments =~# '/\*'
   let [inside, seen, close] = [0, 0, '']
@@ -259,6 +259,9 @@ function! s:DetectIndent() abort
       continue
     elseif comments && l =~# '^\s*/\*' && stridx(l, '*/') < 0
       let [inside, close] = [1, '*/']
+      continue
+    " (C++'s " public:" one column in)
+    elseif comments && l =~# '^ \%(public\|protected\|private\)\s*:'
       continue
     endif
     let seen += 1
@@ -277,7 +280,15 @@ function! s:DetectIndent() abort
     endif
     if n > prev && n - prev <= 8
       let steps[n - prev] = get(steps, n - prev, 0) + 1
+      " (after a "{" it is one step, elsewhere it may be a line that goes on)
+      if begun
+        let sure[n - prev] = get(sure, n - prev, 0) + 1
+      endif
     endif
+    if begun && n < prev && (n == 2 || n == 4)
+      let sure[n] = get(sure, n, 0) + 1
+    endif
+    let begun = l =~# '{\s*$'
     let prev = n
     " (nor is that of a Python string of many lines)
     let close = &filetype ==# 'python' ? matchstr(l, '\%("\{3}\|''\{3}\)') : ''
@@ -289,6 +300,7 @@ function! s:DetectIndent() abort
   " (one line is enough if it is all there is: Enter gave a tab in a {"a": 1} of two spaces)
   elseif spaces > tabs && (spaces >= 2 || &filetype !~# '^\%(go\|make\|gitconfig\)$' && (has_key(steps, 2) || has_key(steps, 4)))
     let best = 0
+    let steps = has_key(sure, 2) || has_key(sure, 4) ? sure : steps
     for n in [2, 4, 3, 8]
       if get(steps, n, 0) > get(steps, best, 0)
         let best = n
@@ -333,6 +345,9 @@ augroup vimzip_indent
   autocmd FileType typescript,typescriptreact if &l:indentexpr ==# 'GetTypescriptIndent()'
         \ | setlocal indentexpr=vimzip#indent#Script() indentkeys+=0=</,0=/>,0=>,0.,0=... | endif
   autocmd FileType python if &l:indentexpr =~# '^python#GetIndent(' | setlocal indentexpr=vimzip#indent#Python() | endif
+  autocmd FileType php if &l:indentexpr ==# 'GetPhpIndent()' | setlocal indentexpr=vimzip#indent#Php() | endif
+  autocmd FileType perl if &l:indentexpr =~# '^GetPerlIndent(' | let &l:indentexpr = 'vimzip#indent#Perl("g:' . &l:indentexpr . '")' | endif
+  autocmd FileType ruby if &l:indentexpr =~# '^GetRubyIndent(' | let &l:indentexpr = 'vimzip#indent#Ruby("g:' . &l:indentexpr . '")' | endif
   autocmd FileType html,vue if &l:indentexpr ==# 'HtmlIndent()' | setlocal indentexpr=vimzip#indent#Html() indentkeys+=0=</,0},0),0]
         \ | call vimzip#indent#HtmlTags() | endif
   autocmd FileType kotlin,swift,dart,scala,java,cs,groovy,solidity,zig,proto,rust,objc,objcpp if &l:indentexpr !~# '^vimzip#' | let b:vimzip_own_indent = substitute(&l:indentexpr, '^\ze\u', 'g:', '')

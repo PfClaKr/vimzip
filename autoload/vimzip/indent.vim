@@ -94,11 +94,13 @@ const Rest = '^\s*\%(//.*\|/\*[^*]*\*/\s*\)\?$'
 # C#'s and Objective-C's lines for the compiler
 const Directive = '\C^\s*#\s*\%(if\|ifdef\|ifndef\|import\|include\|elif\|else\|endif\|region\|endregion\|pragma\|nullable\|define\|undef\|error\|warning\|line\)\>'
 const Cond = '^\%(}\s*else\s\+\)\?\%(if\|guard\|while\) '
-const Super = '^\s*[])}]\+ : '
+const Generic = '^\s*\%(\%(public\|protected\|private\|static\|final\|abstract\|default\|synchronized\) \)*<.*>$'
+const Query = '^\%(from\|let\|where\|select\|orderby\|join\|group\)\s\%([^=;]*;\)\@!'
+const Super = '^\s*[])}]\+ \+: '
 # an operator at a line's end: it goes on in the next
-const Going = '\%(&&\|||\|??\|[^+]+\|[^-]-\|\s[*/%|&]\)$'
+const Going = '\%(&&\|||\|??\|?:\|[^+]+\|[^-]-\|\s[*/%|&]\)$'
 # where the next character that says something is
-const Next = {'E': '[<{]', 'T': '["''{/<>]', '`': '[`$\\]', '': '[]["''`/(){}<]'}
+const Next = {'E': '[<{]', 'T': '["''{/<>]', '`': '[`$\\]', '<': '[]["''`/(){}<>]', '': '[]["''`/(){}<]'}
 # as read last: the lines from the first on, and what was open after each
 var first = 0
 var read: list<string> = []
@@ -171,6 +173,13 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
         add(open, ['{', lnum, i + 2 >= end])
         i += 1
       endif
+    elseif top ==# '<' && c ==# '>'
+      # (type parameters over several lines, ended behind the last)
+      if i == 0 || text[i - 1] !~ '[-=]'
+        remove(open, -1)
+      endif
+    elseif top ==# '<' && c ==# '<'
+      add(open, ['<', lnum, i + 1 >= end])
     elseif c ==# '{'
       # (Swift's { a in, Kotlin's { a ->: what follows is inside)
       add(open, ['{', lnum, strpart(text, i + 1) =~ Rest || !tags && strpart(text, i + 1) =~# '^[^{}]*\%(->\|\<in\|=>\)$'])
@@ -309,6 +318,12 @@ def Sibling(sign: string, start: number, at: number, p: number, depth: number): 
   return -1
 enddef
 
+# that of a ".a()" within brackets that begin in a line with more in it
+def Dotted(start: number, at: number, p: number, depth: number, on: number): number
+  var n = Sibling('.', start, at, p, depth)
+  return n >= 0 ? n : indent(p) + (trim(read[p - start]) =~ '^[])}]' ? 0 : on)
+enddef
+
 # the indent of the "if" of an "else"
 def If(start: number, at: number, p: number, depth: number, base: number): number
   var skip = 0
@@ -346,6 +361,11 @@ def Message(line: string, start: number, at: number, p: number, kind: string, de
     return 0
   elseif kind ==# '' && !method && !(p > start && getline(p) =~ '^\s\+\w*:\S')
     return -1
+  endif
+  if kind ==# '' && before =~ '^[-+]\s*(.*\w:$' && line =~ '^('
+    return 4
+  elseif kind ==# '' && line =~ '^{' && p > start && before =~ '^(.*)' && read[p - start - 1] =~ '^[-+]\s*(.*\w:\s*$'
+    return 0
   endif
   var label = matchstr(line, '^\w*\ze:')
   var above = getline(p)
@@ -405,7 +425,7 @@ def Head(start: number, at: number, p: number, depth: number): number
     endif
     if len(after[l - start - 1]) > depth
       l = after[l - start - 1][depth][1]
-    elseif trim(read[l - start]) =~# '^\%([:?&|.]\|\%(where\|when\|throws\|extends\|implements\|permits\|returns\|is\|for\s\+[&[:upper:]].*\)\>\)' || read[l - start - 1] =~ '\%(,\|[^<>]=\|&&\|||\|\<where\)\s*$'
+    elseif trim(read[l - start]) =~# '^\%([:?&|.]\|->\|\%(where\|when\|throws\|extends\|implements\|permits\|returns\|is\|for\s\+[&[:upper:]].*\)\>\)' || read[l - start - 1] =~ '\%(,\|[^<>]=\|&&\|||\|\<where\)\s*$'
       l -= 1
     else
       break
@@ -445,13 +465,23 @@ enddef
 
 # the indent of a line by what it is in, -1 when that does not say
 # (from: the first line of the code, in a <script>)
+# a line without the comment at its end (// don't: a quote in it as well)
+def Uncommented(text: string): string
+  if stridx(text, '//') > 0
+    var code = matchstr(text, '^\%("\%(\\.\|[^"\\]\)*"\|''\%(\\.\|[^''\\]\)*''\|`\%(\\.\|[^`\\]\)*`\|[^"''`/]\|/[/*]\@!\)\+')
+    if strpart(text, len(code), 2) ==# '//' && code !~ '\%(^\|[(\[{=,:]\)\s*$' || strpart(text, len(code), 2) ==# '//' && code =~ '[(\[{=,:]\s\+$'
+      return trim(code)
+    endif
+  endif
+  return substitute(text, '\s*\%(//[^''"`]*\|/\*[^*]*\*/\)$', '', '')
+enddef
 # whether the lines of a comment have a * in front, by the first below its /*
 def Starred(at: number, lnum: number): bool
   return at + 1 >= lnum || getline(at) =~ '^\s*/\*\*\=\s*\S' && getline(at) !~ '/\*!' && getline(at + 1) =~ '^\s*\*' || getline(at + 1) =~ '^\s\+\*'
 enddef
 # whether the line starts in a comment or a string: its text says nothing of where a block begins
-def InText(lnum: number): bool
-  return indexof(synstack(lnum, 1), (_, id) => synIDattr(id, 'name') =~? 'comment\|string') >= 0
+def InText(lnum: number, col = 1): bool
+  return indexof(synstack(lnum, col), (_, id) => synIDattr(id, 'name') =~? 'comment\|string') >= 0
 enddef
 def Inside(lnum: number, from = 0): number
   if lnum < 2
@@ -488,15 +518,17 @@ def Inside(lnum: number, from = 0): number
   var line = trim(getline(lnum))
   var step = shiftwidth()
   # (Dart and Java go on two steps in)
-  var on = &filetype ==# 'dart' || &filetype ==# 'java' && wide ? 2 * step : step
+  var on = &filetype ==# 'dart' || &filetype =~# '^\%(java\|kotlin\|objc\|objcpp\)$' && wide ? 2 * step : step
   var other = &filetype =~# Other
   # (a comment within a chain of .calls(): in line with the next of them)
-  if other && line =~ '^//' && line !~ '^//[/!]'
+  if line =~ '^//' && line !~ '^//[/!]'
     var next = nextnonblank(lnum + 1)
     while next > 0 && next < lnum + 30 && getline(next) =~ '^\s*//'
       next = nextnonblank(next + 1)
     endwhile
-    if next > 0 && getline(next) =~ '^\s*?\=\.\a'
+    if next > 0 && getline(next) =~# '^\s*\%(case\>.*\|default\s*\):' && mode() !=# 'i' && indent(next) == indent(lnum)
+      line = trim(getline(next))
+    elseif other && next > 0 && getline(next) =~ '^\s*\%(?\=\.\a\|&&\|||\|+ \|\%(private \|internal \|protected \)\?[gs]et\>\)'
       line = trim(getline(next))
     endif
   endif
@@ -506,7 +538,7 @@ def Inside(lnum: number, from = 0): number
       || other && !empty(after[p - start - 1]) && after[p - start - 1][-1][0] ==# '*' && read[p - start] !~ '\*/\s*\S')
     p -= 1
   endwhile
-  var before = substitute(trim(read[p - start]), '\s*\%(//[^''"`]*\|/\*[^*]*\*/\)$', '', '')
+  var before = Uncommented(trim(read[p - start]))
   var open = after[-1]
   var [kind, at, last] = empty(open) ? ['', start, true] : open[-1]
   # (the end of a string of many lines: from the line it starts in)
@@ -532,8 +564,9 @@ def Inside(lnum: number, from = 0): number
     # (its text is not code: = leaves it)
     return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif kind ==# '*'
-    return &filetype !~# Other ? -1 : line =~ '^\*' && Starred(at, lnum) ? indent(at) + 1
-      : line =~ '^\*/' ? indent(at) : mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
+    return &filetype !~# Other ? -1 : line =~ '^\*' && Starry(lnum, lnum - 1) ? indent(lnum) : line =~ '^\*' && Starred(at, lnum) ? indent(at) + 1
+      : line =~ '^\*/' ? (mode() !=# 'i' && (indent(lnum) == indent(at) || indent(lnum) == indent(at) + 1) ? indent(lnum)
+        : indent(at) + (indent(prevnonblank(lnum - 1)) == indent(at) + 1 ? 1 : 0)) : mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif len(kind) == 3 || kind =~ '^"' && &filetype ==# 'rust'
     # (a string's text: = leaves it)
     return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
@@ -551,7 +584,7 @@ def Inside(lnum: number, from = 0): number
   elseif !last
     return line =~ '^<\a' ? indent(at) + step : line =~ '^:' ? Sibling(':', start, at, p, len(open))
       : line =~ '^[])}]' ? indent(at) : before =~ '=>$' ? indent(p) + step
-      : other && before !~ ',$' ? (p == at ? indent(at) + on : indent(p))
+      : other && before !~ ',$' ? (p == at ? indent(at) + on : line =~ '^?\=\.\a' && before !~ '^?\=\.' ? Dotted(start, at, p, len(open), on) : indent(p))
       : before !~ ',$' ? -1 : p == at ? indent(at) + on : len(after[p - start - 1]) == len(open) ? indent(p) : -1
   endif
   # (after "? " and ": " prettier counts from the bracket, not from them)
@@ -566,27 +599,44 @@ def Inside(lnum: number, from = 0): number
     origin -= 1
   endwhile
   # (Java's "throws A {" and the like: from the first line of what they belong to)
-  while &filetype ==# 'java' && kind ==# '{' && origin > start && read[origin - start] =~# '^\s*\%(throws\|extends\|implements\)\>'
+  while &filetype =~# '^\%(java\|dart\|scala\)$' && kind ==# '{' && origin > start && (read[origin - start] =~# '^\s*\%(throws\|extends\|implements\|with\|on\)\>'
+      || read[origin - start] =~ '^\s*\u.*(' && read[origin - start - 1] =~# Generic)
     origin -= 1
     if origin > start && len(after[origin - start - 1]) >= len(open)
       origin = after[origin - start - 1][len(open) - 1][1]
     endif
   endwhile
+  # (class A(...) :  B() {: from the class)
+  if &filetype ==# 'kotlin' && kind ==# '{' && origin > start && read[origin - start - 1] =~ '\%(\w\|)\|>\) \=:\s*$'
+    origin = Head(start, at, origin - 1, len(open) - 1)
+  endif
   if &filetype =~# '^objc' && kind ==# '{' && len(open) == 1
     # (a method over several lines: from its "-")
     origin = Head(start, start, opener =~ '^\s*{' && at > start ? prevnonblank(at - 1) : at, 0)
   elseif &filetype =~# '^objc' && kind ==# '{' && open[-2][0] ==# '[' && open[-2][1] < at
-    # (a block given to a message: from the line of the message)
-    origin = open[-2][1]
+    # (a block given to a message: from the line of the message, or from its own where the file has it so)
+    var body = nextnonblank(at + 1)
+    if !(opener =~ '^\s*\w\+:' && indent(body) == indent(at) + step && (body < lnum || body == lnum && mode() !=# 'i'))
+      origin = open[-2][1]
+    endif
   endif
-  var own = indent(origin) + (kind !=# '' && &filetype !=# 'rust' && opener =~ '^\s*[?:|] ' ? (&expandtab ? 2 : step) : 0)
+  var own = indent(origin) + (kind !=# '' && &filetype !=# 'rust' && origin == at && opener =~ '^\s*[?:|] ' ? (&expandtab ? 2 : step) : 0)
+  # (a <- b match {: scalafmt counts from the b)
+  if &filetype ==# 'scala' && opener =~ '^\s*\S.\{-}\s<-\s' && len(open) > 1 && open[-2][0] ==# '{' && read[open[-2][1] - start] =~# '\<for\s*{$'
+    own = strdisplaywidth(matchstr(opener, '^\s*\S.\{-}\s<-\s\+'))
+  endif
   # (its named arguments, f(a, {: in line with the first ones)
   if &filetype ==# 'dart' && opener =~ '^[^(]*, [[{]$'
     own -= step
   endif
   # (a constructor's "}) : a(": in line with what is after the ":")
   if &filetype ==# 'dart' && kind ==# '(' && opener =~ Super
-    own += matchend(trim(opener), Super)
+    own += 3 * step
+  elseif &filetype ==# 'dart' && kind ==# '{' && len(open) > 1 && open[-2][0] ==# '(' && open[-2][1] < at && indent(at) == indent(open[-2][1]) + 2 * step
+    # (a function as the last argument, two steps in itself: its body one step from the call)
+    own = indent(open[-2][1])
+  elseif &filetype ==# 'dart' && kind ==# '(' && mode() !=# 'i' && p == at && indent(lnum) == own + 2 * step && line !~ '^)'
+    return own + 2 * step
   endif
   if &filetype =~# '^\%(cs\|objc\|objcpp\)$' && line =~# '^#\s*\%(\%(end\)\?region\>\)\@!' && line =~# Directive && search('\C^\s\+#\s*if\>', 'nw') == 0
     return 0
@@ -594,9 +644,13 @@ def Inside(lnum: number, from = 0): number
   if line =~ '^[])}]' || kind ==# '<' && line =~ '^>'
     return kind ==# '' ? -1 : own
   endif
-  var base = kind ==# '' ? indent(start) : own + (&filetype ==# 'java' && kind ==# '(' ? on : step)
+  if &filetype ==# 'java' && kind ==# '<' && opener =~# '^\s*\%(\l\+ \)*<$\|\<\%(class\|interface\|record\)\s.*<$'
+    # (type parameters, below what they are of: 4 steps in)
+    return p == at ? own + 2 * on : indent(p)
+  endif
+  var base = kind ==# '' ? indent(start) : own + (&filetype =~# '^\%(java\|kotlin\|objc\|objcpp\)$' && kind ==# '(' || &filetype =~# '^objc' && (kind ==# '<' || opener =~ '=\s*{$') ? on : step)
   # (Scala's parameters are two steps in)
-  if &filetype ==# 'scala' && kind ==# '(' && step == 2 && opener =~# '\<\%(class\|trait\|def\)\>.*($'
+  if &filetype ==# 'scala' && kind ==# '(' && wide && opener =~# '\<\%(class\|trait\|def\)\>.*($'
     base += step
   endif
   # (what is in an #if, where the file has it so)
@@ -611,6 +665,18 @@ def Inside(lnum: number, from = 0): number
   # (Swift's case is in line with its switch)
   if &filetype ==# 'swift' && kind ==# '{' && opener =~# '\<switch\>' && line =~# '^\%(case\|\%(@unknown \)\?default\)\>'
     return own
+  endif
+  if &filetype ==# 'scala' && kind ==# '{'
+    # (what is in a case: a step in from it)
+    for l in range(p, at + 1, -1)
+      if read[l - start] =~# '^\s*case\s.*\%(=>\|\<if\>.*\)' && read[l - start] !~# '^\s*case\s\+\%(class\|object\)\>' && len(after[l - start - 1]) == len(open)
+        if line =~# '^case\>'
+          return indent(l)
+        endif
+        base = indent(l) + step
+        break
+      endif
+    endfor
   endif
   # (its { below it)
   var owner = other && kind ==# '{' && opener =~ '^\s*{' && at > start ? read[Head(start, at, prevnonblank(at - 1), len(open) - 1) - start] : opener
@@ -655,13 +721,31 @@ def Inside(lnum: number, from = 0): number
     return indent(p)
   elseif &filetype ==# 'rust' && (line =~# '^for\>' && before =~# '^\%(unsafe \)\?impl\>[^{]*$' || before =~ '\w:$')
     return indent(p) + step
+  elseif &filetype =~# '^\%(swift\|rust\)$' && line =~ '^->' && kind !=# '('
+    # (what a function returns, on a line of its own)
+    return indent(Head(start, at, p, len(open))) + step
+  elseif &filetype ==# 'cs' && line =~# Query && before =~# Query
+    return indent(p)
+  elseif !other && before =~# '\sas$'
+    # (x as  T)
+    return indent(p) + step
   elseif &filetype ==# 'cs' && line =~# '^where\s'
     return indent(Head(start, at, p, len(open))) + step
+  elseif &filetype ==# 'kotlin' && before =~ '\S \=:$' && before =~# '\<\%(class\|object\|constructor\|interface\)\>\|^)'
+    # (class A(...) :  B())
+    return indent(Head(start, at, p, len(open))) + on
+  elseif &filetype ==# 'kotlin' && line =~ '^{' && before =~ '[^=!<>]=$'
+    return indent(p) + step
   elseif other && line =~ '^{' && (before !~ '\%([;{}:,]\|->\)$' || &filetype ==# 'rust' && before =~ '\w: .*,$')
     # (a { on a line of its own: in line with what it belongs to)
     return indent(Head(start, at, p, len(open)))
   elseif other && &filetype !=# 'zig' && before =~# '^@[[:alnum:]_:.]\+\%(([^()]*)\)\?$'
     return indent(p)
+  elseif &filetype ==# 'dart' && line =~# '^\%(extends\|with\|implements\|on\)\s' && kind ==# ''
+    return indent(p) + (before =~# '^\%(extends\|with\|implements\|on\)\s' ? 0 : 2 * step)
+  elseif &filetype ==# 'dart' && line =~ '^: ' && kind ==# '{' && before =~ ')$'
+    # (a constructor's  : super(...))
+    return indent(Head(start, at, p, len(open))) + 2 * step
   elseif &filetype ==# 'dart' && before =~ Super .. '.*,$'
     return indent(p) + matchend(before, Super)
   elseif &filetype ==# 'swift' && before =~# Cond .. '.*,$'
@@ -669,24 +753,58 @@ def Inside(lnum: number, from = 0): number
     return indent(p) + (step == 2 ? 2 : len(matchstr(before, '^\%(}\s*else\s\+\)\?\w\+ ')))
   elseif other && line =~# '^else\>' && before !~ '}$'
     return If(start, at, p, len(open), base)
+  elseif other && before =~# '^[^}]\+[^}[:space:]]\s*\<else$' && before !~# '\<if\>'
+    # (Kotlin's  if (a)  b else  c)
+    return indent(p)
+  elseif &filetype ==# 'dart' && line =~ '^["'']' && before =~ '["'']$'
+    # (a text in several parts)
+    return indent(p) + (kind ==# '(' || before =~ '^["'']' ? 0 : on)
+  elseif &filetype ==# 'scala' && line =~# '^\%(catch\|finally\)\>' && before =~# '^\%(try\|catch\)\s'
+    return indent(p)
+  elseif &filetype ==# 'scala' && line =~ '^: ' && before =~# '\<def\s'
+    return indent(p) + step
+  elseif &filetype ==# 'scala' && before =~ '^: .*\s=$'
+    return indent(p)
+  elseif &filetype ==# 'scala' && before =~# '\s\%([-+*/<>&|:!~^@%]\+\|orElse\|andThen\)$' && before !~ '\s<-$'
+    # (an operator ends the line: the rest one step in, once)
+    var q = prevnonblank(p - 1)
+    return indent(p) + (q > at && read[q - start] =~# '\s\%([-+*/<>&|:!~^@%]\+\|orElse\|andThen\)$' ? 0 : step)
+  elseif &filetype ==# 'scala' && line =~# '^\%(extends\|with\)\s'
+    return before =~# '^\%(extends\|with\)\s' ? indent(p) : indent(Head(start, at, p, len(open))) + 2 * step
   elseif other && (before =~# '\<else$' || Header(matchstr(before, '\C\%(\<else\s\+\)\?\<\%(if\|for\|while\)\s*(.*$')))
     return indent(p) + step
+  elseif other && before =~ ',$' && kind ==# '(' && !(&filetype ==# 'dart' && before =~ '^:')
+    # (as the first line of the argument that ends here)
+    var f = p
+    while f > at + 1 && !(len(after[f - start - 1]) == len(open) && Uncommented(trim(read[f - start - 1])) =~ ',$')
+      f -= 1
+    endwhile
+    return indent(f)
   elseif other && before =~ ',$'
     return kind ==# '' && (p == start || trim(read[p - start - 1]) !~ ',$' || len(after[p - start - 1]) != len(open)) ? indent(p) + step : indent(p) + (before =~ '^: ' ? 2 : 0)
+  elseif &filetype ==# 'kotlin' && line =~# '^\%(private \|internal \|protected \)\?[gs]et\>' && before =~# '^\%(private \|internal \|protected \)\?[gs]et\>\|^}$'
+    return indent(p)
   elseif &filetype ==# 'kotlin' && line =~# '^\%(private \|internal \|protected \)\?[gs]et\>' && before =~# '\<va[lr]\>'
     return indent(p) + step
   elseif &filetype ==# 'java' && line =~# '^\%(implements\|permits\|throws\)\>' && before =~# '^\%(extends\|implements\)\>'
     return indent(p)
+  elseif &filetype ==# 'java' && before =~# Generic && line =~ '^\u'
+    # (static <A, B>  Type name()
+    return indent(p) + on
+  elseif &filetype ==# 'java' && line =~# '^throws\>' && p > start && len(after[p - start - 1]) > len(open)
+    # (after parameters on several lines)
+    return indent(Head(start, at, p, len(open))) + on
   elseif &filetype ==# 'java' && (line =~# '^\%(throws\|extends\|implements\)\>' || before =~ '\%(\.\|->\)$')
     return indent(p) + on
   elseif &filetype ==# 'java' && line =~ '^[-+*/%<>=!&|]=\?\%(\s\|$\)'
     return indent(p) + (before =~ '^[-+*/%<>=!&|]=\?\s' ? 0 : on)
   elseif &filetype ==# 'java' && before =~ '^\w\+:$'
     return indent(p)
-  elseif &filetype ==# 'scala' && before =~ '^\w\+\%(: [^=]*\)\? =>$'
+  elseif &filetype ==# 'scala' && before =~ '^\w\+\%(: [^=]*\)\? =>$' && p == at + 1 && kind ==# '{'
     return base
   elseif &filetype ==# 'dart' && line =~ '^\.\.'
-    return before =~ '^\.\.' ? indent(p) : indent(p) + (kind ==# '{' ? step : on)
+    var f = p > start && len(after[p - start - 1]) > len(open) ? after[p - start - 1][len(open)][1] : p
+    return read[f - start] =~ '^\s*\.\.' ? indent(f) : indent(p) + (kind ==# '{' ? step : on)
   elseif line =~ '^\%(?\|:\|?\=\.\%(\a\|$\)\||\|&\)'
     # (a "." alone: as it is typed)
     var n = Sibling(line =~ '^?\=\.\%(\a\|$\)' ? '.' : line[0], start, at, p, len(open))
@@ -703,12 +821,16 @@ def Inside(lnum: number, from = 0): number
   elseif before =~ '[;}]$' || kind !=# '' && before =~ ',$'
         && !(kind ==# '{' && opener =~# '\%()\|=>\|\<\%(else\|try\|do\|finally\)\)\s*{$')
     return base
+  elseif &filetype ==# 'kotlin' && before =~ Going
+    # (one step from the first, also behind "=" and "(")
+    var q = prevnonblank(p - 1)
+    return indent(p) + (q > at && read[q - start] =~ Going && len(after[p - start - 1]) == len(open) ? 0 : on)
   elseif before =~ Going
     if kind ==# '(' && opener =~# '\%(^\|[^[:alnum:]_$)\]>]\|\<\%(if\|while\|return\|switch\)\s*\)($'
       return base
     endif
     var q = prevnonblank(p - 1)
-    return indent(p) + (q > at && (read[q - start] =~ Going || read[q - start] =~# '\%(=>\|[=:]\|^\s*return\)$') ? 0 : on)
+    return indent(p) + (q >= at && q > start && read[q - start] =~ '=>$' && q == p - 1 || q > at && (read[q - start] =~ Going || read[q - start] =~# '\%(=>\|[=:]\|^\s*return\)$') ? 0 : on)
   elseif kind ==# '' || kind ==# '{'
     # a statement without its ";"
     if Header(before)
@@ -844,7 +966,7 @@ export def Cstyle()
   var step = shiftwidth()
   var Width = (l: string): number => strdisplaywidth(matchstr(l, '^\s*'))
   # votes: what the file does, and how often
-  var votes: dict<dict<number>> = {N: {}, g: {}, ':': {}, '(': {}, W: {}, '+': {}, i: {}}
+  var votes: dict<dict<number>> = {N: {}, g: {}, ':': {}, '(': {}, W: {}, '+': {}, i: {}, b: {}}
   var scope = -1  # the column of the last class
   var end = len(lines)
   for i in range(end)
@@ -877,8 +999,10 @@ export def Cstyle()
       Vote(votes, ':', Width(lines[next]) - Width(l))
     elseif l =~ '[^=!<>]=$' && lines[next] !~ '^\s*{'
       Vote(votes, '+', Width(lines[next]) - Width(l))
-    elseif l =~ '^\s*\S.*(.*)$' && lines[next] =~ '^\s*:\s*\w' && next == i + 1 && l !~ '?'
+    elseif l =~ '^\s*\S.*)$' && lines[next] =~ '^\s*:\s*\w' && next == i + 1 && l !~ '?'
       Vote(votes, 'i', Width(lines[next]) - Width(l))
+    elseif Braced(l) && l !~ '["'']' && lines[next] !~ '^\s*}'
+      Vote(votes, 'b', Width(lines[next]) - Width(l))
     elseif l =~ '[(,]\s*$' && l =~ '(' && l !~ '["'']'
       if l =~ '($'
         if lines[next] !~ '^\s*)'
@@ -902,6 +1026,9 @@ export def Cstyle()
     does[what] = Most(votes[what]) ?? get(style, what, '')
   endfor
   var options = []
+  b:vimzip_braced = str2nr(does.b)
+  b:vimzip_wrap = str2nr(does.W)
+  b:vimzip_init = does.i ==# '' ? -1 : str2nr(does.i)
   if does.N ==# '0'
     add(options, 'N-s')
   endif
@@ -915,6 +1042,9 @@ export def Cstyle()
     extend(options, ['(0', 'u0', 'W' .. (does.W !=# '' && str2nr(does.W) > 0 ? does.W : 2 * step), 'j1'])
   elseif str2nr(does.W) == step
     extend(options, ['(' .. does.W, 'u' .. does.W, 'U1', 'j1'])
+  else
+    # (a lambda's body from its line, not from the bracket it is in)
+    extend(options, str2nr(does.W) == 2 * step ? ['u' .. does.W, 'j1'] : ['j1'])
   endif
   for [what, usual] in [['+', step], ['i', step]]
     if does[what] !=# '' && str2nr(does[what]) >= 0 && str2nr(does[what]) <= 8 && str2nr(does[what]) != usual
@@ -970,9 +1100,112 @@ enddef
 
 # a line of a macro alone (Q_OBJECT, X_NAMESPACE_BEGIN) or of a template<...> ends there: vim took the next line for the rest
 # of it, one step in, and with gg=G all after
+# (return {, T a{, f(T{, a = {: a value, not a block)
+def Braced(text: string): bool
+  if text !~ '{$' || text =~# '\C^\s*\%(}\s*\)\=\%(else\|do\|try\|namespace\|class\|struct\|union\|enum\|extern\|public\|private\)\>'
+    return false
+  endif
+  var head = strpart(text, 0, len(text) - 1)
+  return head =~# '\%(\<return\|[^=!<>]=\)\s*[[:alnum:]_:<>, ]*$' || head =~ '[[:alnum:]_>(,]$'
+enddef
+# whether the * a comment's line begins with may be where it is: in line with the /* or a column on
+def Starry(lnum: number, p: number): bool
+  if mode() ==# 'i'
+    return false
+  endif
+  return getline(p) =~ '^\s*\*' ? indent(p) == indent(lnum) : getline(p) =~ '^\s*/\*' && (indent(lnum) == indent(p) || indent(lnum) == indent(p) + 1)
+enddef
+def Macro(p: number): bool
+  var l = p
+  while l > 1 && getline(l - 1) =~ '\\$'
+    l -= 1
+  endwhile
+  return getline(l) =~# '^\s*#\s*define\>'
+enddef
+# the line of the { its first } closes
+def At(lnum: number): number
+  var view = getcurpos()
+  cursor(lnum, stridx(getline(lnum), '}') + 1)
+  var at = searchpair('{', '', '}', 'bnW', () => InText(line('.'), col('.')), max([1, lnum - 500]), 50)
+  setpos('.', view)
+  return at
+enddef
+def Raw(lnum: number): bool
+  return indexof(synstack(lnum, 1), (_, id) => synIDattr(id, 'name') =~# 'RawString$') >= 0
+enddef
 export def C(): number
+  vimzip#blocks#Anew()
   Cstyle()
   var p = prevnonblank(v:lnum - 1)
+  if p > 0 && &filetype !=# 'c' && getline(v:lnum) !~ '^\S' && Raw(v:lnum) || p > 0 && Raw(v:lnum)
+    # (the text of an R"(...)")
+    return mode() ==# 'i' ? -1 : vimzip#blocks#Same(v:lnum)
+  elseif p > 0 && getline(v:lnum) =~ '^\s*\*' && InText(v:lnum) && Starry(v:lnum, p)
+    return indent(v:lnum)
+  elseif p > 0 && p == v:lnum - 1 && getline(p) =~ '\\$' && mode() !=# 'i' && Macro(p)
+    # (a #define on several lines: as it is)
+    return vimzip#blocks#Same(v:lnum)
+  elseif p > 0 && getline(p) =~# '^\s*case\s.*::.*:\s*{$' && getline(v:lnum) !~ '^\s*}'
+    return indent(p) + shiftwidth()
+  elseif p > 0 && getline(p) =~# '^\s*\%(\%(static\|inline\|extern\|constexpr\)\s*\)\+$' && getline(v:lnum) =~ '^\s*\%(\h\|$\)'
+    return indent(p)
+  elseif p > 0 && mode() !=# 'i' && getline(v:lnum) =~ '^\s*\%(\.\|->\)\h' && indent(v:lnum) == matchend(getline(p), '\C^\s*\%([^=]*[^=!<>]=\|return\)\s\+') + 4
+    # (clang-format's: from what the ".a()" is called on)
+    return indent(v:lnum)
+  elseif p > 0 && mode() !=# 'i' && getline(v:lnum) =~ '^\s*\%(\.\|->\)\h' && getline(p) =~ '^\s*\%(\.\|->\)\h.*)$' && getline(p) !~ '{$'
+    return indent(p)
+  elseif p > 0 && getline(p) =~ ');$' && Raw(p)
+    # (after such a text: from the line it begins in)
+    var view = getcurpos()
+    cursor(p, len(getline(p)) - 1)
+    var at = searchpair('(', '', ')', 'bnW', () => InText(line('.'), col('.')), max([1, p - 500]), 50)
+    setpos('.', view)
+    return at > 0 ? indent(at) : cindent(v:lnum)
+  elseif p > 0 && getline(v:lnum) =~ '^\s*}' && At(v:lnum) > 0 && getline(At(v:lnum)) =~# '^\s*case\s.*::.*{$'
+    return indent(At(v:lnum))
+  elseif p > 0 && getline(p) =~ '^\s*: \h.*{}$' && get(b:, 'vimzip_init', -1) >= 0
+    return max([0, indent(p) - b:vimzip_init])
+  elseif p > 0 && getline(v:lnum) =~# '^\s*\%(case\>.*::\|default\s*:\)' && getline(p) =~ '^\s*}$'
+    var view = getcurpos()
+    cursor(p, 1)
+    var at = searchpair('{', '', '}', 'bnW', () => InText(line('.'), col('.')), max([1, p - 500]), 50)
+    setpos('.', view)
+    if at > 0 && getline(at) =~# '^\s*case\>'
+      return indent(at)
+    endif
+  elseif p > 0 && (get(b:, 'vimzip_braced', 0) > 0 || get(b:, 'vimzip_wrap', 0) > 0) && getline(v:lnum) !~ '^\s*[]})]' && getline(p) =~ '[{(,]$'
+    if get(b:, 'vimzip_braced', 0) > 0 && Braced(getline(p))
+      return indent(p) + b:vimzip_braced
+    elseif get(b:, 'vimzip_wrap', 0) > 0 && getline(p) =~ '($'
+      return indent(p) + b:vimzip_wrap
+    elseif getline(p) =~ ',$'
+      var view = getcurpos()
+      cursor(v:lnum, 1)
+      var [at, col] = searchpairpos('[[({]', '', '[])}]', 'bnW', () => InText(line('.'), col('.')), max([1, p - 300]), 50)
+      setpos('.', view)
+      if at > 0 && at < p && col == len(getline(at)) && (getline(at) =~ '($' || Braced(getline(at)))
+        return indent(nextnonblank(at + 1))
+      elseif at > 0 && getline(at)[col - 1] ==# '{' && strpart(getline(at), col) =~ '^\.\h' && get(b:, 'vimzip_braced', 0) > 0
+        # ({.a = 1,  .b = 2)
+        return strdisplaywidth(strpart(getline(at), 0, col))
+      endif
+    endif
+  elseif p > 0 && getline(v:lnum) =~ '^\s*:\s*\h[[:alnum:]_:<>, ]*[({]' && getline(p) =~# ')\s*\%(noexcept\)\=$' && getline(p) !~ '?' && get(b:, 'vimzip_init', -1) >= 0
+    # (a constructor's first member: from where its name is. In a namespace vim took N- twice)
+    var view = getcurpos()
+    cursor(p, len(matchstr(getline(p), '.*)')))
+    var at = searchpair('(', '', ')', 'bnW', () => InText(line('.'), col('.')), max([1, p - 300]), 50)
+    setpos('.', view)
+    return indent(at > 0 ? at : p) + b:vimzip_init
+  elseif p > 0 && getline(p) =~ '^\s*: \h.*[)}],$' && getline(v:lnum) =~ '^\s*\h' && get(b:, 'vimzip_init', -1) >= 0
+    return indent(p) + 2
+  elseif p > 0 && getline(p) =~# '^\s*using\s\+\h\w*\s*=\%(\s*[[:alnum:]_:]\+<\)\=$'
+    return indent(p) + 2 * shiftwidth()
+  elseif p > 0 && getline(v:lnum) =~ '^\s*\h[[:alnum:]_:~]*(.*[^;]$' && p == v:lnum - 1 && getline(p) =~# '^\s*\%(\h[[:alnum:]_:<>, ]*[[:alnum:]_>]\)[ *&]*$'
+      && getline(p) !~# '\<\%(return\|else\|do\|try\|throw\)\>' && getline(prevnonblank(p - 1)) =~ '[;{}/]\s*$\|^\s*\%($\|#\|//\)'
+    # (the type a function returns on a line of its own)
+    return indent(p)
+  endif
   if p > 0 && getline(p) =~# '^\s*template\s*<.*>\s*$' && getline(v:lnum) =~# '^\s*\%(\a\|$\)'
     return indent(p)
   elseif p > 0 && getline(p) =~# '^\s*[A-Z][A-Z0-9]*_[A-Z0-9_]*\%(([^()]*)\)\?\s*\%(//.*\)\?$'
@@ -1058,8 +1291,18 @@ export def Braces(): number
   vimzip#blocks#Anew()
   # (Scala 3 without braces; Swift with what is in an #if one step in)
   if asked != [bufnr(), v:lnum - 1]
+    if &filetype ==# 'scala'
+      # (parameters 4 in where the step is 2, unless the file's first are not)
+      var def = search('\C\<\%(class\|def\)\>.*($', 'nw')
+      wide = shiftwidth() == 2 && (def == 0 || nextnonblank(def + 1) == v:lnum || indent(nextnonblank(def + 1)) - indent(def) != 2)
+    endif
     plain = &filetype ==# 'scala' && search('\C^\s*\%(extension\|given\|end\)\s\|\%(^\s*\%(class\|trait\|object\|enum\)\>.*:\|\<then\)$', 'nw') > 0
     hash = &filetype ==# 'swift' && search('\C^\(\s*\)#if\>.*\n\1\s', 'nw') > 0
+  endif
+  if asked != [bufnr(), v:lnum - 1] && &filetype =~# '^\%(kotlin\|objc\|objcpp\)$'
+    # (as the file's first "f(" or "a =" with the rest below it)
+    var open = search('\C^\s*[^/*[:space:]].*\%(($\|[^=!<>]=$\)', 'nw')
+    wide = open > 0 && nextnonblank(open + 1) != v:lnum && indent(nextnonblank(open + 1)) - indent(open) == 2 * shiftwidth()
   endif
   if asked != [bufnr(), v:lnum - 1] && &filetype ==# 'java'
     # (one step in, where the file's first ".a()" is, or its first "extends")
@@ -1070,7 +1313,7 @@ export def Braces(): number
     wide = dot < 2 || indent(dot) - indent(prevnonblank(dot - 1)) != shiftwidth()
   endif
   var n = plain ? -1 : Inside(v:lnum)
-  return n >= 0 ? n : b:vimzip_own_indent !=# '' ? eval(b:vimzip_own_indent)
+  return n >= 0 ? n : v:lnum < 2 ? 0 : b:vimzip_own_indent !=# '' ? eval(b:vimzip_own_indent)
     : getline(v:lnum) =~ '^\s*\*' ? cindent(v:lnum) : indent(prevnonblank(v:lnum - 1))
 enddef
 
@@ -1221,4 +1464,181 @@ export def Elixir(): number
     q = ElixirFirst(From(q, at, block))
   endwhile
   return indent(q)
+enddef
+
+# Ruby: vim's put what follows a text or a regular expression on several lines under that, and the
+# lines of a comment by what they say; methods one step below their "private" (as Rails has them) lost it
+export def Ruby(own: string): number
+  vimzip#blocks#Anew()
+  var lnum = v:lnum
+  var p = prevnonblank(lnum - 1)
+  if p == 0
+    return 0
+  endif
+  var line = trim(getline(lnum))
+  if line =~ '^#' && getline(p) =~ '^\s*#' && !Within(lnum)
+    return indent(p)
+  elseif Within(lnum) && Kind(lnum) =~# 'ruby\%(Regexp\|Heredoc\|String\)\>' && line !~ '^[/"''`)}\]]\|^\u\+$'
+    return mode() ==# 'i' ? -1 : vimzip#blocks#Same(lnum)
+  elseif line =~ '^#' && mode() !=# 'i'
+    # (above a "when" or "else": in line with it or with what is above)
+    var next = nextnonblank(lnum + 1)
+    while next > 0 && getline(next) =~ '^\s*#'
+      next = nextnonblank(next + 1)
+    endwhile
+    if getline(next) =~# '^\s*\%(when\|in\|else\|elsif\|rescue\|ensure\)\>' && indent(next) == indent(lnum) && indent(lnum) <= indent(p)
+      return indent(lnum)
+    endif
+  endif
+  # (the last line of code)
+  var code = p
+  while code > 1 && getline(code) =~ '^\s*\%(#\|$\)' && !Within(code)
+    code -= 1
+  endwhile
+  var above = getline(code)
+  if Within(code) && line !~# '^\%(end\|else\|elsif\|when\|in\|rescue\|ensure\)\>\|^[])}.&|]' && above =~ '[])}/|"'']\w*\%(\.freeze\)\=$'
+    var from = code
+    while from > 1 && (Within(from) || getline(from) ==# '')
+      from -= 1
+    endwhile
+    if getline(from) =~ '^\s*[[:alnum:]_:@.]\+ \%(||\)\==\s'
+      return indent(from)
+    endif
+  endif
+  Styles(lnum)
+  if line =~ '^\S' && above =~# '^\s*\%(private\|protected\|public\)\s*\%(#.*\)\=$' && below
+    return indent(code) + shiftwidth()
+  elseif line =~ '^["'']' && above =~ '["'']\s*\\$'
+    # ("a" \  "b")
+    if above =~ '^\s*["'']'
+      return indent(code)
+    elseif mode() !=# 'i' && indent(lnum) == match(above, '["'']')
+      return indent(lnum)
+    endif
+  elseif above =~ '\%(&&\|||\)$' && mode() !=# 'i' && indent(lnum) > indent(code)
+      && indent(lnum) == matchend(above, '\C^\s*\%(\%(next\|return\|break\|elsif\)\s\)\=\%(if\|unless\|while\|until\|(\)\s*\|^\s*\%(elsif\|return\)\s')
+    # (under the first condition)
+    return indent(lnum)
+  endif
+  var style = g:ruby_indent_assignment_style
+  try
+    g:ruby_indent_assignment_style = under ? 'hanging' : style
+    return eval(own)
+  finally
+    g:ruby_indent_assignment_style = style
+  endtry
+enddef
+def Kind(lnum: number): string
+  return join(map(synstack(lnum, 1), (_, id) => synIDattr(id, 'name')))
+enddef
+# whether a line of Ruby starts in a text, a %w[] or a regular expression (its first line does not)
+def Within(lnum: number): bool
+  return getline(lnum) !~ '^\S' && Kind(lnum) =~# 'ruby\%(String\|Regexp\|Heredoc\|Symbol\|PercentStringArray\|PercentSymbolArray\)'
+enddef
+# how the file has it: methods a step below their "private"; what is in an x = if under the "if"
+var below = false
+var under = false
+var styles = [0, 0]
+def Styles(lnum: number)
+  if styles != [bufnr(), lnum - 1]
+    var at = search('\C^\s*\%(private\|protected\)\s*\%(#.*\)\=\n\%(\s*\n\)*\s*\S', 'nw')
+    below = at > 0 && nextnonblank(at + 1) != lnum ? indent(nextnonblank(at + 1)) > indent(at) : at > 0 && mode() !=# 'i' && indent(lnum) > indent(at)
+    at = search('\C^\s*[[:alnum:]_@.]\+ \%(||\)\== \%(if\|unless\|case\|begin\)\>.*\n\s*\S', 'nw')
+    under = at > 0 && indent(nextnonblank(at + 1)) >= matchend(getline(at), '\%(||\)\== ')
+  endif
+  styles = [bufnr(), lnum]
+enddef
+
+# PHP: vim's takes no step after ") ) {" or "default:" below a "case", and moves the text of a string
+export def Php(): number
+  vimzip#blocks#Anew()
+  var lnum = v:lnum
+  var p = prevnonblank(lnum - 1)
+  if p == 0
+    return g:GetPhpIndent()
+  endif
+  var [line, above] = [getline(lnum), getline(p)]
+  if mode() !=# 'i' && indexof(synstack(lnum, 1), (_, id) => synIDattr(id, 'name') =~# '^phpString\|^phpHereDoc') >= 0 && line !~ '^[''"]'
+    return vimzip#blocks#Same(lnum)
+  elseif line =~ '^\s*\*' && InText(lnum) && Starry(lnum, p)
+    return indent(lnum)
+  elseif above =~ '^\s*[])][])[:space:]]*{$' && line !~ '^\s*}' && !InText(p)
+    return indent(p) + shiftwidth()
+  elseif above =~# '^\s*default\s*:$' && line !~# '^\s*\%(}\|case\>\)'
+    return indent(p) + shiftwidth()
+  elseif line =~ '^\s*?>' && mode() !=# 'i' && indent(lnum) == indent(p)
+    return indent(lnum)
+  elseif above =~ '[;}]$' || above =~ '^\s*\%(//\|\*/\|#\)'
+    # (further down in those)
+    var l = p
+    while l > 1 && l > p - 200 && (getline(l) !~ '\S' || indent(l) >= indent(p))
+      l -= 1
+    endwhile
+    if indent(l) == indent(p) - shiftwidth() && (getline(l) =~# '^\s*default\s*:$' && line !~# '^\s*\%([})?]\|case\>\)' || getline(l) =~ '^\s*[])][])[:space:]]*{$' && line !~ '^\s*[})?]')
+      return indent(p)
+    endif
+  endif
+  return g:GetPhpIndent()
+enddef
+
+# Perl: vim's puts "if ..." below what it is for, and the rest of a statement, in line with its start
+export def Perl(own: string): number
+  var lnum = v:lnum
+  var line = getline(lnum)
+  var p = prevnonblank(lnum - 1)
+  while p > 0 && getline(p) =~ '^\s*#'
+    p = prevnonblank(p - 1)
+  endwhile
+  var n = eval(own)
+  var on = p > 0 && Unended(p)
+  var head = p
+  while !on && head > 1 && head > p - 50 && getline(p) =~ ';\s*\%(#.*\)\=$' && Unended(Code(head)) && !InPerl(Code(head)) && getline(head) !~ '^\s*[])}]'
+    head = Code(head)
+  endwhile
+  if line =~ '^\s*}' && head != p && !InPerl(lnum)
+    # (the end of a block whose last statement is on several lines)
+    var here = getcurpos()
+    cursor(lnum, 1)
+    var opener = searchpair('{', '', '}', 'bnW', () => InPerl(line('.'), col('.')), max([1, lnum - 500]), 50)
+    setpos('.', here)
+    return opener > 0 ? indent(opener) : n
+  endif
+  if p == 0 || n < 0 || line =~ '^\s*\%([])}{]\|=\a\|$\)' && mode() !=# 'i' || line =~ '^\s*[])}{]' || !on && head == p || InPerl(lnum) || InPerl(p)
+    return n
+  endif
+  # (in brackets: vim's)
+  var view = getcurpos()
+  cursor(lnum, 1)
+  var at = searchpair('[[({]', '', '[])}]', 'bnW', () => InPerl(line('.'), col('.')), max([1, lnum - 300]), 50)
+  setpos('.', view)
+  if at > 0 && getline(at) !~# '\%()\|\<\%(else\|do\|eval\|sub\|BEGIN\|END\)\|\<sub\s\+[[:alnum:]_:]\+\|^\)\s*{\s*\%(#.*\)\=$' || at >= head
+    return n
+  elseif !on
+    return indent(head)
+  endif
+  var q = Code(p)
+  return q > at && Unended(q) && !InPerl(q) ? indent(p) : indent(p) + shiftwidth()
+enddef
+def Code(lnum: number): number
+  var q = prevnonblank(lnum - 1)
+  while q > 0 && getline(q) =~ '^\s*#'
+    q = prevnonblank(q - 1)
+  endwhile
+  return q
+enddef
+def InPerl(lnum: number, col = 1): bool
+  return indexof(synstack(lnum, col), (_, id) => synIDattr(id, 'name') =~# 'POD\|Comment\|String\|HereDoc\|Match\|Substitution\|QW\|Data') >= 0
+enddef
+# whether the statement goes on after the line
+def Unended(l: number): bool
+  if l < 1
+    return false
+  endif
+  var text = getline(l)
+  var mark = match(text, '\s\zs#')
+  while mark > 0 && indexof(synstack(l, mark + 1), (_, id) => synIDattr(id, 'name') =~# 'Comment') < 0
+    mark = match(text, '\s\zs#', mark + 1)
+  endwhile
+  text = mark > 0 ? strpart(text, 0, mark) : text
+  return text !~ '[;{}(\[]\s*$\|^\s*\%(#\|=\a\|__\|\w\+:$\)' && text !~# '^\s*\%(}\s*\)\=\%(sub\|package\|else\|elsif\|if\|unless\|while\|until\|for\|foreach\|do\|eval\|BEGIN\)\>'
 enddef
