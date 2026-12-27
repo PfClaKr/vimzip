@@ -17,7 +17,7 @@ export def Lines(lines: list<string>): list<string>
   var place = ''
   # the file ESLint's next lines are of
   var file = ''
-  for full in lines
+  for full in vimzip#tools#Plain(lines)
     if place ==# '' && full !~ Told
       add(out, full)
       continue

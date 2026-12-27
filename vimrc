@@ -7367,7 +7367,8 @@ function! s:BuildDone(status, job) abort
     let efm = "%Dmake: Entering directory '%f'," . efm
   endif
   let qf = getqflist({'lines': from + vimzip#cmake#errors(lines, top) + lines, 'efm': efm}).items
-  let s:build_problems = map(filter(qf, 'v:val.valid && v:val.bufnr'), 'extend(v:val, {"type": v:val.type ==# "" ? "E" : toupper(v:val.type)})')
+  " (a name that is no file's was text: Enter on it opened an empty one)
+  let s:build_problems = map(filter(qf, 'v:val.valid && v:val.bufnr && filereadable(bufname(v:val.bufnr))'), 'extend(v:val, {"type": v:val.type ==# "" ? "E" : toupper(v:val.type)})')
   call vimzip#cols#build(s:build_problems, lines)
   let errors = len(filter(copy(s:build_problems), 'v:val.type ==# "E"'))
   call s:ProblemsUpdate()
