@@ -23,6 +23,9 @@ const Own: dict<list<any>> = {
 const As = {javascriptreact: 'javascript', typescriptreact: 'typescript', sbt: 'scala', 'terraform-vars': 'terraform',
   jsonc: 'json', json5: 'json', systemd: 'dosini', gitconfig: 'dosini', desktop: 'dosini', cfg: 'dosini', confini: 'dosini', starlark: 'bzl', tiltfile: 'bzl',
   pyrex: 'python', bash: 'sh', ksh: 'sh', docker: 'dockerfile', scss: 'less'}
+# kinds langs.ctags adds to languages tagbar knows
+const More = {clojure: ['v:variables', 't:types'], php: ['e:enums'], pascal: ['t:types'],
+  lisp: ['v:variables', 'm:macros', 'c:constants', 'C:classes', 's:structs', 'G:generics', 'M:methods', 't:types']}
 var set = false
 
 # (tagbar's own way to be told: g:tagbar_type_x; yours come first)
@@ -62,6 +65,11 @@ export def Kinds()
         kinds: mapnew(of.kinds, (_, k) => join([k.short, k.long, k.fold, k.stl], ':'))}
     endif
   endfor
+  for [ft, more] in items(More)
+    var of = known[ft]
+    types[ft] = {ctagstype: of.ctagstype, sro: get(of, 'sro', '.'), kind2scope: get(of, 'kind2scope', {}), scope2kind: get(of, 'scope2kind', {}),
+      kinds: mapnew(of.kinds, (_, k) => join([k.short, k.long, k.fold, k.stl], ':')) + mapnew(more, (_, k) => k .. ':0:1')}
+  endfor
   # (in the text's own order)
   for ft in ['rst', 'typst', 'cucumber', 'dockerfile', 'json', 'yaml', 'toml']
     types[ft].sort = 0
@@ -69,7 +77,7 @@ export def Kinds()
   for [ft, type] in items(types)
     var name = 'tagbar_type_' .. substitute(ft, '\W', '_', 'g')
     # (reStructuredText's there has the letters of an older ctags: most headings were not shown)
-    if (!has_key(known, ft) || ft ==# 'rst') && !has_key(g:, name)
+    if (!has_key(known, ft) || has_key(More, ft) || ft =~# '^\%(rst\|haskell\|crystal\)$') && !has_key(g:, name)
       g:[name] = type
     endif
   endfor

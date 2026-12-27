@@ -5,7 +5,9 @@ set -- --no-config -j "${VIMZIP_JOBS:-0}" -t c -t cpp -t py -t sh -t go -t rust 
   -t kotlin -t ruby -t php -t csharp -t perl -t elixir -t haskell \
   -t objc -t r -t julia -t ocaml -t erlang -t clojure -t ps -t protobuf -t swift -t dart -t scala -t zig \
   -t solidity -t graphql -t nix -t nim -t fish -t groovy -t fsharp -t vue -t svelte \
-  --type-add 'more:*.{astro,prisma,sc,gql,tf,cu,cuh,ino,ipp,tpp,txx,cppm,ixx,c++,h++,pyw,pyx,pxd,es6}' -t more
+  --type-add 'more:*.{astro,prisma,sc,gql,tf,cu,cuh,ino,ipp,tpp,txx,cppm,ixx,c++,h++,pyw,pyx,pxd,es6}' -t more \
+  --type-add 'less:*.{adb,ads,awk,gawk,cr,coffee,d,di,elm,el,f,for,f77,f90,f95,f03,f08,gd,hx,lisp,cl,lsp,odin,pas,pp,dpr,lpr,scm,rkt,sv,svh,v,vh,vhd,vhdl,tcl,thrift,podspec,psgi}' -t less \
+  --type-add 'named:{Gemfile,Podfile,Fastfile,Vagrantfile,Rakefile,SConstruct,wscript}' -t named
 if [ "$(rg --files "$@" | head -n 30001 | wc -l)" -gt 30000 ]; then
   set -- "$@" -g '!**/test/**' -g '!**/tests/**'
 fi

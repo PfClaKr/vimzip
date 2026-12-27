@@ -417,3 +417,112 @@
 --regex-VzBzl=/^def[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/f/
 --regex-VzBzl=/^[A-Za-z_][A-Za-z0-9_.]*\([ \t]*name[ \t]*=[ \t]*"([^"]+)"/\1/t/
 --regex-VzBzl=/^[ \t]+name[ \t]*=[ \t]*"([^"]+)"/\1/t/
+
+# (ctags' own gave each equation of a function, and no signature, class or operator)
+--map-Haskell=-.hs
+--langdef=VzHaskell
+--map-VzHaskell=+.hs
+--map-VzHaskell=+.hsc
+--kinddef-VzHaskell=m,module,modules
+--kinddef-VzHaskell=c,class,classes
+--kinddef-VzHaskell=t,type,types
+--kinddef-VzHaskell=f,function,functions
+--_prelude-VzHaskell={{
+  /seen 100 dict def
+  /inside false def
+  /once { dup seen exch known not { dup seen exch true put /function _tag _commit pop } { pop } ifelse } def
+}}
+--regex-VzHaskell=/^[^ \t}]//{{
+    /inside false def
+}}
+--regex-VzHaskell=/^module[ \t]+([A-Za-z0-9_.']+)/\1/m/{exclusive}
+--regex-VzHaskell=/^class[ \t]+(.*=>[ \t]*)?([A-Z][A-Za-z0-9_']*)/\2/c/{{
+    /inside true def
+}}{exclusive}
+--regex-VzHaskell=/^(data|newtype|type)[ \t]+((family|instance)[ \t]+)?(.*=>[ \t]*)?([A-Z][A-Za-z0-9_']*)/\5/t/{exclusive}
+--regex-VzHaskell=/^pattern[ \t]+([A-Z][A-Za-z0-9_']*)/\1/f/{exclusive}
+--regex-VzHaskell=/^(if|then|else|case|of|let|in|do|where|infix[lr]?|deriving|default|import|foreign|instance|class|data)([^A-Za-z0-9_']|$)///{placeholder}{exclusive}
+--regex-VzHaskell=/^[a-z_][A-Za-z0-9_']*[ \t]+[-+*\/<>$&.^%?|]+[ \t]///{placeholder}{exclusive}
+--regex-VzHaskell=/^([a-z_][A-Za-z0-9_']*)[ \t]*(::|$|[^:=]*(=|[|]))//{{
+    \1 once
+}}{exclusive}
+--regex-VzHaskell=/^\(([^A-Za-z0-9() \t]+)\)[ \t]*::/\1/f/{exclusive}
+--regex-VzHaskell=/^[ \t]+([a-z_][A-Za-z0-9_']*)([ \t]*,[^:]*)?[ \t]*:://{{
+    inside { \1 once } if
+}}{exclusive}
+
+--langdef=VzCrystal
+--map-VzCrystal=+.cr
+--kinddef-VzCrystal=c,class,classes
+--kinddef-VzCrystal=m,module,modules
+--kinddef-VzCrystal=s,struct,structs
+--kinddef-VzCrystal=e,enum,enums
+--kinddef-VzCrystal=f,method,methods
+--kinddef-VzCrystal=a,macro,macros
+--regex-VzCrystal=/^[ \t]*((abstract|private)[ \t]+)*class[ \t]+([A-Z][A-Za-z0-9_:]*)/\3/c/{exclusive}
+--regex-VzCrystal=/^[ \t]*(private[ \t]+)?(module|lib)[ \t]+([A-Z][A-Za-z0-9_:]*)/\3/m/{exclusive}
+--regex-VzCrystal=/^[ \t]*((abstract|private)[ \t]+)*struct[ \t]+([A-Z][A-Za-z0-9_:]*)/\3/s/{exclusive}
+--regex-VzCrystal=/^[ \t]*(private[ \t]+)?enum[ \t]+([A-Z][A-Za-z0-9_:]*)/\2/e/{exclusive}
+--regex-VzCrystal=/^[ \t]*((abstract|private|protected)[ \t]+)*(def|fun)[ \t]+(self\.)?([^ \t(;]+)/\5/f/{exclusive}
+--regex-VzCrystal=/^[ \t]*(private[ \t]+)?macro[ \t]+([A-Za-z_][A-Za-z0-9_?!]*)/\2/a/{exclusive}
+
+--langdef=VzCoffee
+--map-VzCoffee=+.coffee
+--kinddef-VzCoffee=c,class,classes
+--kinddef-VzCoffee=f,function,functions
+--regex-VzCoffee=/^[ \t]*(.*=[ \t]*)?class[ \t]+@?([A-Za-z_$][A-Za-z0-9_$.]*)/\2/c/{exclusive}
+--regex-VzCoffee=/^[ \t]*@?(([A-Za-z_$][A-Za-z0-9_$]*(\.|::))*)([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*[:=][ \t]*(\([^()]*(\([^()]*\)[^()]*)*\))?[ \t]*[-=]>/\4/f/{exclusive}
+
+# what ctags leaves out of the languages it knows (their kinds are outline.vim's More too)
+--kinddef-Clojure=v,variable,variables
+--kinddef-Clojure=t,type,types
+--regex-Clojure=/^\(def(once)?[ \t]+(\^[^ \t]+[ \t]+)*([^] \t()^"[]+)/\3/v/
+--regex-Clojure=/^\(defn-[ \t]+(\^[^ \t]+[ \t]+)*([^] \t()^"[]+)/\2/f/
+--regex-Clojure=/^\((defmulti|deftest|s\/defn|>defn|defspec)[ \t]+(\^[^ \t]+[ \t]+)*([^] \t()^"[]+)/\3/f/
+--regex-Clojure=/^\((defprotocol|defrecord|deftype|definterface)[ \t]+(\^[^ \t]+[ \t]+)*([^] \t()^"[]+)/\3/t/
+--regex-EmacsLisp=/^[ \t]*\(cl-def(un|subst|generic)[ \t]+([^ \t()]+)/\2/f/
+--regex-EmacsLisp=/^[ \t]*\(cl-defmacro[ \t]+([^ \t()]+)/\1/m/
+--regex-EmacsLisp=/^[ \t]*\(cl-defstruct[ \t]+\(?([^ \t()]+)/\1/v/
+--regex-Lisp=/^[ \t]*\(defstruct[ \t]+\(([^ \t()]+)/\1/s/{icase}
+--regex-Awk=/^[ \t]*func[ \t]+([A-Za-z_][A-Za-z0-9_:]*)/\1/f/
+--regex-Erlang=/^('[^']+')\(/\1/f/
+--kinddef-PHP=e,enum,enums
+--regex-PHP=/^[ \t]*enum[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(:[^{]*|implements[^{]*)?(\{|$)/\1/e/{icase}
+--regex-PHP=/^[ \t]+case[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(=[^:]*)?;/\1/d/
+--regex-Rust=/^[ \t]*(pub(\([^)]*\))?[ \t]+)?union[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\3/s/
+--regex-Rust=/^[ \t]*((pub(\([^)]*\))?|const|async|unsafe|extern|"[^"]*")[ \t]+)*fn[ \t]+r#([A-Za-z_][A-Za-z0-9_]*)/\4/f/
+--regex-Java=/^[ \t]*((public|protected|private|static|abstract|strictfp|sealed|non-sealed)[ \t]+)*interface[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^{]*[ \t]permits[ \t]/\3/i/
+--regex-C#=/^[ \t]*namespace[ \t]+([A-Za-z_][A-Za-z0-9_.]*)[ \t]*;/\1/n/
+--regex-PowerShell=/^[ \t]*(if|elseif|else|while|for|foreach|switch|catch|until|param|function|filter)([^A-Za-z0-9_-]|$)///{placeholder}{exclusive}{icase}
+--regex-PowerShell=/^[ \t]+((static|hidden)[ \t]+)*(\[[A-Za-z0-9_.[, \t]+(\[\])*\]+[ \t]*)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*\([^()]*\)[ \t]*(:[ \t]*base\(.*\)[ \t]*)?(\{|$)/\5/f/{icase}
+--kinddef-Pascal=t,type,types
+--regex-Pascal=/^[ \t]*(type[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)(<[^>]*>)?[ \t]*=[ \t]*(packed[ \t]+)?(class|record|object|interface)([^A-Za-z0-9_]|$)/\2/t/{icase}
+--regex-Perl=/^[ \t]*class[ \t]+([A-Za-z_][A-Za-z0-9_:]*)[^=,]*[;{][ \t]*$/\1/p/
+--regex-Perl=/^[ \t]*(async[ \t]+)?(method|fun)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[^;=]*(\{|$)/\3/s/
+--regex-Perl=/^[ \t]*async[ \t]+sub[ \t]+([A-Za-z_][A-Za-z0-9_]*)/\1/s/
+# (an enum's own names, up to its ; or })
+--_prelude-Kotlin={{
+  /inside false def
+}}
+--regex-Kotlin=/^([ \t]*)([a-z]+[ \t]+)*enum[ \t]+class[ \t][^{]*\{[ \t]*$//{{
+  /inside true def
+}}
+--regex-Kotlin=/^[ \t]*[})]?[ \t]*;|^[ \t]*\}|^[ \t]*(fun|val|var|companion|override|abstract)[ \t]//{{
+  /inside false def
+}}
+--regex-Kotlin=/^[ \t]+([A-Z][A-Za-z0-9_]*)[ \t]*(\(.*\))?[ \t]*([,;{]|\/\/|$)//{{
+  inside { \1 /constant _tag _commit pop } if
+}}
+# (names of files with other endings than the usual)
+--map-Ruby=+.podspec
+--map-Ruby=+.ru
+--map-Ruby=+(Gemfile)
+--map-Ruby=+(Podfile)
+--map-Ruby=+(Fastfile)
+--map-Ruby=+(Vagrantfile)
+--map-Python=+(SConstruct)
+--map-Python=+(wscript)
+--map-Perl=+.psgi
+--map-Perl=+.t
+--map-Pascal=+.dpr
+--map-Pascal=+.lpr

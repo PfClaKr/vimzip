@@ -192,6 +192,13 @@ augroup filetypedetect
   autocmd BufNewFile,BufRead *.j2,*.jinja2 call s:FileType('jinja')
   autocmd BufNewFile,BufRead *.lds,*.ld.S,*.lds.S call s:FileType('ld')
   autocmd BufNewFile,BufRead *.mdx call s:FileType('markdown')
+  autocmd BufNewFile,BufRead *.wsgi call s:FileType('python')
+  autocmd BufNewFile,BufRead *.coffee,Cakefile call s:FileType('coffee')
+  autocmd BufNewFile,BufRead *.vh call s:FileType('verilog')
+  autocmd BufNewFile,BufRead *.di call s:FileType('d')
+  autocmd BufNewFile,BufRead *.h++ call s:FileType('cpp')
+  autocmd BufNewFile,BufRead *.escript call s:FileType('erlang')
+  autocmd BufNewFile,BufRead *.gvy,*.gy,*.gsh,*.jenkinsfile,Jenkinsfile.* call s:FileType('groovy')
   " (one without an #import was Matlab's)
   autocmd BufNewFile,BufRead *.m call s:FileType('objc', '^\s*@\%(interface\|implementation\|protocol\|class\)\>')
   autocmd BufNewFile,BufRead *.har call s:FileType('json')
@@ -1844,12 +1851,18 @@ function! s:OwnTags(tags) abort
   let kin = get(filter(copy(s:kin), 'index(v:val, ext) >= 0'), 0, [ext])
   let own = filter(range(len(a:tags)), {_, i -> index(kin, fnamemodify(a:tags[i].filename, ':e')) >= 0})
   " (a class, not its constructors beside it: gd on Foo asked which of the two)
-  let types = filter(copy(own), {_, i -> !s:Constructor(a:tags[i])})
-  return empty(types) ? own : types
+  let types = filter(copy(own), {_, i -> !s:Constructor(a:tags[i], a:tags)})
+  let own = empty(types) ? own : types
+  " (one function's clauses are one place to go to)
+  return ext !~# '^\%(exs\=\|erl\|hrl\)$' ? own : filter(copy(own), {n, i -> n == 0 || s:Whose(a:tags[own[n - 1]]) != s:Whose(a:tags[i])})
 endfunction
-function! s:Constructor(tag) abort
+function! s:Constructor(tag, all) abort
   let in = get(a:tag, 'class', get(a:tag, 'struct', get(a:tag, 'enum', get(a:tag, 'record', ''))))
-  return a:tag.kind =~# '^[fmp]$' && matchstr(in, '[^.:]*$') ==# a:tag.name
+  return a:tag.kind =~# '^[fmp]$' && (in !=# '' ? matchstr(in, '[^.:]*$') ==# a:tag.name
+        \ : &filetype ==# 'ps1' && !empty(filter(copy(a:all), {_, t -> t.kind ==# 'c' && t.filename ==# a:tag.filename})))
+endfunction
+function! s:Whose(tag) abort
+  return [a:tag.filename, a:tag.kind, get(a:tag, 'module', '')]
 endfunction
 " the definitions the tags have of a name (Ruby's a.val = 1 calls val=)
 function! s:TagsOf(w) abort
