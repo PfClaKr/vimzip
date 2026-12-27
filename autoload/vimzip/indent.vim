@@ -526,7 +526,7 @@ def Inside(lnum: number, from = 0): number
     while next > 0 && next < lnum + 30 && getline(next) =~ '^\s*//'
       next = nextnonblank(next + 1)
     endwhile
-    if next > 0 && getline(next) =~# '^\s*\%(case\>.*\|default\s*\):' && mode() !=# 'i' && indent(next) == indent(lnum)
+    if next > 0 && getline(next) =~# '^\s*\%(case\>.*\|default\s*\):' && !vimzip#blocks#Typing() && indent(next) == indent(lnum)
       line = trim(getline(next))
     elseif other && next > 0 && getline(next) =~ '^\s*\%(?\=\.\a\|&&\|||\|+ \|\%(private \|internal \|protected \)\?[gs]et\>\)'
       line = trim(getline(next))
@@ -562,14 +562,14 @@ def Inside(lnum: number, from = 0): number
     return indent(at) + (line =~ '^/\?>' ? 0 : step)
   elseif kind ==# '`'
     # (its text is not code: = leaves it)
-    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
+    return vimzip#blocks#Typing() ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif kind ==# '*'
     return &filetype !~# Other ? -1 : line =~ '^\*' && Starry(lnum, lnum - 1) ? indent(lnum) : line =~ '^\*' && Starred(at, lnum) ? indent(at) + 1
-      : line =~ '^\*/' ? (mode() !=# 'i' && (indent(lnum) == indent(at) || indent(lnum) == indent(at) + 1) ? indent(lnum)
-        : indent(at) + (indent(prevnonblank(lnum - 1)) == indent(at) + 1 ? 1 : 0)) : mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
+      : line =~ '^\*/' ? (!vimzip#blocks#Typing() && (indent(lnum) == indent(at) || indent(lnum) == indent(at) + 1) ? indent(lnum)
+        : indent(at) + (indent(prevnonblank(lnum - 1)) == indent(at) + 1 ? 1 : 0)) : vimzip#blocks#Typing() ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif len(kind) == 3 || kind =~ '^"' && &filetype ==# 'rust'
     # (a string's text: = leaves it)
-    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
+    return vimzip#blocks#Typing() ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif kind =~ '["''!]'
     # (what is in it by its brackets)
     return max([0, indent(p) + (trim(read[p - start]) =~ '[[({]$' ? step : 0) - (line =~ '^[])}]' ? step : 0)])
@@ -616,7 +616,7 @@ def Inside(lnum: number, from = 0): number
   elseif &filetype =~# '^objc' && kind ==# '{' && open[-2][0] ==# '[' && open[-2][1] < at
     # (a block given to a message: from the line of the message, or from its own where the file has it so)
     var body = nextnonblank(at + 1)
-    if !(opener =~ '^\s*\w\+:' && indent(body) == indent(at) + step && (body < lnum || body == lnum && mode() !=# 'i'))
+    if !(opener =~ '^\s*\w\+:' && indent(body) == indent(at) + step && (body < lnum || body == lnum && !vimzip#blocks#Typing()))
       origin = open[-2][1]
     endif
   endif
@@ -635,7 +635,7 @@ def Inside(lnum: number, from = 0): number
   elseif &filetype ==# 'dart' && kind ==# '{' && len(open) > 1 && open[-2][0] ==# '(' && open[-2][1] < at && indent(at) == indent(open[-2][1]) + 2 * step
     # (a function as the last argument, two steps in itself: its body one step from the call)
     own = indent(open[-2][1])
-  elseif &filetype ==# 'dart' && kind ==# '(' && mode() !=# 'i' && p == at && indent(lnum) == own + 2 * step && line !~ '^)'
+  elseif &filetype ==# 'dart' && kind ==# '(' && !vimzip#blocks#Typing() && p == at && indent(lnum) == own + 2 * step && line !~ '^)'
     return own + 2 * step
   endif
   if &filetype =~# '^\%(cs\|objc\|objcpp\)$' && line =~# '^#\s*\%(\%(end\)\?region\>\)\@!' && line =~# Directive && search('\C^\s\+#\s*if\>', 'nw') == 0
@@ -917,7 +917,7 @@ export def Cmake(): number
     var from = max([1, search('^\h\w*\s*(', 'bnW')])
     setpos('.', view)
     [c_open, c_in, c_command] = [[], '', 0]
-    for l in range(from, lnum - 2)
+    for l in range(from, max([from - 1, lnum - 2]))
       ReadCmake(l)
     endfor
   endif
@@ -927,7 +927,7 @@ export def Cmake(): number
   [c_asked, c_tick] = [[bufnr(), lnum], b:changedtick]
   var line = getline(lnum)
   if c_in !=# ''
-    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
+    return vimzip#blocks#Typing() ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif !empty(c_open)
     var [at, last, begun] = c_open[-1]
     return line =~ '^\s*)' ? indent(at) : begun > 0 ? indent(begun) : indent(at) + shiftwidth()
@@ -1110,7 +1110,7 @@ def Braced(text: string): bool
 enddef
 # whether the * a comment's line begins with may be where it is: in line with the /* or a column on
 def Starry(lnum: number, p: number): bool
-  if mode() ==# 'i'
+  if vimzip#blocks#Typing()
     return false
   endif
   return getline(p) =~ '^\s*\*' ? indent(p) == indent(lnum) : getline(p) =~ '^\s*/\*' && (indent(lnum) == indent(p) || indent(lnum) == indent(p) + 1)
@@ -1130,6 +1130,14 @@ def At(lnum: number): number
   setpos('.', view)
   return at
 enddef
+# the line of the ( its first ) closes, when that ends with it
+def Opener(lnum: number): number
+  var view = getcurpos()
+  cursor(lnum, stridx(getline(lnum), ')') + 1)
+  var at = searchpair('(', '', ')', 'bnW', () => InText(line('.'), col('.')), max([1, lnum - 500]), 50)
+  setpos('.', view)
+  return at > 0 && getline(at) =~ '(\s*$' ? at : 0
+enddef
 def Raw(lnum: number): bool
   return indexof(synstack(lnum, 1), (_, id) => synIDattr(id, 'name') =~# 'RawString$') >= 0
 enddef
@@ -1139,20 +1147,24 @@ export def C(): number
   var p = prevnonblank(v:lnum - 1)
   if p > 0 && &filetype !=# 'c' && getline(v:lnum) !~ '^\S' && Raw(v:lnum) || p > 0 && Raw(v:lnum)
     # (the text of an R"(...)")
-    return mode() ==# 'i' ? -1 : vimzip#blocks#Same(v:lnum)
+    return vimzip#blocks#Typing() ? -1 : vimzip#blocks#Same(v:lnum)
   elseif p > 0 && getline(v:lnum) =~ '^\s*\*' && InText(v:lnum) && Starry(v:lnum, p)
     return indent(v:lnum)
-  elseif p > 0 && p == v:lnum - 1 && getline(p) =~ '\\$' && mode() !=# 'i' && Macro(p)
+  elseif p > 0 && p == v:lnum - 1 && getline(p) =~ '\\$' && !vimzip#blocks#Typing() && Macro(p)
     # (a #define on several lines: as it is)
     return vimzip#blocks#Same(v:lnum)
+  elseif p > 0 && getline(p) =~ '[^[:blank:](]\s*($' && vimzip#blocks#Typing() && get(b:, 'vimzip_wrap', 0) == 0
+    return indent(p) + (getline(v:lnum) =~ '^\s*)' ? 0 : shiftwidth())
+  elseif p > 0 && getline(v:lnum) =~ '^\s*)' && Opener(v:lnum) > 0
+    return indent(Opener(v:lnum))
   elseif p > 0 && getline(p) =~# '^\s*case\s.*::.*:\s*{$' && getline(v:lnum) !~ '^\s*}'
     return indent(p) + shiftwidth()
   elseif p > 0 && getline(p) =~# '^\s*\%(\%(static\|inline\|extern\|constexpr\)\s*\)\+$' && getline(v:lnum) =~ '^\s*\%(\h\|$\)'
     return indent(p)
-  elseif p > 0 && mode() !=# 'i' && getline(v:lnum) =~ '^\s*\%(\.\|->\)\h' && indent(v:lnum) == matchend(getline(p), '\C^\s*\%([^=]*[^=!<>]=\|return\)\s\+') + 4
+  elseif p > 0 && !vimzip#blocks#Typing() && getline(v:lnum) =~ '^\s*\%(\.\|->\)\h' && indent(v:lnum) == matchend(getline(p), '\C^\s*\%([^=]*[^=!<>]=\|return\)\s\+') + 4
     # (clang-format's: from what the ".a()" is called on)
     return indent(v:lnum)
-  elseif p > 0 && mode() !=# 'i' && getline(v:lnum) =~ '^\s*\%(\.\|->\)\h' && getline(p) =~ '^\s*\%(\.\|->\)\h.*)$' && getline(p) !~ '{$'
+  elseif p > 0 && !vimzip#blocks#Typing() && getline(v:lnum) =~ '^\s*\%(\.\|->\)\h' && getline(p) =~ '^\s*\%(\.\|->\)\h.*)$' && getline(p) !~ '{$'
     return indent(p)
   elseif p > 0 && getline(p) =~ ');$' && Raw(p)
     # (after such a text: from the line it begins in)
@@ -1222,7 +1234,7 @@ enddef
 export def Python(): number
   vimzip#blocks#Anew()
   var n = python#GetIndent(v:lnum)
-  return n < 0 && mode() !=# 'i' ? vimzip#blocks#Same(v:lnum) : n
+  return n < 0 && !vimzip#blocks#Typing() ? vimzip#blocks#Same(v:lnum) : n
 enddef
 
 # HTML: vim's put the line after </script> or </style> at column 1 and the style's rules too, and
@@ -1231,7 +1243,7 @@ export def Html(): number
   vimzip#blocks#Anew()
   var n = HtmlLine()
   # (in a <pre>)
-  return n < 0 && mode() !=# 'i' ? vimzip#blocks#Same(v:lnum) : n
+  return n < 0 && !vimzip#blocks#Typing() ? vimzip#blocks#Same(v:lnum) : n
 enddef
 def HtmlLine(): number
   var lnum = v:lnum
@@ -1298,6 +1310,10 @@ export def Braces(): number
     endif
     plain = &filetype ==# 'scala' && search('\C^\s*\%(extension\|given\|end\)\s\|\%(^\s*\%(class\|trait\|object\|enum\)\>.*:\|\<then\)$', 'nw') > 0
     hash = &filetype ==# 'swift' && search('\C^\(\s*\)#if\>.*\n\1\s', 'nw') > 0
+  endif
+  if &filetype ==# 'scala' && vimzip#blocks#Typing() && v:lnum > 1 && (getline(v:lnum) !~ '\S' || getline(v:lnum) =~# '^\s*case$' && getline(v:lnum - 1) =~# '\<match$')
+      && getline(v:lnum - 1) =~# '^\s*\%(case \|sealed \|abstract \)*\%(class\|trait\|object\|enum\|given\|extension\)\>.*:$\|\<\%(then\|do\|match\|else\|try\|finally\|yield\)$'
+    return indent(v:lnum - 1) + shiftwidth()
   endif
   if asked != [bufnr(), v:lnum - 1] && &filetype =~# '^\%(kotlin\|objc\|objcpp\)$'
     # (as the file's first "f(" or "a =" with the rest below it)
@@ -1413,7 +1429,7 @@ export def Elixir(): number
   endif
   if e_doc[-1] > 0
     # (a """ text: as it is, its end in line with its first)
-    return line =~ '^' .. Quotes ? indent(e_doc[-1]) : mode() ==# 'i' ? indent(p) : indent(v:lnum)
+    return line =~ '^' .. Quotes ? indent(e_doc[-1]) : vimzip#blocks#Typing() ? indent(p) : indent(v:lnum)
   endif
   var open = e_open[-1]
   var at = empty(open) ? 0 : open[-1]
@@ -1479,8 +1495,8 @@ export def Ruby(own: string): number
   if line =~ '^#' && getline(p) =~ '^\s*#' && !Within(lnum)
     return indent(p)
   elseif Within(lnum) && Kind(lnum) =~# 'ruby\%(Regexp\|Heredoc\|String\)\>' && line !~ '^[/"''`)}\]]\|^\u\+$'
-    return mode() ==# 'i' ? -1 : vimzip#blocks#Same(lnum)
-  elseif line =~ '^#' && mode() !=# 'i'
+    return vimzip#blocks#Typing() ? -1 : vimzip#blocks#Same(lnum)
+  elseif line =~ '^#' && !vimzip#blocks#Typing()
     # (above a "when" or "else": in line with it or with what is above)
     var next = nextnonblank(lnum + 1)
     while next > 0 && getline(next) =~ '^\s*#'
@@ -1512,17 +1528,17 @@ export def Ruby(own: string): number
     # ("a" \  "b")
     if above =~ '^\s*["'']'
       return indent(code)
-    elseif mode() !=# 'i' && indent(lnum) == match(above, '["'']')
+    elseif !vimzip#blocks#Typing() && indent(lnum) == match(above, '["'']')
       return indent(lnum)
     endif
-  elseif above =~ '\%(&&\|||\)$' && mode() !=# 'i' && indent(lnum) > indent(code)
+  elseif above =~ '\%(&&\|||\)$' && !vimzip#blocks#Typing() && indent(lnum) > indent(code)
       && indent(lnum) == matchend(above, '\C^\s*\%(\%(next\|return\|break\|elsif\)\s\)\=\%(if\|unless\|while\|until\|(\)\s*\|^\s*\%(elsif\|return\)\s')
     # (under the first condition)
     return indent(lnum)
   endif
   var style = g:ruby_indent_assignment_style
   try
-    g:ruby_indent_assignment_style = under ? 'hanging' : style
+    g:ruby_indent_assignment_style = hanging ? 'hanging' : style
     return eval(own)
   finally
     g:ruby_indent_assignment_style = style
@@ -1537,14 +1553,14 @@ def Within(lnum: number): bool
 enddef
 # how the file has it: methods a step below their "private"; what is in an x = if under the "if"
 var below = false
-var under = false
+var hanging = false
 var styles = [0, 0]
 def Styles(lnum: number)
   if styles != [bufnr(), lnum - 1]
     var at = search('\C^\s*\%(private\|protected\)\s*\%(#.*\)\=\n\%(\s*\n\)*\s*\S', 'nw')
-    below = at > 0 && nextnonblank(at + 1) != lnum ? indent(nextnonblank(at + 1)) > indent(at) : at > 0 && mode() !=# 'i' && indent(lnum) > indent(at)
+    below = at > 0 && nextnonblank(at + 1) != lnum ? indent(nextnonblank(at + 1)) > indent(at) : at > 0 && !vimzip#blocks#Typing() && indent(lnum) > indent(at)
     at = search('\C^\s*[[:alnum:]_@.]\+ \%(||\)\== \%(if\|unless\|case\|begin\)\>.*\n\s*\S', 'nw')
-    under = at > 0 && indent(nextnonblank(at + 1)) >= matchend(getline(at), '\%(||\)\== ')
+    hanging = at > 0 && indent(nextnonblank(at + 1)) >= matchend(getline(at), '\%(||\)\== ')
   endif
   styles = [bufnr(), lnum]
 enddef
@@ -1558,7 +1574,7 @@ export def Php(): number
     return g:GetPhpIndent()
   endif
   var [line, above] = [getline(lnum), getline(p)]
-  if mode() !=# 'i' && indexof(synstack(lnum, 1), (_, id) => synIDattr(id, 'name') =~# '^phpString\|^phpHereDoc') >= 0 && line !~ '^[''"]'
+  if !vimzip#blocks#Typing() && indexof(synstack(lnum, 1), (_, id) => synIDattr(id, 'name') =~# '^phpString\|^phpHereDoc') >= 0 && line !~ '^[''"]'
     return vimzip#blocks#Same(lnum)
   elseif line =~ '^\s*\*' && InText(lnum) && Starry(lnum, p)
     return indent(lnum)
@@ -1566,7 +1582,7 @@ export def Php(): number
     return indent(p) + shiftwidth()
   elseif above =~# '^\s*default\s*:$' && line !~# '^\s*\%(}\|case\>\)'
     return indent(p) + shiftwidth()
-  elseif line =~ '^\s*?>' && mode() !=# 'i' && indent(lnum) == indent(p)
+  elseif line =~ '^\s*?>' && !vimzip#blocks#Typing() && indent(lnum) == indent(p)
     return indent(lnum)
   elseif above =~ '[;}]$' || above =~ '^\s*\%(//\|\*/\|#\)'
     # (further down in those)
@@ -1603,7 +1619,7 @@ export def Perl(own: string): number
     setpos('.', here)
     return opener > 0 ? indent(opener) : n
   endif
-  if p == 0 || n < 0 || line =~ '^\s*\%([])}{]\|=\a\|$\)' && mode() !=# 'i' || line =~ '^\s*[])}{]' || !on && head == p || InPerl(lnum) || InPerl(p)
+  if p == 0 || n < 0 || line =~ '^\s*\%([])}{]\|=\a\|$\)' && !vimzip#blocks#Typing() || line =~ '^\s*[])}{]' || !on && head == p || InPerl(lnum) || InPerl(p)
     return n
   endif
   # (in brackets: vim's)
@@ -1646,5 +1662,5 @@ enddef
 # Vim script: a line that goes on, "\ ...", stays where it is put under the one before (= moved all of them)
 export def Vim(): number
   vimzip#blocks#Anew()
-  return mode() !=# 'i' && getline(v:lnum) =~ '^\s*\\' ? vimzip#blocks#Same(v:lnum) : g:VimIndent()
+  return !vimzip#blocks#Typing() && getline(v:lnum) =~ '^\s*\\' ? vimzip#blocks#Same(v:lnum) : g:VimIndent()
 enddef

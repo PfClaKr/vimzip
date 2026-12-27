@@ -376,7 +376,8 @@ let g:ruby_indent_assignment_style = get(g:, 'ruby_indent_assignment_style', 'va
 let g:filetype_tf = get(g:, 'filetype_tf', 'terraform')
 function! s:KeepIndent() abort
   if &buftype ==# '' && &l:indentexpr ==# '' && !&cindent && !&lisp && !&smartindent && &equalprg ==# ''
-    setlocal indentexpr=vimzip#blocks#Keep() indentkeys=!^F
+    let &l:indentexpr = 'vimzip#blocks#Keep()'
+    let &l:indentkeys = vimzip#enter#Keys()
     let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<'
   endif
 endfunction
@@ -403,10 +404,11 @@ augroup vimzip_indent
   autocmd FileType elixir if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Elixir()
         \ indentkeys=0),0],0},!^F,o,O,0=end,0=else,0=rescue,0=catch,0=after,0=\\|>,=->,0=when
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
-  autocmd FileType r,lua,scss,less,css,ps1,fish,sh,bash,zsh,nix,prisma,dot,cue,go if &l:indentexpr !~# '^vimzip#' | setlocal indentexpr=vimzip#blocks#Indent()
+  autocmd FileType r,lua,scss,less,css,ps1,fish,sh,bash,zsh,nix,prisma,dot,cue,go,meson if &l:indentexpr !~# '^vimzip#' | setlocal indentexpr=vimzip#blocks#Indent()
         \ indentkeys=0{,0},0),0],!^F,o,O,e,0=end,0=until,0=elseif,0=then,0=and,0=or,0=..
         \ | if &filetype ==# 'fish' | setlocal indentkeys+=0=else,0=case | endif
         \ | if &filetype ==# 'go' | setlocal indentkeys=0},0),0],!^F,o,O,<:> | endif
+        \ | if &filetype ==# 'meson' | setlocal indentkeys=0},0),0],!^F,o,O,0=elif,0=else,0=endif,0=endforeach | endif
         \ | if &filetype =~# '^\%(scss\|less\)$' | setlocal indentkeys+=0=> | endif
         \ | if &filetype =~# 'sh$' && &filetype !=# 'fish' | setlocal indentkeys=0{,0},0),!^F,o,O,e,0=fi,0=esac,0=done,0=then,0=else,0=elif,0=do,;; | endif
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
@@ -414,7 +416,15 @@ augroup vimzip_indent
         \ | setlocal indentexpr=vimzip#blocks#KeepLines() | endif
   autocmd FileType nix setlocal indentkeys+=0=in,0]
   autocmd FileType verilog,systemverilog let b:verilog_indent_modules = get(b:, 'verilog_indent_modules', 1)
+  " (Python's own languages)
+  autocmd FileType starlark,tiltfile,snakemake,kivy if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Python() indentkeys=0{,0},0),0],!^F,o,O,e,<:>,=elif,=except
+        \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
+  autocmd FileType htmldjango,liquid if &l:indentexpr =~# '^\%(HtmlIndent\|GetLiquidIndent\)()$'
+        \ | let &l:indentexpr = 'vimzip#enter#Mixed("g:' . &l:indentexpr . '")' | setlocal indentkeys+=0=</,=end,=else,=elif,=elsif,=empty | endif
+  autocmd FileType julia if &l:indentexpr ==# 'GetJuliaIndent()' | setlocal indentexpr=vimzip#enter#Julia() | endif
   autocmd FileType,BufReadPost,BufNewFile * call s:KeepIndent()
+  " (Enter after "/// text" put "//" there, without a space)
+  autocmd FileType * if &l:comments =~# '\%(^\|,\)://\%(,\|$\)' && &l:comments !~# ':///' | let &l:comments = ':///,' . &l:comments | endif
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
   autocmd BufReadPost * call s:DetectIndent()
   autocmd BufReadPre * unlet! b:vimzip_indented
@@ -427,6 +437,8 @@ augroup vimzip_indent
   autocmd FileType jsonc unlet! b:did_ftplugin_jsonc
   autocmd FileType python setlocal indentkeys-=0#
   autocmd BufNewFile * if &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$' | call vimzip#indent#ClangWidth() | endif
+  " (f( and Enter: vim went two steps in, and put the ) there or under the bracket)
+  autocmd FileType glsl,hlsl,d,arduino,opencl,ispc,awk if &cindent && &l:cinoptions ==# '' | setlocal cinoptions=(s,us,U1,m1,j1 | endif
   autocmd FileType c,cpp,cuda,objc,objcpp if &cindent && &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#C()
         \ | let b:undo_indent = get(b:, 'undo_indent', 'setl cin<') . ' | setl inde< cino< | unlet! b:vimzip_cstyle' | endif
   " a file opened again starts where it was left (vim's defaults.vim does this, which -u skips);
@@ -8082,6 +8094,11 @@ function! s:PairCR() abort
   endif
   let line = getline('.')
   let c = col('.')
+  if &filetype =~# s:star_comments && s:InStars(strpart(line, 0, c - 1))
+    return s:StarCR()
+  elseif &filetype =~# s:star_comments && line =~# '^\s*\*/\s*$' && c > len(line) && indent('.') % shiftwidth() == 1
+    return "\<CR>\<Cmd>call " . expand('<SID>') . "StarAfter()\<CR>"
+  endif
   " (not <CR><C-o>O, which starts another change: "." and a count repeated only what came after it)
   " (a block's arguments, { x -> and { |x|, as well)
   return s:PairsOn() && c > 1 && (line[c - 2 : c - 1] =~# '^\%({}\|\[\]\|()\)$'
@@ -8090,6 +8107,41 @@ function! s:PairCR() abort
         \ : s:PairsOn() && line[c - 1] =~# '[])}]' && strpart(line, 0, c - 1) =~# '\S'
         \ && (s:OpenBefore(line, c) || index(s:closers, s:PairPlace(line[c - 1], line('.'), len(line) - c)) >= 0)
         \ ? "\<Cmd>let b:vimzip_break = 1\<CR>\<CR>\<Cmd>call " . expand('<SID>') . "PairBreak()\<CR>" : "\<CR>"
+endfunction
+" Enter in a /** comment: the next line begins with " * " as in VSCode, also where vim's settings for the
+" language do not do so, or its indent puts the star elsewhere (JavaScript, C, Java, Rust ... do it already)
+let s:star_comments = '^\%(go\|swift\|css\|scss\|less\|sass\|dart\|groovy\|solidity\|haxe\|v\|vala\|wgsl\|glsl\|hlsl\|thrift\|d\|odin\|bicep\|vue\|svelte'
+      \ . '\|astro\|verilog\|systemverilog\|json5\|jsonc\|hcl\|terraform\|razor\|metal\|slang\|opencl\|ispc\|move\|cairo\|actionscript\|reason\)$'
+function! s:InStars(before) abort
+  let [l, text] = [line('.'), a:before]
+  while l > 1 && text =~# '^\s*\*\%(\s\|$\)' && text !~# '\*/'
+    let l -= 1
+    let text = getline(l)
+  endwhile
+  return text =~# '^\s*/\*' && (l < line('.') || text =~# '^\s*/\*\*') && stridx(text, '*/') < 0
+endfunction
+function! s:StarCR() abort
+  let s:star_was = [&l:formatoptions, &l:comments, &l:indentexpr, &l:cindent, &l:smartindent, &l:autoindent]
+  setlocal formatoptions+=r comments=s1:/*,mb:*,ex:*/ indentexpr= nocindent nosmartindent autoindent
+  return "\<CR>\<Cmd>call " . expand('<SID>') . "StarEnd()\<CR>"
+endfunction
+function! s:StarEnd() abort
+  let [&l:formatoptions, &l:comments, &l:indentexpr, &l:cindent, &l:smartindent, &l:autoindent] = s:star_was
+endfunction
+" (after " */": in line with the /**, not with the star)
+function! s:StarAfter() abort
+  let own = getline('.')
+  if own =~# '^\s* $' && indent('.') == indent(line('.') - 1)
+    call s:TypeIndent(line('.'), own, own[: -2], '')
+  endif
+endfunction
+" */ typed after the " * " Enter put there ends the comment: " */", not " * */"
+function! s:StarSlash() abort
+  let before = strpart(getline('.'), 0, col('.') - 1)
+  if before =~# '^\s*\* $' && &filetype =~# s:star_comments && &comments !~# '/\*' && s:InStars(before)
+    return "\<BS>/"
+  endif
+  return before =~# '^\s*\* \*$' && (&comments =~# '/\*' || &filetype =~# s:star_comments) && s:InStars(matchstr(before, '^\s*\*')) ? "\<BS>\<BS>/" : '/'
 endfunction
 let s:block_args = extend({'ruby': '{\s*|[^|]*|\s*$', 'crystal': '{\s*|[^|]*|\s*$', 'swift': '{[^{}]*\<in\s*$'},
       \ {'kotlin': '{[^{}]*->\s*$', 'groovy': '{[^{}]*->\s*$', 'scala': '{[^{}]*=>\s*$'})
@@ -8196,18 +8248,40 @@ function! s:PairLeave() abort
   endfor
   call setpos('.', at)
 endfunction
+" (a function of the script that set it, as Odin's, GDScript's and VB's are: known by its script's number)
+function! s:IndentOf() abort
+  let [n, name, all] = [-1, matchstr(&indentexpr, '^\h\w*\ze('), &indentexpr]
+  if name !=# '' && !exists('*' . name)
+    let from = getscriptinfo({'name': 'indent/' . &filetype . '\.vim$'})
+    let all = empty(from) ? all : '<SNR>' . from[-1].sid . '_' . all
+  endif
+  silent! let n = eval(all)
+  return n
+endfunction
+let s:own_brackets = '^\%(lisp\|scheme\|racket\|clojure\|fennel\|janet\|erlang\|elm\|text\|mail\|gitcommit\)$'
+let s:late_brackets = '^\%(julia\|fortran\|gdscript\|matlab\|vb\|nginx\|nu\|hare\|verilog\|systemverilog\|awk\|zimbu\)$'
 function! s:Indent(l, text, inner) abort
   let n = indent(prevnonblank(a:l - 1))
   if &indentexpr !=# ''
     call cursor(a:l, 1)
     let v:lnum = a:l
-    silent! let n = eval(&indentexpr) < 0 ? n : eval(&indentexpr)
+    let own = s:IndentOf()
+    let n = own < 0 ? n : own
   elseif &lisp
     let n = lispindent(a:l)
   elseif &cindent
+    " (with the cursor on a ) in insert mode vim takes the line to end there)
+    call cursor(a:l, col([a:l, '$']))
     let n = cindent(a:l)
-  elseif &smartindent && a:inner && getline(prevnonblank(a:l - 1)) =~# '{$'
-    let n += shiftwidth()
+  endif
+  " (what is in a bracket is a step in and its end in line with where it began, as in VSCode, also in the
+  " languages vim knows no indent for or a wrong one: Astro, Haxe, WGSL, F#, TOML ...)
+  let p = a:l - 1
+  if a:inner && getline(p) =~# '[[({]\s*$' && (n <= indent(p) || &filetype =~# '^\%(julia\|fortran\)$') && &filetype !~# s:own_brackets
+    let n = indent(p) + shiftwidth()
+  elseif !a:inner && a:text =~# '^[])}]' && getline(p) =~# '[[({]\s*$'
+        \ && (&indentexpr =~# '^$\|#Keep()' && !&cindent && !&lisp || &filetype =~# s:late_brackets)
+    let n = indent(p)
   endif
   call setline(a:l, (&expandtab ? repeat(' ', n) : repeat("\t", n / &tabstop) . repeat(' ', n % &tabstop)) . a:text)
 endfunction
@@ -8229,6 +8303,7 @@ inoremap <expr> <silent> ` <SID>PairQuote('`')
 inoremap <expr> <silent> <BS> <SID>PairBS()
 inoremap <expr> <silent> <C-h> <SID>PairBS()
 inoremap <expr> <silent> <CR> <SID>PairCR()
+inoremap <expr> <silent> / <SID>StarSlash()
 
 " the word under the cursor marked where else it is in view (VSCode's occurrence highlight), once
 " the cursor rests on it; g:vimzip_word_highlight = 0 turns it off

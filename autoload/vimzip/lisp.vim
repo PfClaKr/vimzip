@@ -78,7 +78,7 @@ export def Indent(own: string): number
   var lnum = v:lnum
   var [stack, text] = Before(lnum)
   if text
-    return mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
+    return vimzip#blocks#Typing() ? indent(prevnonblank(lnum - 1)) : vimzip#blocks#Same(lnum)
   elseif own !=# ''
     return eval(own)
   elseif expand('%:e') !=# 'el'

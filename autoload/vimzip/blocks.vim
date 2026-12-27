@@ -1,5 +1,5 @@
 vim9script
-# 'indentexpr' for R, Lua, SCSS, Less, CSS, PowerShell, fish, shell, Nix, Prisma, DOT, CUE, Go: vim's look at the line above alone, or (R) put all of a call's
+# 'indentexpr' for R, Lua, SCSS, Less, CSS, PowerShell, fish, shell, Nix, Prisma, DOT, CUE, Go, Meson: vim's look at the line above alone, or (R) put all of a call's
 # lines under its "(" and took half a minute for a file of 1000 lines.
 # Only brackets, and in Lua, fish and shell their words, are counted, in what is no text and no comment.
 
@@ -15,16 +15,19 @@ const Texts = {
   'prisma': '//\|"',
   'dot': '/\*\|//\|^#\|"',
   'cue': '//\|"""\|"',
+  'meson': '#\|''''''\|''',
   'go': '/\*\|//\|["''`]',
   'sh': '\%(^\|[[:blank:];(]\)\zs#\|["'']\|<\@1<!<<<\@!-\=\s*\\\=["'']\=\h\w*["'']\=',
 }
 const Sign = '[][(){}]'
 const Signs = {'lua': Sign .. '\|\<\%(function\|if\|do\|repeat\|end\|until\)\>',
   'nix': Sign .. '\|\<\%(let\|in\)\>',
+  'meson': Sign .. '\|^\%(if\|foreach\|endif\|endforeach\)\>',
   'fish': '[()]\|\%(^\|[;(]\s*\|\<\%(and\|or\|not\|if\|while\|command\)\s\+\)\@20<=\%(function\|if\|for\|while\|switch\|begin\|end\)\>',
   'sh': '[()]\|\%(^\|[[:blank:];&|()]\)\@1<=[{}]\ze\%($\|[[:blank:];&|()]\)\|\%(^\|[;&|(){}!]\s*\|\<\%(then\|do\|else\|elif\|if\|while\|until\|time\|for\s\+\h\w*\)\s\+\)\@40<=\%(if\|case\|do\|fi\|esac\|done\)\>=\@!'}
 const Close = {'lua': '^\%([])}]\|\%(end\|until\|then\|else\|elseif\)\>\)', 'fish': '^\%()\|\%(end\|else\)\>\)',
   'nix': '^\%([])}]\|in\>\)',
+  'meson': '^\%([])}]\|\%(endif\|endforeach\|else\|elif\)\>\)',
   'sh': '^\%()\|}\|\%(fi\|esac\|done\|then\|else\|elif\)\>\)'}
 # it goes on in the next line, it goes on from the last
 const On = {
@@ -32,6 +35,7 @@ const On = {
   'lua': '\%([^=<>~]=\|[=<>~]=\|\.\.\|[-+*/%^<>]\|\<\%(and\|or\|not\|return\)\)$',
   'nix': '\%([^=<>!]=\|[^+]+\|++\|//\|&&\|||\|->\|\<\%(then\|else\|or\)\|\<inherit\%(\s*([^()]*)\)\=\)$',
   'go': '\%([^+]+\|[^-]-\|[*/%&|^<>=!]\|[[:alnum:]_)\]}]\.\|^\%(return\|case\)\>.*,\)$',
+  'meson': '\%(\\\|[^=<>!]=\|[^+]+\|\<\%(and\|or\|not\)\)$',
   'ps1': '\%(`\||\|=\|[^+]+\|\s-\%(and\|or\|eq\|ne\|f\|join\|match\|like\)\)$',
   'fish': '\%(\\\||\)$',
   'sh': '\%(\\\||\|&&\)$',
@@ -153,7 +157,7 @@ def Count(kind: string, all: string, lnum: number, stack: list<any>)
     endif
     if sign ==# 'if' && kind ==# 'fish' && strpart(text, 0, from) =~# '\<else\s\+$'
       # (else if)
-    elseif sign =~# '^\%([])}]\|end\|until\|fi\|esac\|done\|in\)$'
+    elseif sign =~# '^\%([])}]\|end\|until\|fi\|esac\|done\|in\|endif\|endforeach\)$'
       if !empty(stack)
         remove(stack, -1)
       endif
@@ -280,10 +284,10 @@ export def Indent(): number
   var stack: list<any> = lnum > 1 ? open[lnum - 2] : []
   if !empty(stack) && stack[-1][0] !~ '^' .. get(Signs, kind, Sign) .. '$'
     # (a text is left as it is; one of <<EOF begins at the left)
-    if stack[-1][0][0] ==# "\n" && stack[-1][1] == lnum - 1 && mode() ==# 'i'
+    if stack[-1][0][0] ==# "\n" && stack[-1][1] == lnum - 1 && Typing()
       return stack[-1][0][1] ==# '-' ? indent(lnum - 1) : 0
     endif
-    return stack[-1][0] ==# '*/' && line =~ '^\*' && (kind !=# 'go' || mode() ==# 'i') ? indent(stack[-1][1]) + 1 : mode() ==# 'i' ? indent(prevnonblank(lnum - 1)) : Same(lnum)
+    return stack[-1][0] ==# '*/' && line =~ '^\*' && (kind !=# 'go' || Typing()) ? indent(stack[-1][1]) + 1 : Typing() ? indent(prevnonblank(lnum - 1)) : Same(lnum)
   endif
   var depth = len(stack)
   var p = Above(lnum)
@@ -328,7 +332,7 @@ export def Indent(): number
     elseif First(p, depth) == s
       # (a)  cmd: the next ones in line with it, where the file has them so)
       var beside = matchend(getline(s), '^\s*(\=[^()]*)\s\+\ze[^#[:blank:]]')
-      return mode() !=# 'i' && beside > 0 && indent(lnum) == virtcol([s, beside + 1]) - 1 ? indent(lnum) : indent(s) + shiftwidth()
+      return !Typing() && beside > 0 && indent(lnum) == virtcol([s, beside + 1]) - 1 ? indent(lnum) : indent(s) + shiftwidth()
     endif
     at = s
     base = indent(s) + shiftwidth()
@@ -347,7 +351,7 @@ export def Indent(): number
     base = indent(s) + shiftwidth()
     s = First(p, depth)
   endif
-  const Middle = kind ==# 'lua' ? '^\%(then\|else\|elseif\)\>' : kind ==# 'fish' ? '^else\>' : kind ==# 'sh' ? '^\%(then\|else\|elif\)\>' : '^$'
+  const Middle = kind ==# 'lua' ? '^\%(then\|else\|elseif\)\>' : kind ==# 'fish' ? '^else\>' : kind ==# 'meson' ? '^\%(else\|elif\)\>' : kind ==# 'sh' ? '^\%(then\|else\|elif\)\>' : '^$'
   if s <= at || code[s - 1] =~# Middle
     return base
   endif
@@ -380,9 +384,9 @@ enddef
 def Go(line: string, lnum: number, p: number, at: number, base: number, inside: string): number
   const Case = '^\%(case\>\|default\s*:\)'
   if inside ==# '{'
-    if line =~# Case || mode() !=# 'i' && line =~ '^\h\w*:\s*\%(//.*\)\=$'
+    if line =~# Case || !Typing() && line =~ '^\h\w*:\s*\%(//.*\)\=$'
       return base - shiftwidth()
-    elseif line =~ '^//' && mode() !=# 'i' && indent(lnum) == base - shiftwidth()
+    elseif line =~ '^//' && !Typing() && indent(lnum) == base - shiftwidth()
       # (above a "case": in line with it or with what is above)
       var next = nextnonblank(lnum + 1)
       while next > 0 && getline(next) =~ '^\s*//'
@@ -404,14 +408,18 @@ enddef
 
 # the ones no rule is known of (Markdown, plain text, a patch, Dockerfile, Nim, Haskell ...): = took them
 # for C, and a list lost its levels, the Python of a ``` block its indent. They stay as they are
+# (an empty line is o's or O's, which vim opens before insert mode: = does not ask about one)
+export def Typing(): bool
+  return mode() ==# 'i' || getline(v:lnum) !~ '\S'
+enddef
 export def Keep(): number
-  return mode() ==# 'i' ? -1 : Same(v:lnum)
+  return Typing() ? vimzip#enter#Indent() : Same(v:lnum)
 enddef
 
 # SQL, reStructuredText, Nix, YAML: = has as many styles to break as there are, and in YAML the meaning (a
 # "---" went into the list above it, a script in a "|" lost its levels). Enter goes by vim's
 export def KeepLines(): number
-  if mode() !=# 'i'
+  if !Typing()
     return Same(v:lnum)
   elseif &filetype ==# 'yaml'
     var line = trim(getline(v:lnum))
