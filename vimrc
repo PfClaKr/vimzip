@@ -7872,7 +7872,7 @@ nnoremap <silent> [x :<C-u>call <SID>NextConflict(1)<CR>
 let s:pairs = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'", '`': '`'}
 " (languages where a quote is not a pair: Rust's lifetimes 'a, Lisp's 'x and `x, TeX's ``x'', prose's apostrophes;
 " vim script's comments start with ")
-let s:no_pair = {"'": '^\(rust\|lisp\|scheme\|clojure\|racket\|text\|markdown\|gitcommit\|tex\|ocaml\|fennel\|verilog\|systemverilog\|ada\)$',
+let s:no_pair = {"'": '^\(rust\|lisp\|scheme\|clojure\|racket\|text\|markdown\|gitcommit\|tex\|ocaml\|fennel\|verilog\|systemverilog\|ada\|fsharp\|sml\)$',
       \ '"': '^vim$', '`': '^\(c\|cpp\|python\|java\|rust\|lua\|vim\|text\|gitcommit\|tex\|lisp\|scheme\|clojure\|racket\|fennel\|ocaml\|verilog\|systemverilog\)$'}
 function! s:PairsOn() abort
   " (not in Replace mode, R: each letter there takes the place of one, Backspace gives it back)
@@ -7901,6 +7901,10 @@ function! s:PairOpen(ch) abort
     return a:ch
   endif
   call add(s:closers, s:PairPlace(s:pairs[a:ch], line('.'), len(line) - col('.') + 1))
+  " (nor after a bracket where it turns a matrix round, (a + b)' and a.': a second ' was left in the line)
+  if a:ch ==# "'" && prev =~# '[])}.]' && &filetype =~# '^\%(matlab\|octave\|julia\|scilab\)$'
+    return a:ch
+  endif
   return a:ch . s:pairs[a:ch] . "\<C-g>U\<Left>"
 endfunction
 " the closing ones put in since Insert mode began, by how much text is after them: this stays the same
