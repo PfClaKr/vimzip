@@ -83,7 +83,7 @@ def Alone(lnum: number): list<list<number>>
 enddef
 def InText(lnum: number, col: number): bool
   for id in synstack(lnum, col)
-    if synIDattr(id, 'name') =~ '\%(Comment\|Todo\|String\|Bytes\)$'
+    if synIDattr(id, 'name') =~ '\%(Comment\|Todo\|String\|Bytes\|Doctest\|DoctestValue\)$'
       return true
     endif
   endfor
@@ -91,12 +91,15 @@ def InText(lnum: number, col: number): bool
 enddef
 
 # the bracket open where this line starts, [line, column], up to 50 lines above from; and the one
-# around that, if asked for
+# around that, if asked for; further up, to 500, as long as no statement is seen that brackets cannot hold
 def Around(lnum: number, from: number, second: bool = false): list<list<number>>
   var need = 0
   var found: list<list<number>> = []
-  var last = from <= 50 ? 1 : from - 50
-  for l in range(lnum - 1, last, -1)
+  for l in range(lnum - 1, max([1, from - 500]), -1)
+    if l < from - 50 && getline(l) =~ '^\s*\%(@\|\%(def\|class\|from\|import\|return\|raise\|while\|with\|try\)\>\)'
+        && empty(Alone(l)[1])
+      break
+    endif
     var [closing, opening] = Alone(l)
     for i in range(len(opening) - 1, 0, -1)
       if need > 0
@@ -123,15 +126,22 @@ enddef
 
 export def Indent(lnum: number): number
   var line = getline(lnum)
+  # (the line starts in a string: as it is)
+  if synIDattr(synID(lnum, 1, 1), 'name') =~ '\%(String\|Doctest\|DoctestValue\)$'
+    return -1
+  endif
+  # (or with the quotes that end it)
+  if line =~ '^\s*\%("\{3}\|''\{3}\)'
+    var text = prevnonblank(lnum - 1)
+    if text > 0 && synIDattr(synID(text, col([text, '$']) - 1, 1), 'name') =~ 'String$'
+      return -1
+    endif
+  endif
   if getline(lnum - 1) =~ '\\$'
     if lnum > 1 && getline(lnum - 2) =~ '\\$'
       return indent(lnum - 1)
     endif
     return indent(lnum - 1) + Value(get(g:, 'pyindent_continue', g:python_indent.continue))
-  endif
-  # (the line starts in a string: as it is)
-  if synIDattr(synID(lnum, 1, 1), 'name') =~ 'String$'
-    return -1
   endif
   var plnum = prevnonblank(lnum - 1)
   if plnum == 0
@@ -139,14 +149,14 @@ export def Indent(lnum: number): number
   endif
 
   Fresh()
-  # in brackets: under the open one, unless it ends its line
+  # in brackets: under the open one, unless it ends its line (a comment behind it is no argument)
   var around = Around(lnum, lnum, true)
   if !empty(around)
     var [l, c] = around[0]
-    if c != col([l, '$']) - 1
+    if strpart(getline(l), c) !~ '^\s*\%(#.*\)\=$'
       return c
     elseif line =~ '^\s*[])}]' && !g:python_indent.closed_paren_align_last_line
-      return indent(l)
+      return indent(Begun(l))
     endif
   endif
   # (the line before in brackets: the indent of the line they start in)
@@ -155,10 +165,13 @@ export def Indent(lnum: number): number
   var plindent = indent(plstart)
   if !empty(around)
     if around[0][0] == plnum
-      return indent(plnum) + (len(around) > 1 ? Value(get(g:, 'pyindent_nested_paren', g:python_indent.nested_paren))
+      return indent(Begun(plnum)) + (len(around) > 1 ? Value(get(g:, 'pyindent_nested_paren', g:python_indent.nested_paren))
         : Value(get(g:, 'pyindent_open_paren', g:python_indent.open_paren)))
     endif
-    return plstart == around[0][0] ? indent(plnum) : plindent
+    if plstart != around[0][0]
+      return plindent
+    endif
+    return indent(Begun(plnum))
   endif
 
   # the line before, without a comment at its end
@@ -180,7 +193,8 @@ export def Indent(lnum: number): number
     return plindent + shiftwidth()
   endif
   if getline(plnum) =~ '^\s*\(break\|continue\|raise\|return\|pass\)\>'
-    return Dedented(lnum, indent(plnum)) ? -1 : indent(plnum) - shiftwidth()
+    # (a line that is there already may be of the same block: no reason to take it out)
+    return Dedented(lnum, indent(plnum)) || mode() != 'i' && line =~ '\S' && indent(lnum) == indent(plnum) ? -1 : indent(plnum) - shiftwidth()
   endif
   if line =~ '^\s*\(except\|finally\)\>'
     for l in range(lnum - 1, 1, -1)
@@ -191,6 +205,9 @@ export def Indent(lnum: number): number
     return -1
   endif
   if line =~ '^\s*\(elif\|else\)\>'
+    if Belongs(lnum)
+      return -1
+    endif
     if getline(plstart) =~ '^\s*\(for\|if\|elif\|try\)\>'
       return plindent
     endif
@@ -200,6 +217,24 @@ export def Indent(lnum: number): number
     return Dedented(lnum, plindent) ? -1 : plindent
   endif
   return -1
+enddef
+# if the else or elif has its if, for, while or try above, at its own column
+def Belongs(lnum: number): bool
+  var own = indent(lnum)
+  for l in range(lnum - 1, max([1, lnum - 1000]), -1)
+    if indent(l) <= own && getline(l) !~ '^\s*\%(#\|$\|[])}]\)' && synIDattr(synID(l, 1, 1), 'name') !~ 'String$'
+      return indent(l) == own && getline(l) =~ '^\s*\%(async\s\+\)\=\%(if\|elif\|for\|while\|try\|except\)\>'
+    endif
+  endfor
+  return false
+enddef
+# the line that a string which ends in this one starts in, or the line itself
+def Begun(lnum: number): number
+  var l = lnum
+  while l > 1 && (l < lnum && getline(l) == '' || synIDattr(synID(l, 1, 1), 'name') =~ 'String$')
+    l -= 1
+  endwhile
+  return l
 enddef
 def InComment(lnum: number, col: number): bool
   for id in synstack(lnum, col)
