@@ -358,6 +358,8 @@ augroup vimzip_indent
   autocmd BufNewFile * if &filetype =~# '^\%(c\|cpp\|cuda\|objc\|objcpp\)$' | call vimzip#indent#ClangWidth() | endif
   autocmd FileType c,cpp,cuda,objc,objcpp if &cindent && &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#C()
         \ | let b:undo_indent = get(b:, 'undo_indent', 'setl cin<') . ' | setl inde< cino< | unlet! b:vimzip_cstyle' | endif
+  " (vim's own set these for every file opened after one: gcc put // into a Makefile.am or a hosts file)
+  autocmd FileType pascal,rmd,rnoweb setglobal commentstring& comments&
   " a file opened again starts where it was left (vim's defaults.vim does this, which -u skips);
   " not a commit message, which is new each time
   autocmd BufReadPost * if line("'\"") > 1 && line("'\"") <= line('$') && &filetype !~# '^git\(commit\|rebase\)$'

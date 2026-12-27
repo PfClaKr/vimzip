@@ -17,8 +17,33 @@ const Own: dict<list<Mark>> = {
   'terraform-vars': [['#', ''], Slashes], handlebars: [['{{!--', '--}}']], mustache: [['{{!', '}}']],
   jinja: [['{#', '#}']], htmldjango: [['{#', '#}']], blade: [['{{--', '--}}']], heex: [['<%!--', '--%>']],
   eelixir: [['<%#', '%>']], dosbatch: [['REM', ''], ['::', '']], dosini: [[';', ''], ['#', '']], ld: [Stars],
-  csv: [], tsv: [], gosum: [], json: [], text: [],
+  csv: [], tsv: [], gosum: [], json: [], text: [], sas: [Stars, ['*', ';']], maxima: [Stars], lifelines: [Stars],
+  poke: [Stars], promela: [Stars], xquery: [['(:', ':)']], jsp: [['<%--', '--%>']], ejs: [['<%#', '%>']], tla: [['\*', '']],
+  gp: [['\\', ''], Stars], texinfo: [['@c', '']], st: [['"', '"']], cf: [['<!---', '--->']],
 }
+# and those whose comments are to the line's end, by what begins them (they got //)
+const Line = {
+  '#': 'ampl apachestyle apkbuild bqn capnp cl cmakecache cmusrc coffee conaryrecipe crystal debcopyright dep3patch earthfile'
+    .. ' ecd elmfilt esmtprc exim gitolite gkrellmrc gn gnuplot gretl gtkrc hjson hocon hog icemenu initng inittab ipfilter jam janet'
+    .. ' ldif lilo lout maple mss n3 nftables ntriples obj opam pcap pf pfmain pine pip privoxy promql ptcap puppet radiance ratpoison'
+    .. ' rego resolv robots sage salt sparql squid sshallowedsigners sshauthorizedkeys sshknownhosts starlark tiltfile trig turtle'
+    .. ' uiua upstart vgrindefs vrml',
+  '--': 'agda ahdl applescript asn bsdl cabalconfig cabalproject cooklang csp dhall euphoria3 euphoria4 gdmo lace lean mib n1ql'
+    .. ' plsql sqlanywhere sqlforms sqlhana sqlinformix sqloracle unison',
+  ';': 'a65 art asm68k asmh8300 asterisk asteriskvm autoit avra def dracula fasm gdresource hollywood idlang iss jess kix llvm'
+    .. ' monk pic povini rebol skill tasm vmasm winbatch wvdial z8a',
+  '%': 'abc ist logtalk mf mmix mp slrnrc texmf', '!': 'cterm inform sqr uil', '*': 'spice snobol4', '$': 'master nastran',
+}
+def Known(): dict<list<Mark>>
+  var all = copy(Own)
+  for [mark, types] in items(Line)
+    for t in split(types)
+      all[t] = [[mark, '']]
+    endfor
+  endfor
+  return all
+enddef
+const Marked = Known()
 # (in a C file with a /* */ on the line: //)
 const Both = '^\%(c\|cpp\|php\|scss\|less\|java\|javascript\|typescript\|javascriptreact\|typescriptreact\|cs\|go\|rust\|kotlin\|scala\|dart\|groovy\|proto\|zig\|solidity\|cuda\|hlsl\)$'
 # files of tags with code in them
@@ -35,8 +60,8 @@ def Marks(lnum: number): list<Mark>
   endif
   if ft =~# '^\%(java\|type\)scriptreact$\|^javascript$' && vimzip#indent#Around(lnum) ==# 'E'
     return [['{/*', '*/}'], Slashes]
-  elseif has_key(Own, ft)
-    return Own[ft]
+  elseif has_key(Marked, ft)
+    return Marked[ft]
   endif
   var cms = &commentstring
   if ft !~# Both && cms =~ '^/\* \?%s \?\*/$' && get(b:, 'undo_ftplugin', '') !~# 'commentstring\|\<cms\>'
