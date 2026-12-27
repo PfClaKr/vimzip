@@ -19,6 +19,10 @@ const Own: dict<list<Mark>> = {
   eelixir: [['<%#', '%>']], dosbatch: [['REM', ''], ['::', '']], dosini: [[';', ''], ['#', '']], ld: [Stars],
   csv: [], tsv: [], gosum: [], json: [], text: [], sas: [Stars, ['*', ';']], maxima: [Stars], lifelines: [Stars],
   poke: [Stars], promela: [Stars], xquery: [['(:', ':)']], jsp: [['<%--', '--%>']], ejs: [['<%#', '%>']], tla: [['\*', '']],
+  smarty: [['{*', '*}']], latte: [['{*', '*}']], django: [['{#', '#}']], glimmer: [['{{!--', '--}}']], tt2: [['[%#', '%]']],
+  docbkxml: [Html], mallard: [Html], xbl: [Html], rng: [Html], smil: [Html], wml: [Html], docbksgml: [Html], htmlm4: [Html],
+  bc: [Stars, ['#', '']], pli: [Stars], rexx: [Stars], cupl: [Stars], modsim3: [['(*', '*)']], jgraph: [['(*', '*)']],
+  bindzone: [[';', '']], dcl: [['$!', '']], ppd: [['*%', '']], cheetah: [['##', '']], htmlcheetah: [['##', '']], webmacro: [['##', '']],
   gp: [['\\', ''], Stars], texinfo: [['@c', '']], st: [['"', '"']], cf: [['<!---', '--->']],
 }
 # and those whose comments are to the line's end, by what begins them (they got //)
@@ -27,12 +31,16 @@ const Line = {
     .. ' ecd elmfilt esmtprc exim gitolite gkrellmrc gn gnuplot gretl gtkrc hjson hocon hog icemenu initng inittab ipfilter jam janet'
     .. ' ldif lilo lout maple mss n3 nftables ntriples obj opam pcap pf pfmain pine pip privoxy promql ptcap puppet radiance ratpoison'
     .. ' rego resolv robots sage salt sparql squid sshallowedsigners sshauthorizedkeys sshknownhosts starlark tiltfile trig turtle'
-    .. ' uiua upstart vgrindefs vrml',
+    .. ' uiua upstart vgrindefs vrml chordpro fgl fvwm2m4 logcheck lss ora pamenv prql raml rbs redif snnsnet snnspat snnsres tap'
+    .. ' tli trustees wdl xmath',
   '--': 'agda ahdl applescript asn bsdl cabalconfig cabalproject cooklang csp dhall euphoria3 euphoria4 gdmo lace lean mib n1ql'
-    .. ' plsql sqlanywhere sqlforms sqlhana sqlinformix sqloracle unison',
+    .. ' plsql sqlanywhere sqlforms sqlhana sqlinformix sqloracle unison'
+    .. ' chaskell jal murphi psl sather stp',
   ';': 'a65 art asm68k asmh8300 asterisk asteriskvm autoit avra def dracula fasm gdresource hollywood idlang iss jess kix llvm'
-    .. ' monk pic povini rebol skill tasm vmasm winbatch wvdial z8a',
-  '%': 'abc ist logtalk mf mmix mp slrnrc texmf', '!': 'cterm inform sqr uil', '*': 'spice snobol4', '$': 'master nastran',
+    .. ' monk pic povini rebol skill tasm vmasm winbatch wvdial z8a'
+    .. ' amiga krl litestep omnimark teraterm',
+  '%': 'abc ist logtalk mf mmix mp slrnrc texmf esterel slang', '!': 'cterm inform sqr uil rapid',
+  '*': 'spice snobol4 foxpro form natural', "'": 'ave eviews ibasic lscript', '$': 'master nastran',
 }
 def Known(): dict<list<Mark>>
   var all = copy(Own)
@@ -41,9 +49,24 @@ def Known(): dict<list<Mark>>
       all[t] = [[mark, '']]
     endfor
   endfor
+  # (these know of no comment: // and a text was one more line of it)
+  for t in split('bzr changelog cvs debchangelog dcd gedcom git gitrebaseabort godoc gprof haredoc hex icalendar log lyrics messages'
+      .. ' neomuttlog pacmanlog pem purifylog rcs rcslog rtf sendpr srec srt sshpublickey strace svn tags tar tutor'
+      .. ' upstreamdat upstreaminstalllog upstreamlog upstreamrpt usserverlog usw2kagtlog valgrind viminfo wdiff xxd')
+    all[t] = []
+  endfor
   return all
 enddef
 const Marked = Known()
+# the languages of the code in a Markdown file, by what begins their comments
+const Fenced = {
+  '#': 'py python python3 rb ruby sh bash shell zsh fish console yaml yml toml r perl pl elixir ex dockerfile docker makefile make'
+    .. ' cmake nix julia jl tcl awk powershell ps1 pwsh graphql gql hcl tf terraform nim crystal conf properties gitignore',
+  '//': 'js javascript mjs jsx ts typescript tsx c h cpp c++ cc hpp objc objective-c cs csharp c# java go golang rust rs kotlin kt'
+    .. ' swift scala dart php zig scss less proto protobuf groovy gradle jsonc json5 solidity sol fsharp glsl hlsl wgsl d v',
+  '--': 'sql mysql postgresql lua haskell hs ada elm vhdl', ';': 'asm nasm lisp elisp clojure clj scheme racket ini',
+  '%': 'tex latex erlang erl matlab prolog', '"': 'vim viml vimscript',
+}
 # (in a C file with a /* */ on the line: //)
 const Both = '^\%(c\|cpp\|php\|scss\|less\|java\|javascript\|typescript\|javascriptreact\|typescriptreact\|cs\|go\|rust\|kotlin\|scala\|dart\|groovy\|proto\|zig\|solidity\|cuda\|hlsl\)$'
 # files of tags with code in them
@@ -57,6 +80,12 @@ def Marks(lnum: number): list<Mark>
     if !empty(code)
       return code
     endif
+  endif
+  if ft =~# '^\%(markdown\|rmd\|quarto\|livebook\)$'
+    # (# is a heading there; in a code block the marks of its language)
+    var marks = InFence(lnum)
+    # (<!-- --> is an error in MDX)
+    return marks[0] == Html && expand('%:e') ==? 'mdx' ? [['{/*', '*/}'], Html] : marks
   endif
   if ft =~# '^\%(java\|type\)scriptreact$\|^javascript$' && vimzip#indent#Around(lnum) ==# 'E'
     return [['{/*', '*/}'], Slashes]
@@ -77,6 +106,28 @@ def Marks(lnum: number): list<Mark>
     all += filter([Slashes, Stars], (_, m) => m != mark)
   endif
   return all
+enddef
+
+def InFence(lnum: number): list<Mark>
+  var open = ''
+  var lang = ''
+  for l in filter(getline(max([1, lnum - 20000]), lnum - 1), (_, v) => v =~ '^[ >]*\%(```\|\~\~\~\)')
+    var ticks = matchstr(l, '`\{3,}\|\~\{3,}')
+    if open ==# ''
+      [open, lang] = [ticks, tolower(matchstr(l, '\%(`\{3,}\|\~\{3,}\)\s*{\=\.\=\zs[^ {},]*'))]
+    elseif ticks[0] ==# open[0] && len(ticks) >= len(open) && l =~ '[`~]\s*$'
+      open = ''
+    endif
+  endfor
+  if open !=# '' && getline(lnum) !~ '^[ >]*' .. (open[0] ==# '`' ? '`' : '[~]') .. '\{3,}\s*$'
+    for [mark, langs] in items(Fenced)
+      if index(split(langs), lang) >= 0
+        return [[mark, ''], Html]
+      endif
+    endfor
+    return lang ==# 'css' ? [Stars, Html] : [Html]
+  endif
+  return [Html]
 enddef
 
 # in a <script>, a <style> or between Astro's ---: their marks; for PHP outside <?php HTML's
@@ -123,7 +174,7 @@ enddef
 # the text in a line's comment, [false] when it is not one
 def Bare(line: string, mark: Mark): list<any>
   var text = trim(line)
-  if strpart(text, 0, len(mark[0])) !=? mark[0] || mark[0] =~ '\a$' && text !~? '^\a\+\%(\s\|$\)'
+  if strpart(text, 0, len(mark[0])) !=? mark[0] || mark[0] =~ '\a$' && strpart(text, len(mark[0])) =~ '^\S'
     return [false, '']
   endif
   text = strpart(text, len(mark[0]))

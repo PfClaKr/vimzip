@@ -201,9 +201,45 @@ augroup filetypedetect
   autocmd BufNewFile,BufRead *.gvy,*.gy,*.gsh,*.jenkinsfile,Jenkinsfile.* call s:FileType('groovy')
   " (one without an #import was Matlab's)
   autocmd BufNewFile,BufRead *.m call s:FileType('objc', '^\s*@\%(interface\|implementation\|protocol\|class\)\>')
-  autocmd BufNewFile,BufRead *.har call s:FileType('json')
+  autocmd BufNewFile,BufRead *.har,*.tsbuildinfo,*.tfstate,*.tfstate.backup,*.gltf,*.topojson,*.importmap,*.avsc,*.webapp
+        \,.nycrc,.arcconfig,.jslintrc,.watchmanconfig,.all-contributorsrc,.c8rc,.bowerrc,Package.resolved call s:FileType('json')
+  " (Gradle's module metadata: Virata's to vim)
+  autocmd BufRead *.module call s:FileType('json', '^\s*{\s*$')
+  " (pkg-config's: Pro*C to vim)
+  autocmd BufNewFile,BufRead *.pc call s:FileType('conf', '^\%(Name\|Version\|prefix\)\s*[:=]')
+  autocmd BufNewFile,BufRead *.sh.inc,*.bash.inc call s:FileType('sh')
+  autocmd BufRead *.sub,*.guess,*.move,*.inc call s:FileType('sh', '^#!.*\<\%(ba\|da\|k\)\=sh\>')
+  autocmd BufRead *.inc call s:FileType('cpp', '^\s*\%(//\|/\*\|#\%(include\|define\|if\|pragma\)\>\)')
+  " (Google's Apps Script, a proxy's settings: GrADS and PL/M to vim)
+  autocmd BufNewFile,BufRead *.gs call s:FileType('javascript', '^\s*\%(function\|var\|let\|const\|//\|/\*\)')
+  autocmd BufNewFile,BufRead *.pac call s:FileType('javascript', '\<FindProxyForURL\>')
+  autocmd BufNewFile,BufRead *.es6,*.jsb,*.jscad,*.jake,Jakefile,*.wxs call s:FileType(getline(1) =~# '^\s*<' ? 'xml' : 'javascript')
+  autocmd BufNewFile,BufRead *.pcss,*.postcss,*.wxss,*.acss,*.qss call s:FileType('css')
+  autocmd BufNewFile,BufRead *.wxml,*.axml call s:FileType('html')
+  autocmd BufNewFile,BufRead *.ejs call s:FileType('ejs')
+  autocmd BufNewFile,BufRead *.njk,*.nunjucks,*.volt call s:FileType('jinja')
+  autocmd BufNewFile,BufRead *.jade call s:FileType('pug')
+  autocmd BufNewFile,BufRead *.psql,*.pgsql,*.ddl,*.dml,*.prc,*.fnc,*.trg,*.hql call s:FileType('sql')
+  autocmd BufNewFile,BufRead *.jbuilder,*.rabl,*.thor,Capfile,*.cap call s:FileType('ruby')
+  autocmd BufNewFile,BufRead SConscript,*.vy call s:FileType('python')
+  autocmd BufNewFile,BufRead *.fsscript call s:FileType('fsharp')
+  autocmd BufNewFile,BufRead *.cnf,.flowconfig,.buckconfig,.gitlint,project.godot call s:FileType('dosini')
+  autocmd BufNewFile,BufRead *.commonmark,*.markdn call s:FileType('markdown')
+  autocmd BufNewFile,BufRead *.make call s:FileType('make')
+  autocmd BufNewFile,BufRead *.matlab call s:FileType('matlab')
+  autocmd BufNewFile,BufRead *.proto3 call s:FileType('proto')
+  autocmd BufNewFile,BufRead *.nomad call s:FileType('hcl')
+  autocmd BufNewFile,BufRead *.ypp call s:FileType('yacc')
+  autocmd BufNewFile,BufRead *.lpp call s:FileType('lex')
+  autocmd BufNewFile,BufRead *.reg call s:FileType('registry')
+  autocmd BufNewFile,BufRead Podfile.lock call s:FileType('yaml')
+  autocmd BufNewFile,BufRead .hgignore,.bazelignore,.slugignore,.cfignore,.syncignore,.jshintignore,.vercelignore,.nowignore,.containerignore
+        \ call s:FileType('gitignore')
+  autocmd BufNewFile,BufRead .curlrc,.yarnrc,.mailmap,.rspec,/etc/hosts call s:FileType('conf')
+  autocmd BufNewFile,BufRead authorized_keys call s:FileType('sshauthorizedkeys')
+  autocmd BufNewFile,BufRead known_hosts call s:FileType('sshknownhosts')
   autocmd BufNewFile,BufRead *.ndjson call s:FileType('jsonl')
-  autocmd BufNewFile,BufRead *.code-workspace,devcontainer.json call s:FileType('jsonc')
+  autocmd BufNewFile,BufRead *.code-workspace,*.code-snippets,devcontainer.json call s:FileType('jsonc')
   autocmd BufNewFile,BufRead poetry.lock call s:FileType('toml')
   autocmd BufNewFile,BufRead .gemrc call s:FileType('yaml')
   autocmd BufNewFile,BufRead .flake8,my.cnf,.my.cnf call s:FileType('dosini')
@@ -230,7 +266,7 @@ syntax on
 " and colors for those vim has none for, by a language that reads the same; for JSX, whose tags had none
 " (typescriptreact's: JavaScript with tags is a part of it)
 let s:colors_of = {'jsonl': 'json', 'terraform-vars': 'terraform', 'starlark': 'bzl', 'tiltfile': 'bzl', 'razor': 'html',
-      \ 'fsharp': 'ocaml', 'ispc': 'c', 'earthfile': 'dockerfile', 'javascriptreact': 'typescriptreact'}
+      \ 'fsharp': 'ocaml', 'ispc': 'c', 'earthfile': 'dockerfile', 'javascriptreact': 'typescriptreact', 'ejs': 'eruby'}
 augroup vimzip_colors_of
   autocmd!
   execute 'autocmd FileType' join(keys(s:colors_of), ',') 'let &l:syntax = s:colors_of[expand("<amatch>")]'
