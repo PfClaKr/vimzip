@@ -9,6 +9,9 @@ function! ale#lsp#message#Initialize(root_path, options, capabilities) abort
   if type(a:options) == v:t_dict && has_key(a:options, 'vimzip_ts')
     let a:capabilities.textDocument.hover.contentFormat = ['markdown', 'plaintext']
   endif
+  " (the hint of a call's parameters, see autoload/vimzip/complete.vim)
+  let a:capabilities.textDocument.signatureHelp = {'signatureInformation': {'documentationFormat': ['plaintext'],
+        \ 'parameterInformation': {'labelOffsetSupport': v:true}, 'activeParameterSupport': v:true}}
   for conn in values(ale#lsp#GetConnections())
     if conn.root ==# a:root_path && conn.id =~# 'rust-analyzer\|gopls' && conn.init_options is a:options
       let a:capabilities.workspace.workspaceEdit = {'documentChanges': v:true, 'resourceOperations': ['create', 'rename']}

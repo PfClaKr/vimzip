@@ -526,7 +526,7 @@ set incsearch hlsearch ignorecase smartcase
 set tagcase=match
 set backspace=indent,eol,start wildmenu wildoptions=pum display=lastline
 set ttimeout ttimeoutlen=50 updatetime=300
-set completeopt=menuone,popup noautocomplete
+set completeopt=menuone,popup noautocomplete shortmess+=c
 " (a long list went down over the status bar and hid the code around the cursor)
 set pumheight=12
 " (what a completion is, beside the list: as the other popups, not in a blue double frame)
@@ -2221,6 +2221,10 @@ function! s:LspHere(...) abort
     endif
   endfor
   return 1
+endfunction
+" (for autoload/vimzip/complete.vim)
+function! VimzipLspOn() abort
+  return s:lsp_on
 endfunction
 " the server's completion on Ctrl+x Ctrl+o
 function! s:LspOmni(buf) abort
@@ -8141,6 +8145,9 @@ function! s:PairQuote(ch) abort
   return s:PairsOn() && s:PairAt(a:ch) ? "\<C-g>U\<Right>" : s:PairOpen(a:ch)
 endfunction
 function! s:PairBS() abort
+  if pumvisible()
+    call vimzip#complete#Typed()
+  endif
   let line = getline('.')
   let c = col('.')
   return s:PairsOn() && c > 1 && get(s:pairs, line[c - 2], '-') ==# line[c - 1] && s:PairAt(line[c - 1])
@@ -8148,7 +8155,8 @@ function! s:PairBS() abort
 endfunction
 function! s:PairCR() abort
   if pumvisible()
-    return "\<CR>"
+    let key = vimzip#complete#Enter()
+    return key ==# '' ? "\<CR>" : key
   endif
   let line = getline('.')
   let c = col('.')
@@ -8363,6 +8371,22 @@ inoremap <expr> <silent> <BS> <SID>PairBS()
 inoremap <expr> <silent> <C-h> <SID>PairBS()
 inoremap <expr> <silent> <CR> <SID>PairCR()
 inoremap <expr> <silent> / <SID>StarSlash()
+
+" completion while typing, as VSCode's: the list opens by itself, Tab or Enter takes the one chosen, the
+" arrows (Ctrl+n, Ctrl+p) go through it, Ctrl+Space opens it anywhere; in a call's brackets its
+" parameters are shown above. g:vimzip_complete = 0 and g:vimzip_signature = 0 turn them off
+autocmd InsertEnter * ++once call vimzip#complete#Start()
+function! s:TypeTab(dir) abort
+  let key = vimzip#complete#Tab(a:dir)
+  if key ==# '' && !empty(globpath(&runtimepath, 'autoload/vimzip/snippets.vim'))
+    let key = vimzip#snippets#Tab(a:dir)
+  endif
+  return key !=# '' ? key : a:dir > 0 ? "\<Tab>" : "\<S-Tab>"
+endfunction
+inoremap <expr> <silent> <Tab> <SID>TypeTab(1)
+inoremap <expr> <silent> <S-Tab> <SID>TypeTab(-1)
+inoremap <silent> <C-Space> <Cmd>call vimzip#complete#Now()<CR>
+inoremap <silent> <C-@> <Cmd>call vimzip#complete#Now()<CR>
 
 " the word under the cursor marked where else it is in view (VSCode's occurrence highlight), once
 " the cursor rests on it; g:vimzip_word_highlight = 0 turns it off
@@ -10303,6 +10327,8 @@ function! VimzipSettingChanged(var) abort
     execute 'colorscheme' get(g:, 'vimzip_colors', s:colors_before)
   elseif a:var ==# 'g:vimzip_blame'
     call s:Blame()
+  elseif a:var =~# '^g:vimzip_\%(complete\|signature\)$'
+    call vimzip#complete#Close()
   elseif a:var ==# 'g:vimzip_indent_guides'
     for w in wins
       call win_execute(w, 'call s:Guides()')
@@ -10355,12 +10381,14 @@ endif
 " On a small machine (s:res, under 2 CPUs or 1 GB free) do less in the background: line blame
 " starts off (Space gb), files are checked when saved rather than also when opened, the change
 " marks refresh less often, the completion word list is built when
-" first used, clangd runs without its background index, and under 1 GB free language servers
+" first used, the completion list and the parameter hints do not open by themselves (Ctrl+Space
+" opens the list), clangd runs without its background index, and under 1 GB free language servers
 " start off (:Lsp turns one on).
 " :VimzipInfo shows what was found and chosen.
 function! s:Light() abort
   let auto = s:res.cpus < 2 || s:res.mem < 1024
   let s:lite = exists('g:vimzip_lite') ? g:vimzip_lite : $VIMZIP_LITE !=# '' ? str2nr($VIMZIP_LITE) : auto
+  let g:vimzip_light = !empty(s:lite)
   if !s:lite
     return
   endif

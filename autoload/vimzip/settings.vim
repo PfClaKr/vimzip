@@ -34,6 +34,10 @@ function! s:Table() abort
         \   ['Mouse', '&mouse', 'switch', 'a', "Off, the terminal's own selection works without Shift.", {'vals': ['', 'a']}],
         \   ['Space menu after (ms)', '&timeoutlen', 'number', 800, 'How long Space is held before the menu of its keys comes up.', {'min': 200, 'max': 5000, 'step': 100}]]],
         \ ['Code', [
+        \   ['Completion while typing', 'g:vimzip_complete', 'switch', !get(g:, 'vimzip_light', 0), 'The list opens by itself; off, Ctrl+Space opens it. (Off by itself in light mode.)', {}],
+        \   ['Letters before the list opens', 'g:vimzip_complete_chars', 'number', 1, 'Without a language server, the words of the open files come from 3 letters on.', {'min': 1, 'max': 10, 'step': 1}],
+        \   ['Enter takes the completion', 'g:vimzip_complete_enter', 'switch', 1, 'Off, Enter is a new line until one is chosen with the arrows; Tab takes the first in any case.', {}],
+        \   ['Parameter hints', 'g:vimzip_signature', 'switch', !get(g:, 'vimzip_light', 0), "A function's parameters above its call, the one being typed marked. (Off by itself in light mode.)", {}],
         \   ['Check for problems', 'g:ale_enabled', 'switch', 1, 'Errors and warnings from the language servers and checkers.', {}],
         \   ['Problem text beside the code', 'g:ale_virtualtext_cursor', 'choice', 'all', 'After each line with a problem, only the line the cursor is on, or nowhere.', {'of': [['disabled', 'off'], ['current', 'current line'], ['all', 'all lines']]}],
         \   ['Popup under the mouse', '&balloonevalterm', 'switch', 1, 'The mouse resting on code shows its problem or documentation.', {}],

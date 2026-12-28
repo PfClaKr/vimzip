@@ -88,6 +88,11 @@ let s:resolves = {}
 function! ale#lsp#Resolves(conn_id) abort
   return has_key(s:resolves, a:conn_id)
 endfunction
+" the characters a server shows a call's parameters after; none when it does not
+let s:signs = {}
+function! ale#lsp#SignTriggers(conn_id) abort
+  return get(s:signs, a:conn_id, [])
+endfunction
 let s:Capabilities = funcref('ale#lsp#UpdateCapabilities')
 function! ale#lsp#UpdateCapabilities(conn_id, capabilities) abort
   let c = type(a:capabilities) == v:t_dict ? get(a:capabilities, 'completionProvider') : 0
@@ -95,6 +100,11 @@ function! ale#lsp#UpdateCapabilities(conn_id, capabilities) abort
   " answers all the same)
   if type(c) == v:t_dict && (get(c, 'resolveProvider') is v:true || a:conn_id =~# 'rust-analyzer')
     let s:resolves[a:conn_id] = 1
+  endif
+  let c = type(a:capabilities) == v:t_dict ? get(a:capabilities, 'signatureHelpProvider') : 0
+  if type(c) == v:t_dict
+    let own = get(c, 'triggerCharacters')
+    let s:signs[a:conn_id] = type(own) == v:t_list ? own : ['(', ',']
   endif
   return s:Capabilities(a:conn_id, a:capabilities)
 endfunction
