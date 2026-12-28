@@ -1,0 +1,12 @@
+diff --git a/src/normal.c b/src/normal.c
+--- a/src/normal.c
++++ b/src/normal.c
+@@ -7494,7 +7494,7 @@
+ #endif
+ 	if (regname == 0 || regname == '"'
+ 		|| VIM_ISDIGIT(regname) || regname == '-'
+-#ifdef FEAT_CLIPBOARD
++#ifdef HAVE_CLIPMETHOD
+ 		|| (clip_unnamed && (regname == '*' || regname == '+'))
+ #endif
+ 

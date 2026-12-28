@@ -32,8 +32,23 @@ function! ale#engine#FixLocList(buffer, linter_name, from_other_source, loclist)
   else
     let list = copy(a:loclist)
   endif
+  " (a buffer with no name yet is checked under its folder's: "The file is executable but ...")
+  if a:linter_name ==# 'ruff' && bufname(a:buffer) ==# ''
+    call filter(list, 'get(v:val, "code", "") !~# "^\\%(EXE\\|INP\\)"')
+  endif
   call ale#engine#First(list, 'type', 'E')
-  return s:Fix(a:buffer, a:linter_name, a:from_other_source, list)
+  let fixed = s:Fix(a:buffer, a:linter_name, a:from_other_source, list)
+  " (a problem in a.ts, not open, was shown in a.tsx: bufnr() takes a name as a pattern)
+  let bufs = {}
+  for item in fixed
+    if get(item, 'filename', '') !=# '' && item.bufnr > 0
+      if !has_key(bufs, item.filename)
+        let bufs[item.filename] = vimzip#file#Buf(item.filename)
+      endif
+      let item.bufnr = bufs[item.filename]
+    endif
+  endfor
+  return fixed
 endfunction
 
 " (given the linter itself for an answer of 'unchanged', which matched no name: checking for ever)

@@ -7,9 +7,13 @@ let s:Preview = funcref('gitgutter#hunk#preview')
 function! gitgutter#hunk#undo() abort
   let g:vimzip_hunk_text = 2
   unlet! g:vimzip_hunk_eol
+  " (gitgutter's :d takes the whole of a closed fold its lines are in: the rest of the function was gone too)
+  let [win, folds] = [win_getid(), &l:foldenable]
+  setlocal nofoldenable
   try
     call s:Undo()
   finally
+    call setwinvar(win, '&foldenable', folds)
     unlet g:vimzip_hunk_text
   endtry
   if exists('g:vimzip_hunk_eol')

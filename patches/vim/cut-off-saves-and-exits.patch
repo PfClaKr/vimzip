@@ -1,0 +1,210 @@
+diff --git a/src/misc1.c b/src/misc1.c
+--- a/src/misc1.c
++++ b/src/misc1.c
+@@ -2311,6 +2311,42 @@
+ }
+ 
+ /*
++ * The terminal went away or Vim is told to stop: let scripts save the text and
++ * the windows while they are still there, with "autocmd User VimCutOff".  When
++ * VimLeavePre is triggered the buffers were closed already.
++ * Another SIGHUP or SIGTERM waits until this is done.
++ */
++    void
++trigger_cut_off(void)
++{
++    static int	done = FALSE;
++    int		blocked = is_autocmd_blocked();
++#if defined(UNIX) && defined(SIG_BLOCK)
++    sigset_t	set, oset;
++#endif
++
++    if (done || v_dying > 1)
++	return;
++    done = TRUE;
++
++#if defined(UNIX) && defined(SIG_BLOCK)
++    sigemptyset(&set);
++    sigaddset(&set, SIGHUP);
++    sigaddset(&set, SIGTERM);
++    sigprocmask(SIG_BLOCK, &set, &oset);
++#endif
++    if (blocked)
++	unblock_autocmds();
++    got_int = FALSE;
++    apply_autocmds(EVENT_USER, (char_u *)"VimCutOff", NULL, FALSE, curbuf);
++    if (blocked)
++	block_autocmds();
++#if defined(UNIX) && defined(SIG_BLOCK)
++    sigprocmask(SIG_SETMASK, &oset, NULL);
++#endif
++}
++
++/*
+  * Preserve files and exit.
+  * When called IObuff must contain a message.
+  * NOTE: This may be called from deathtrap() in a signal handler, avoid unsafe
+diff --git a/src/os_unix.c b/src/os_unix.c
+--- a/src/os_unix.c
++++ b/src/os_unix.c
+@@ -1083,6 +1083,7 @@
+ 				    // Note: when memory has been corrupted
+ 				    // this may get an arbitrary value!
+ #ifdef SIGHASARG
++    static time_t exit_started = 0;
+     int		i;
+ #endif
+ 
+@@ -1140,6 +1141,27 @@
+ 	return;
+ #endif
+ 
++#ifdef SIGHASARG
++    // Closing the terminal gives several of these.  Exiting is going on
++    // already, perhaps inside malloc(): starting over from here would hang.
++    // When it takes very long stop right away.
++    if (entered == 1 && (0
++# ifdef SIGHUP
++		|| sigarg == SIGHUP
++# endif
++# ifdef SIGTERM
++		|| sigarg == SIGTERM
++# endif
++		))
++    {
++	if (time(NULL) - exit_started < 10)
++	    return;
++	_exit(1);
++    }
++    if (entered == 0)
++	exit_started = time(NULL);
++#endif
++
+     // Remember how often we have been called.
+     ++entered;
+ 
+@@ -1217,6 +1239,19 @@
+ 	getout(1);
+     }
+ 
++#ifdef SIGHASARG
++    // Not after a crash.
++    if (0
++# ifdef SIGHUP
++	    || sigarg == SIGHUP
++# endif
++# ifdef SIGTERM
++	    || sigarg == SIGTERM
++# endif
++	    )
++	trigger_cut_off();
++#endif
++
+     // No translation, it may call malloc().
+ #ifdef SIGHASARG
+     sprintf((char *)IObuff, "Vim: Caught deadly signal %s\r\n",
+@@ -1635,8 +1670,13 @@
+  * "when" == a signal:       when busy, postpone and return FALSE, otherwise
+  *			     return TRUE
+  * "when" == SIGNAL_BLOCK:   Going to be busy, block signals
+- * "when" == SIGNAL_UNBLOCK: Going to wait, unblock signals, use postponed
++ * "when" == SIGNAL_UNBLOCK: Going to wait for a character, use postponed
+  *			     signal
++ * "when" == SIGNAL_WAIT:    Going to sleep, unblock signals when waiting for a
++ *			     character, use postponed signal
++ * "when" == SIGNAL_WAITED:  Done sleeping, block signals.
++ * Timers and channel callbacks are invoked while waiting for a character: a
++ * signal then may interrupt malloc() or free(), Vim would hang forever.
+  * Returns TRUE when Vim should exit.
+  */
+     int
+@@ -1644,18 +1684,30 @@
+ {
+     static int got_signal = 0;
+     static int blocked = TRUE;
++    static int waiting = 0;	// nested when a callback gets a character
+ 
+     switch (sig)
+     {
+-	case SIGNAL_BLOCK:   blocked = TRUE;
++	case SIGNAL_BLOCK:   if (waiting > 0)
++				 --waiting;
++			     blocked = TRUE;
+ 			     break;
+ 
+-	case SIGNAL_UNBLOCK: blocked = FALSE;
++	case SIGNAL_UNBLOCK: ++waiting;
++			     // FALLTHROUGH
++	case SIGNAL_WAIT:    if (waiting == 0)
++				 break;
++			     blocked = FALSE;
+ 			     if (got_signal != 0)
+ 			     {
+ 				 kill(getpid(), got_signal);
+ 				 got_signal = 0;
+ 			     }
++			     if (sig == SIGNAL_UNBLOCK)
++				 blocked = TRUE;
++			     break;
++
++	case SIGNAL_WAITED:  blocked = TRUE;
+ 			     break;
+ 
+ 	default:	     if (!blocked)
+@@ -6730,7 +6782,10 @@
+ 	if (interrupted != NULL)
+ 	    *interrupted = FALSE;
+ 
++	if (msec != 0)
++	    (void)vim_handle_signal(SIGNAL_WAIT);
+ 	ret = poll(fds, nfd, towait);
++	(void)vim_handle_signal(SIGNAL_WAITED);
+ 
+ 	result = ret > 0 && (fds[0].revents & POLLIN);
+ 	if (result == 0 && interrupted != NULL && ret > 0)
+@@ -6874,8 +6929,11 @@
+ 	if (interrupted != NULL)
+ 	    *interrupted = FALSE;
+ 
++	if (msec != 0)
++	    (void)vim_handle_signal(SIGNAL_WAIT);
+ 	ret = select(maxfd + 1, SELECT_TYPE_ARG234 &rfds,
+ 		      SELECT_TYPE_ARG234 &wfds, SELECT_TYPE_ARG234 &efds, tvp);
++	(void)vim_handle_signal(SIGNAL_WAITED);
+ 	result = ret > 0 && FD_ISSET(fd, &rfds);
+ 	if (result)
+ 	    --ret;
+diff --git a/src/proto/misc1.pro b/src/proto/misc1.pro
+--- a/src/proto/misc1.pro
++++ b/src/proto/misc1.pro
+@@ -40,6 +40,7 @@
+ char_u *get_env_name(expand_T *xp, int idx);
+ char_u *get_users(expand_T *xp, int idx);
+ int match_user(char_u *name);
++void trigger_cut_off(void);
+ void preserve_exit(void);
+ void line_breakcheck(void);
+ void fast_breakcheck(void);
+diff --git a/src/ui.c b/src/ui.c
+--- a/src/ui.c
++++ b/src/ui.c
+@@ -1114,6 +1114,7 @@
+ {
+     if (silent_mode)	// Normal way to exit for "ex -s"
+ 	getout(0);
++    trigger_cut_off();
+     STRCPY(IObuff, _("Vim: Error reading input, exiting...\n"));
+     preserve_exit();
+ }
+diff --git a/src/vim.h b/src/vim.h
+--- a/src/vim.h
++++ b/src/vim.h
+@@ -2866,6 +2866,8 @@
+ // values for vim_handle_signal() that are not a signal
+ #define SIGNAL_BLOCK	(-1)
+ #define SIGNAL_UNBLOCK  (-2)
++#define SIGNAL_WAIT	(-3)
++#define SIGNAL_WAITED	(-4)
+ #if !defined(UNIX) && !defined(VMS) && !defined(PROTO)
+ # define vim_handle_signal(x) 0
+ #endif

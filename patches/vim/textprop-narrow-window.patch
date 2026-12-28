@@ -2,13 +2,12 @@ diff --git a/src/charset.c b/src/charset.c
 index 0fb4ede..efaa279 100644
 --- a/src/charset.c
 +++ b/src/charset.c
-@@ -1411,8 +1411,11 @@ win_lbr_chartabsize(
+@@ -1410,7 +1410,10 @@ win_lbr_chartabsize(
  		    {
  			int n_extra = (int)STRLEN(p);
- 
 +			// (a window only as wide as its number column has no
 +			// room for text: avoid dividing by zero)
- 			cells = text_prop_position(wp, tp, vcol,
+ 			cells = text_prop_position(wp, tp, vcol + size,
 -			     (vcol + size) % (wp->w_width - col_off) + col_off,
 +			     wp->w_width - col_off <= 0 ? col_off
 +			     : (vcol + size) % (wp->w_width - col_off) + col_off,

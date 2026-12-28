@@ -86,6 +86,9 @@ get() {
   [ "$ok" = 1 ] || { echo "vimzip: the download of $tag failed or did not check out: nothing changed"; exit 2; }
 }
 
+# a folder as one types it: ~/vimzip
+tilde() { case $1 in "$HOME"/*) echo "~/${1#"$HOME"/}" ;; *) echo "$1" ;; esac; }
+
 # $NEW in place of this one, this one kept as $OLD (for --rollback); a line for the next vim to say
 apply() {
   [ -d "$NEW" ] && ! running && lock || return 1
@@ -93,7 +96,7 @@ apply() {
   mv "$D" "$OLD" && { mv "$NEW" "$D" || mv "$OLD" "$D"; }
   unlock
   [ -d "$NEW" ] && return 1
-  echo "vimzip: updated to $(cat "$D/VERSION") (~/$(basename "$D")/update.sh --rollback goes back)" > "$C/update-note"
+  echo "vimzip: updated to $(cat "$D/VERSION") ($(tilde "$D")/update.sh --rollback goes back)" > "$C/update-note"
 }
 
 case ${1:-} in
@@ -109,6 +112,8 @@ case ${1:-} in
   --rollback)
     [ -d "$OLD" ] || { echo "vimzip: no earlier one kept"; exit 2; }
     running && { echo "vimzip: close the vims of this one first"; exit 2; }
+    # (one downloaded and waiting: the next vim put it in place, the rollback undone)
+    rm -rf "$NEW"
     mv "$D" "$D.tmp" && mv "$OLD" "$D" && mv "$D.tmp" "$OLD" &&
       echo "vimzip: back to $(cat "$D/VERSION" 2>/dev/null); g:vimzip_update = 0 keeps it" ;;
   '')

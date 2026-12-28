@@ -63,3 +63,43 @@ function! ale#lsp_linter#HandleLSPResponse(conn_id, response) abort
     let info.vimzip_sent = extend(get(info, 'vimzip_sent', {}), {a:conn_id : [tick, len(info.loclist), sent]})
   endif
 endfunction
+
+" a file outside any project: no server was started for a .rs file without a Cargo.toml, a .go file
+" without go.mod or a script outside git, and gd, gr and K did nothing. Its folder is the project then
+" (not the home folder itself, for those that read all of it)
+let s:Root = funcref('ale#lsp_linter#FindProjectRoot')
+function! ale#lsp_linter#FindProjectRoot(buffer, linter) abort
+  let root = s:Root(a:buffer, a:linter)
+  if root !=# '' || bufname(a:buffer) ==# '' || index(['clangd', 'analyzer', 'tsc', 'gopls', 'language_server', 'zls', 'analysis_server'], a:linter.name) < 0
+    return root
+  endif
+  let dir = fnamemodify(bufname(a:buffer), ':p:h')
+  if !isdirectory(dir) || bufname(a:buffer) =~# '^\a\+://'
+    return ''
+  elseif a:linter.name ==# 'analyzer'
+    return s:RustAlone(a:buffer, dir)
+  endif
+  return a:linter.name !=# 'clangd' && (dir ==# '/' || resolve(dir) ==# resolve($HOME)) ? '' : dir
+endfunction
+" (rust-analyzer is told such files when it starts: started again for one it was not told of)
+let s:alone = {}
+function! s:RustAlone(buffer, dir) abort
+  let file = fnamemodify(bufname(a:buffer), ':p')
+  if index(get(s:alone, a:dir, []), file) < 0
+    let files = glob(escape(a:dir, '\*?[]{}') . '/*.rs', 1, 1)
+    if len(files) > 20
+      let files = filter(map(getbufinfo({'bufloaded': 1}), 'v:val.name'), 'v:val =~# ''\.rs$'' && fnamemodify(v:val, '':h'') ==# a:dir')
+    endif
+    call ale#lsp#Stop(ale#Var(a:buffer, 'rust_analyzer_executable') . ':' . a:dir)
+    let s:alone[a:dir] = uniq(sort(files + [file]))
+  endif
+  return a:dir
+endfunction
+let s:Options = funcref('ale#lsp_linter#GetOptions')
+function! ale#lsp_linter#GetOptions(buffer, linter) abort
+  let options = s:Options(a:buffer, a:linter)
+  if a:linter.name ==# 'analyzer' && type(options) == v:t_dict && s:Root(a:buffer, a:linter) ==# ''
+    return extend({'detachedFiles': get(s:alone, fnamemodify(bufname(a:buffer), ':p:h'), []), 'checkOnSave': v:false}, options)
+  endif
+  return options
+endfunction

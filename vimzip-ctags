@@ -1,4 +1,13 @@
 #!/bin/sh
 # ctags for the outline (F3): files with thousands of symbols (generated code, register headers)
 # took tagbar a second per thousand, so it gets the first 1000, in file order
-"${0%/*}/ctags" "$@" | head -n "${VIMZIP_OUTLINE_MAX:-1000}"
+for file; do :; done
+name=${file##*/}
+case $name in
+  # (OCaml's module of the file itself: tagbar gives it a copy, called 14.ml, and "14 : Module" was in the outline)
+  [0-9]*.ml | [0-9]*.mli) "${0%/*}/vimzip-tags" "$@" | grep -v "^${name%.*}	" ;;
+  # (Emacs Lisp is Lisp to vim: its own kinds, under the names Lisp's have)
+  *.el) "${0%/*}/vimzip-tags" "$@" --language-force=EmacsLisp "$file" |
+    awk -F'\t' -v OFS='\t' '!s[$0]++ { for (i = 4; i <= NF; i++) if ($i ~ /^[CVMDia]$/) { $i = $i ~ /[CV]/ ? "v" : "f"; break } print }' ;;
+  *) "${0%/*}/vimzip-tags" "$@" ;;
+esac | head -n "${VIMZIP_OUTLINE_MAX:-1000}"

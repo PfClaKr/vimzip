@@ -1,0 +1,14 @@
+diff --git a/runtime/indent/falcon.vim b/runtime/indent/falcon.vim
+--- a/runtime/indent/falcon.vim
++++ b/runtime/indent/falcon.vim
+@@ -40,6 +40,10 @@
+ " Regex of syntax group names that are strings
+ let s:syng_string = '\<falcon\%(String\|StringEscape\)\>'
+ 
++" Expressions to skip strings and comments, for searchpair()
++let s:skip_expr = "synIDattr(synID(line('.'), col('.'), 1), 'name') =~ '" . s:syng_strcom . "'"
++let s:end_skip_expr = s:skip_expr
++
+ " Regex that defines blocks.
+ "
+ " Note that there's a slight problem with this regex and s:continuation_regex.
