@@ -519,6 +519,7 @@ function! s:Close(i) abort
     return
   endif
   let buf = s:open[0].buf
+  call s:Chosen()
   let s:open = a:i > 0 ? s:open[: a:i - 1] : []
   if bufloaded(buf)
     call prop_remove({'type': 'vimzip_snippet', 'bufnr': buf, 'all': 1})
@@ -634,6 +635,7 @@ endfunction
 function! s:Go(n) abort
   let one = s:open[-1]
   let one.n = a:n
+  call s:Chosen()
   let p = s:Blank(one)
   if empty(p)
     return s:Close(len(s:open) - 1)
@@ -656,7 +658,7 @@ function! s:Go(n) abort
   elseif typing
     call cursor(to)
     if !empty(choices)
-      call complete(from[1], s:Choices(choices, text))
+      call s:Choose(from[1], choices, text)
     endif
   else
     let s:goal = [from, to, choices, text]
@@ -664,10 +666,21 @@ function! s:Go(n) abort
     call feedkeys("\<Esc>\<Cmd>call vimzip#snippets#Type()\<CR>", 'ni')
   endif
 endfunction
-" (the one it has now first, as that is what vim puts there)
-function! s:Choices(all, now) abort
+" the choices of a blank as a list, the one it has now first, as that is what vim puts there
+function! s:Choose(col, all, now) abort
   let i = index(a:all, a:now)
-  return map(i > 0 ? a:all[i :] + a:all[: i - 1] : copy(a:all), '{"word": v:val, "dup": 1, "empty": 1}')
+  " (Tab takes one and goes on, also where another Tab of vimzip's sees to the lists)
+  inoremap <buffer> <expr> <silent> <Tab> vimzip#snippets#Tab(1)
+  inoremap <buffer> <expr> <silent> <S-Tab> vimzip#snippets#Tab(-1)
+  let s:keys = bufnr('')
+  call complete(a:col, map(i > 0 ? a:all[i :] + a:all[: i - 1] : copy(a:all), '{"word": v:val, "dup": 1, "empty": 1}'))
+endfunction
+function! s:Chosen() abort
+  if get(s:, 'keys', 0) == bufnr('')
+    silent! iunmap <buffer> <Tab>
+    silent! iunmap <buffer> <S-Tab>
+    let s:keys = 0
+  endif
 endfunction
 function! vimzip#snippets#Select() abort
   let &eventignore = s:ei
@@ -688,7 +701,7 @@ function! vimzip#snippets#Typing() abort
   let s:moving = 0
   call cursor(to)
   if !empty(choices)
-    call complete(from[1], s:Choices(choices, text))
+    call s:Choose(from[1], choices, text)
   endif
 endfunction
 function! vimzip#snippets#Stop() abort
