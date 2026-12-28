@@ -1,0 +1,575 @@
+" :Settings (Space ,): every setting of vimzip's in one window, as VSCode's settings page. A change
+" counts at once and is kept in ~/.config/vimzip/settings.vim, which is read after the vimrc (see
+" "settings" in the vimrc); r takes it out again.
+
+" [section, [[name, variable, kind, default, what it does, extra], ...]]
+" kind: 'switch', 'choice' (extra.of: [[value, shown], ...]), 'number' (extra.min, max, step), 'text';
+" extra.free: a value of one's own can be typed too; extra.later: when it counts, if not at once
+function! s:Table() abort
+  return [
+        \ ['Look', [
+        \   ['Status bar theme', 'g:vimzip_theme', 'choice', 'gray', 'The colors of the status bar. Your own go in ~/.config/vimzip/themes.', {'of': s:Same(VimzipThemes(1))}],
+        \   ['Code colors', 'g:vimzip_colors', 'choice', 'vimzip', "The color scheme: vimzip is VSCode's Dark+, the others are vim's own.", {'of': s:Same(uniq(sort(['vimzip'] + getcompletion('', 'color'))))}],
+        \   ['Tab bar', '&showtabline', 'switch', 2, 'The open files as tabs at the top.', {'vals': [0, 2]}],
+        \   ['Line numbers', '&number', 'switch', 1, 'The number of each line at its left.', {}],
+        \   ['Relative line numbers', '&relativenumber', 'switch', 0, 'How far each line is from the cursor, for keys such as 5j.', {}],
+        \   ['Highlight the current line', '&cursorline', 'switch', 1, 'The line the cursor is on stands out.', {}],
+        \   ['Word wrap', '&wrap', 'switch', 1, 'Long lines go on below; off, they are cut at the window edge.', {}],
+        \   ['Ruler at column', '&colorcolumn', 'text', '', 'A vertical line at this column, or several: 80,120.', {'empty': 'none', 'like': '^\d*\%(,\d\+\)*$', 'hint': 'a column, or several: 80,120'}],
+        \   ['Indent guides', 'g:vimzip_indent_guides', 'switch', 1, 'A thin line at each level of indentation.', {}],
+        \   ['Bracket colors', 'g:vimzip_bracket_colors', 'switch', 1, 'Brackets colored by how deep they are.', {}],
+        \   ['Sticky scroll', 'g:vimzip_sticky', 'switch', 1, 'The function or block you are in stays at the top while scrolling.', {}],
+        \   ['Mark the word under the cursor', 'g:vimzip_word_highlight', 'switch', 1, 'Wherever else it is in view.', {}],
+        \   ['Smooth scrolling', 'g:vimzip_smooth_scroll', 'switch', 1, 'The mouse wheel and the touchpad scroll in small steps.', {}],
+        \   ['Lines kept around the cursor', '&scrolloff', 'number', 5, 'Scrolling begins this many lines before the edge of the window.', {'min': 0, 'max': 99, 'step': 1}]]],
+        \ ['Editing', [
+        \   ['Auto save', 'g:vimzip_autosave', 'switch', 1, 'Files save themselves; off, only Ctrl+s and :w save (and a terminal that is cut off, so that nothing is lost).', {}],
+        \   ['Format on save', 'g:vimzip_format_on_save', 'choice', 'auto', "auto: when the project has its formatter's settings. always: whenever a formatter is installed.", {'of': [[0, 'never'], ['auto', 'auto'], [1, 'always']]}],
+        \   ['Close brackets and quotes', 'g:vimzip_autopairs', 'switch', 1, 'The closing one is typed with the opening one.', {}],
+        \   ['Indent width', '&shiftwidth', 'number', 4, 'For files that show no indentation of their own; the others keep theirs.', {'min': 1, 'max': 16, 'step': 1, 'with': '&tabstop'}],
+        \   ['Indent with spaces', '&expandtab', 'switch', 0, 'For files that show no indentation of their own; the others keep theirs.', {}],
+        \   ['Spell check', '&spell', 'switch', 0, 'English words not in the dictionary are marked (zg adds one, z= corrects it).', {}],
+        \   ['Search ignores case', '&ignorecase', 'switch', 1, 'For / and ? in a file.', {}],
+        \   ['Case counts once a capital is typed', '&smartcase', 'switch', 1, '/name finds Name as well, /Name only Name.', {}],
+        \   ['Mouse', '&mouse', 'switch', 'a', "Off, the terminal's own selection works without Shift.", {'vals': ['', 'a']}],
+        \   ['Space menu after (ms)', '&timeoutlen', 'number', 800, 'How long Space is held before the menu of its keys comes up.', {'min': 200, 'max': 5000, 'step': 100}]]],
+        \ ['Code', [
+        \   ['Check for problems', 'g:ale_enabled', 'switch', 1, 'Errors and warnings from the language servers and checkers.', {}],
+        \   ['Problem text beside the code', 'g:ale_virtualtext_cursor', 'choice', 'all', 'After each line with a problem, only the line the cursor is on, or nowhere.', {'of': [['disabled', 'off'], ['current', 'current line'], ['all', 'all lines']]}],
+        \   ['Popup under the mouse', '&balloonevalterm', 'switch', 1, 'The mouse resting on code shows its problem or documentation.', {}],
+        \   ['CMake include paths', 'g:vimzip_cmake', 'switch', 1, 'C/C++ projects are configured with CMake in the background, to find their headers.', {'later': 'for files opened from now on'}],
+        \   ['Build command', 'g:vimzip_build', 'text', '', 'What Space cb runs; empty, it is found from the project (CMake, make, cargo, npm...).', {'empty': 'automatic'}]]],
+        \ ['Language servers', s:Servers()],
+        \ ['Git and files', [
+        \   ['Line blame', 'g:vimzip_blame', 'switch', 1, 'Who last changed the line, faintly after its end (Space gb).', {}],
+        \   ['Change marks', 'g:vimzip_git_marks', 'switch', 1, 'Lines added, changed and deleted since the last commit, beside them and at the window edge.', {}],
+        \   ['Hidden files in the tree', 'g:NERDTreeShowHidden', 'switch', 1, 'Files whose name begins with a dot.', {}],
+        \   ['Reopen the last files', 'g:vimzip_session', 'switch', 1, 'vim . opens the files that were open there last time.', {'later': 'from the next start'}]]],
+        \ ['Pictures', [
+        \   ['How pictures are drawn', 'g:vimzip_images', 'choice', 'auto', 'auto asks the terminal. sixel and kitty are real pixels, octants and blocks are characters.', {'of': s:Same(['auto', 'sixel', 'kitty', 'octants', 'blocks']), 'later': 'for pictures opened from now on'}],
+        \   ['Cell size in pixels', 'g:vimzip_cell_pixels', 'text', [], 'Width x height of a character, such as 10x20, when pictures come out in the wrong size.', {'empty': 'automatic', 'like': '^\%(\d\+x\d\+\)\=$', 'hint': 'width x height: 10x20', 'later': 'for pictures opened from now on'}],
+        \   ['Web pictures in the Markdown preview', 'g:vimzip_md_web_images', 'switch', 1, 'Off, the preview downloads nothing.', {'later': 'for previews opened from now on'}]]],
+        \ ['vimzip', [
+        \   ['AI agent', 'g:vimzip_ai', 'choice', '', 'What Space a starts; auto takes the first one installed. e types another command.', {'of': [['', 'auto'], ['claude', 'claude'], ['codex', 'codex'], ['gemini', 'gemini'], ['aider', 'aider'], ['opencode', 'opencode']], 'free': 1, 'later': 'from the next agent started'}],
+        \   ['Updates', 'g:vimzip_update', 'choice', 'ask', 'ask says when a newer vimzip is out, auto downloads it too, never sends nothing.', {'of': [[0, 'never'], ['ask', 'ask'], ['auto', 'auto']]}],
+        \   ['Days between looks for an update', 'g:vimzip_update_days', 'number', 7, 'How often it looks on github.com.', {'min': 1, 'max': 365, 'step': 1}],
+        \   ['Light mode', 'g:vimzip_lite', 'choice', 'auto', 'Less work in the background; auto: under 2 CPUs or 1 GB of free memory.', {'of': [[0, 'off'], ['auto', 'auto'], [1, 'on']], 'later': 'from the next start'}]]],
+        \ ]
+endfunction
+function! s:Same(values) abort
+  return map(copy(a:values), '[v:val, v:val]')
+endfunction
+" a row for each language: off, on, or which server where several are installed
+function! s:Servers() abort
+  let rows = []
+  for l in VimzipLspList()
+    if l.state ==# 'missing'
+      call add(rows, [l.name, 'lsp:' . l.id, 'info', '', 'To get one: ' . l.server, {'shown': 'not installed'}])
+    else
+      let of = [[0, 'off']] + (len(l.servers) > 1 ? copy(l.servers) : [[1, l.server]])
+      let value = l.state ==# 'off' ? 0 : len(l.servers) > 1 ? l.linter : 1
+      call add(rows, [l.name, 'lsp:' . l.id, 'choice', 1, 'Errors, gd, K, completion and renaming from ' . l.server . '.', {'of': of, 'value': value}])
+    endif
+  endfor
+  return rows
+endfunction
+
+" ─── values ──────────────────────────────────────────────────────────────────────────────────────
+let s:file = expand('~/.config/vimzip/settings.vim')
+function! s:Read() abort
+  return filereadable(s:file) ? readfile(s:file) : ['" written by :Settings, read after the vimrc (which it wins over)']
+endfunction
+function! s:LineOf(lines, var) abort
+  return match(a:lines, '\C^let ' . a:var . ' = ')
+endfunction
+function! s:Kept(item) abort
+  return a:item.var =~# '^lsp:' ? VimzipLspKept(a:item.var[4 :]) : s:LineOf(s:lines, a:item.var) >= 0
+endfunction
+" a line of the file set, or taken out (no value given); 0 when it cannot be written
+function! s:Keep(var, ...) abort
+  let s:lines = s:Read()
+  let i = s:LineOf(s:lines, a:var)
+  if a:0
+    let line = 'let ' . a:var . ' = ' . string(a:1)
+    if i < 0
+      call add(s:lines, line)
+    else
+      let s:lines[i] = line
+    endif
+  elseif i >= 0
+    call remove(s:lines, i)
+  endif
+  try
+    call mkdir(fnamemodify(s:file, ':h'), 'p')
+    return writefile(s:lines, s:file) == 0
+  catch
+    return 0
+  endtry
+endfunction
+
+function! s:Value(item) abort
+  if a:item.var =~# '^lsp:'
+    return get(a:item.x, 'value', '')
+  elseif a:item.var ==# 'g:vimzip_colors'
+    return get(g:, 'colors_name', 'default')
+  endif
+  " (an option's global value: the tree's window, a Python file have their own)
+  let var = substitute(a:item.var, '^&', '\&g:', '')
+  return exists(var) ? eval(var) : a:item.default
+endfunction
+function! s:Shown(item) abort
+  if has_key(a:item.x, 'shown')
+    return a:item.x.shown
+  endif
+  let v = s:Value(a:item)
+  if a:item.kind ==# 'switch'
+    return s:On(a:item) ? 'on' : 'off'
+  elseif a:item.kind ==# 'choice'
+    let i = s:Index(a:item)
+    return i >= 0 ? a:item.x.of[i][1] : type(v) == v:t_string ? v : string(v)
+  endif
+  let v = type(v) == v:t_list ? join(v, 'x') : type(v) == v:t_string ? v : string(v)
+  return v ==# '' ? get(a:item.x, 'empty', '') : v
+endfunction
+function! s:On(item) abort
+  let v = s:Value(a:item)
+  return type(v) == v:t_string ? v !=# '' && v !=# '0' : !empty(v)
+endfunction
+function! s:Index(item) abort
+  let v = string(s:Value(a:item))
+  return indexof(a:item.x.of, {_, o -> string(o[0]) ==# v})
+endfunction
+
+" ─── changes ─────────────────────────────────────────────────────────────────────────────────────
+" the window's options (line numbers, wrap...): in every window with a file, and in the files open
+" in none as they are shown again (vim gives each its old ones back)
+let s:late = {}  " buffer: {option: value}
+function! s:EditWins() abort
+  return filter(map(getwininfo(), 'v:val.winid'), 'getbufvar(winbufnr(v:val), "&buftype") ==# "" && !has_key(getbufvar(winbufnr(v:val), ""), "vimzip_view")')
+endfunction
+function! s:SetOption(var, value) abort
+  let name = a:var[1 :]
+  if index(['number', 'relativenumber', 'cursorline', 'wrap', 'colorcolumn', 'spell'], name) >= 0
+    execute 'let &g:' . name '= a:value'
+    for w in s:EditWins()
+      call setwinvar(w, '&' . name, a:value)
+    endfor
+  elseif index(['shiftwidth', 'tabstop', 'expandtab'], name) >= 0
+    " (only where the file did not decide otherwise: looked at again after)
+    let old = eval('&g:' . name)
+    execute 'let &g:' . name '= a:value'
+    for b in getbufinfo({'bufloaded': 1})
+      if getbufvar(b.bufnr, '&buftype') ==# '' && getbufvar(b.bufnr, '&' . name) == old && !getbufvar(b.bufnr, '&softtabstop')
+        call setbufvar(b.bufnr, '&' . name, a:value)
+      endif
+    endfor
+    return
+  else
+    execute 'let' a:var '= a:value'
+    return
+  endif
+  for b in getbufinfo({'bufloaded': 1})
+    if empty(b.windows) && getbufvar(b.bufnr, '&buftype') ==# ''
+      let s:late[b.bufnr] = extend(get(s:late, b.bufnr, {}), {name : a:value})
+    endif
+  endfor
+endfunction
+function! s:Late(buf) abort
+  if has_key(s:late, a:buf)
+    for [name, value] in items(remove(s:late, a:buf))
+      execute 'let &l:' . name '= value'
+    endfor
+  endif
+endfunction
+augroup vimzip_settings
+  autocmd!
+  autocmd BufWinEnter * call s:Late(bufnr(''))
+augroup END
+
+" a variable or an option set now; no value: as it was before the settings file, or unset
+function! s:Set(var, ...) abort
+  if a:var[0] ==# '&'
+    call s:SetOption(a:var, a:1)
+  elseif a:0
+    execute 'unlet!' a:var
+    execute 'let' a:var '= a:1'
+  else
+    execute 'unlet!' a:var
+  endif
+endfunction
+function! s:Change(item, value) abort
+  let s:said = ''
+  try
+    if a:item.var =~# '^lsp:'
+      call VimzipLspKeep(a:item.var[4 :], a:value)
+    else
+      for var in [a:item.var] + (has_key(a:item.x, 'with') ? [a:item.x.with] : [])
+        " (what r goes back to: the vimrc's, or none)
+        if !has_key(g:vimzip_before, var)
+          let g:vimzip_before[var] = var[0] ==# '&' ? eval('&g:' . var[1 :]) : exists(var) ? eval(var) : v:null
+        endif
+        if var ==# 'g:vimzip_lite' && a:value is# 'auto'
+          call s:Set(var)
+          let ok = s:Keep(var)
+        else
+          call s:Set(var, a:value)
+          let ok = s:Keep(var, a:value)
+        endif
+        if !ok
+          let s:said = 'Not kept after closing vim: ' . fnamemodify(s:file, ':~') . ' cannot be written'
+        endif
+      endfor
+      call VimzipSettingChanged(a:item.var)
+    endif
+  catch
+    let s:said = substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', '')
+  endtry
+  call s:Load()
+endfunction
+function! s:Reset(item) abort
+  let s:said = ''
+  if !s:Kept(a:item)
+    let s:said = 'Not changed here'
+    return
+  endif
+  try
+    if a:item.var =~# '^lsp:'
+      call VimzipLspKeep(a:item.var[4 :], v:null)
+    else
+      for var in [a:item.var] + (has_key(a:item.x, 'with') ? [a:item.x.with] : [])
+        let old = get(g:vimzip_before, var, v:null)
+        if old isnot v:null
+          call s:Set(var, old)
+        elseif var[0] ==# '&'
+          call s:Set(var, a:item.default)
+        else
+          " (a plugin reads its own without asking whether it is set)
+          call call('s:Set', var =~# '^g:vimzip_' ? [var] : [var, a:item.default])
+        endif
+        if !s:Keep(var)
+          let s:said = fnamemodify(s:file, ':~') . ' cannot be written'
+        endif
+      endfor
+      call VimzipSettingChanged(a:item.var)
+    endif
+  catch
+    let s:said = substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', '')
+  endtry
+  call s:Load()
+endfunction
+
+" ─── the window ──────────────────────────────────────────────────────────────────────────────────
+function! s:Load() abort
+  let s:lines = s:Read()
+  let s:items = []
+  for [section, rows] in s:Table()
+    for [name, var, kind, default, what, x] in rows
+      call add(s:items, {'section': section, 'name': name, 'var': var, 'kind': kind, 'default': default, 'what': what, 'x': x})
+    endfor
+  endfor
+  call s:Match()
+endfunction
+" the rows shown: a section's name (a string), or a setting
+function! s:Match() abort
+  let [s:rows, section] = [[], '']
+  for item in s:items
+    if s:query !=# '' && stridx(tolower(join([item.section, item.name, item.what, item.var])), tolower(s:query)) < 0
+      continue
+    endif
+    if item.section !=# section
+      let section = item.section
+      call add(s:rows, section)
+    endif
+    call add(s:rows, item)
+  endfor
+  let s:at = max([0, min([s:at, len(s:rows) - 1])])
+  if !empty(s:rows) && type(s:rows[s:at]) == v:t_string
+    let s:at += 1
+  endif
+endfunction
+function! s:Item() abort
+  return empty(s:rows) ? {} : s:rows[s:at]
+endfunction
+
+function! vimzip#settings#show(...) abort
+  highlight default link VimzipSetSection Title
+  highlight default link VimzipSetRow VimzipPeekLine
+  highlight default link VimzipSetOn VimzipRulerAdd
+  highlight default link VimzipSetOff VimzipBlame
+  highlight default link VimzipSetValue Identifier
+  highlight default link VimzipSetChanged Special
+  highlight default link VimzipSetError WarningMsg
+  for name in ['Section', 'On', 'Off', 'Value', 'Changed', 'Error', 'Row']
+    if empty(prop_type_get('vimzip_set_' . name))
+      call prop_type_add('vimzip_set_' . name, {'highlight': 'VimzipSet' . name, 'priority': name ==# 'Row' ? 5 : 10, 'combine': 1})
+    endif
+  endfor
+  if get(s:, 'id', 0)
+    call popup_close(s:id)
+  endif
+  let [s:query, s:mode, s:typed, s:said, s:top] = [a:0 ? a:1 : '', '', '', '', 0]
+  let s:at = s:query ==# '' ? get(s:, 'at', 0) : 0
+  call s:Load()
+  let s:id = popup_create('', {'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
+        \ 'padding': [0, 1, 0, 1], 'filter': function('s:Filter'), 'mapping': 0, 'wrap': 0, 'zindex': 300,
+        \ 'highlight': 'Normal', 'callback': {-> execute('let s:id = 0')}})
+  call s:Render()
+endfunction
+
+function! s:Cut(text, w) abort
+  if strdisplaywidth(a:text) <= a:w
+    return a:text
+  endif
+  let text = strcharpart(a:text, 0, a:w)
+  while strdisplaywidth(text) > a:w - 1
+    let text = strcharpart(text, 0, strchars(text) - 1)
+  endwhile
+  return text . '…'
+endfunction
+function! s:Pad(text, w) abort
+  let text = s:Cut(a:text, a:w)
+  return text . repeat(' ', a:w - strdisplaywidth(text))
+endfunction
+" words in two lines of at most w cells
+function! s:Two(text, w) abort
+  let lines = ['']
+  for word in split(a:text, ' ')
+    if strdisplaywidth(lines[-1] . ' ' . word) > a:w && len(lines) < 2 && lines[0] !=# ''
+      call add(lines, word)
+    else
+      let lines[-1] .= (lines[-1] ==# '' ? '' : ' ') . word
+    endif
+  endfor
+  return map((lines + [''])[: 1], 's:Cut(v:val, a:w)')
+endfunction
+
+function! s:Render() abort
+  let width = max([10, min([78, &columns - 6])])
+  let s:namew = max([4, min([42, width - (width < 40 ? 9 : 16)])])
+  let s:height = max([1, min([26, &lines - 9])])
+  " (the section's name stays in view above its first setting)
+  let s:top = min([s:top, s:at - (s:at > 0 && type(s:rows[s:at - 1]) == v:t_string)])
+  let s:top = max([0, s:top, s:at - s:height + 1])
+  let s:top = min([s:top, max([0, len(s:rows) - s:height])])
+  let text = []
+  for i in range(s:top, s:top + s:height - 1)
+    if i >= len(s:rows)
+      call add(text, {'text': !i ? s:Pad('No setting contains "' . s:query . '"', width) : ''})
+      continue
+    endif
+    let row = s:rows[i]
+    if type(row) == v:t_string
+      call add(text, {'text': s:Cut(row, width), 'props': [{'col': 1, 'length': strlen(row), 'type': 'vimzip_set_Section'}]})
+      continue
+    endif
+    let mark = s:Kept(row) ? '●' : ' '
+    let name = mark . ' ' . s:Pad(row.name, s:namew - 2) . ' '
+    let typing = i == s:at && s:mode ==# 'value'
+    let shown = typing ? s:typed . '_' : s:Shown(row)
+    if i == s:at && !typing && index(['choice', 'number'], row.kind) >= 0
+      let shown = '‹ ' . shown . ' ›'
+    endif
+    let shown = s:Cut(shown, width - s:namew - 1)
+    let kind = typing ? 'Value' : row.kind ==# 'info' || s:Shown(row) =~# '^\%(off\|never\|none\)$' ? 'Off' : s:Shown(row) ==# 'on' ? 'On' : 'Value'
+    let props = [{'col': 1, 'length': strlen(mark), 'type': 'vimzip_set_Changed'},
+          \ {'col': strlen(name) + 1, 'length': strlen(shown), 'type': 'vimzip_set_' . kind}]
+    let line = s:Pad(name . shown, width)
+    if i == s:at
+      call add(props, {'col': 1, 'length': strlen(line), 'type': 'vimzip_set_Row'})
+    endif
+    call add(text, {'text': line, 'props': props})
+  endfor
+  " the one the cursor is on, in words
+  let item = s:Item()
+  let rule = repeat('─', width)
+  call add(text, {'text': rule, 'props': [{'col': 1, 'length': strlen(rule), 'type': 'vimzip_set_Off'}]})
+  let about = empty(item) ? ['', ''] : s:Two(item.what . (has_key(item.x, 'later') ? ' Counts ' . item.x.later . '.' : ''), width)
+  let var = empty(item) || item.var =~# '^lsp:' ? '' : item.var . (s:Kept(item) ? '  (changed here, r takes it back)' : '')
+  let last = s:said !=# '' ? s:said : var
+  for l in about
+    call add(text, {'text': l})
+  endfor
+  let last = s:Cut(last, width)
+  call add(text, {'text': last, 'props': [{'col': 1, 'length': strlen(last), 'type': 'vimzip_set_' . (s:said !=# '' ? 'Error' : 'Off')}]})
+  call popup_settext(s:id, text)
+  call popup_setoptions(s:id, {'title': s:Cut(s:Title(), width), 'minwidth': width, 'maxwidth': width,
+        \ 'minheight': len(text), 'maxheight': len(text)})
+endfunction
+function! s:Title() abort
+  if s:mode ==# 'value'
+    return ' Settings   Enter keep   Esc cancel   Ctrl+u clear '
+  elseif s:mode ==# 'search'
+    return ' Search: ' . s:query . '_   Enter keep   Esc all '
+  endif
+  return s:query !=# '' ? ' Search: ' . s:query . '   / again   Esc all   q close '
+        \ : ' Settings   Enter change   ‹ › h l   / search   Tab section   q close '
+endfunction
+
+" ─── keys ────────────────────────────────────────────────────────────────────────────────────────
+function! s:Move(n) abort
+  if empty(s:rows)
+    return
+  endif
+  let to = max([0, min([len(s:rows) - 1, s:at + a:n])])
+  if type(s:rows[to]) == v:t_string
+    let to += a:n < 0 && to > 0 ? -1 : 1
+  endif
+  let [s:at, s:said] = [to, '']
+endfunction
+function! s:Section(step) abort
+  let heads = filter(range(len(s:rows)), 'type(s:rows[v:val]) == v:t_string')
+  if empty(heads)
+    return
+  endif
+  let here = indexof(copy(heads), {_, h -> h > s:at})
+  let here = (here < 0 ? len(heads) : here) - 1
+  let to = heads[(here + a:step + len(heads)) % len(heads)]
+  " (shown from its name on)
+  let [s:at, s:top, s:said] = [to + 1, to, '']
+endfunction
+function! s:Step(item, by) abort
+  if a:item.kind ==# 'switch'
+    call s:Change(a:item, get(a:item.x, 'vals', [0, 1])[!s:On(a:item)])
+  elseif a:item.kind ==# 'choice'
+    let n = len(a:item.x.of)
+    let i = s:Index(a:item)
+    call s:Change(a:item, a:item.x.of[i < 0 ? 0 : (i + a:by + n) % n][0])
+  elseif a:item.kind ==# 'number'
+    let v = s:Value(a:item) + a:by * a:item.x.step
+    call s:Change(a:item, max([a:item.x.min, min([a:item.x.max, v])]))
+  elseif a:item.kind ==# 'info'
+    let s:said = 'No language server installed for it'
+  endif
+endfunction
+function! s:Type(item) abort
+  if index(['text', 'number'], a:item.kind) < 0 && !get(a:item.x, 'free', 0)
+    let s:said = 'Nothing to type here: Enter changes it'
+    return
+  endif
+  let v = s:Value(a:item)
+  let [s:mode, s:said] = ['value', '']
+  let s:typed = type(v) == v:t_list ? join(v, 'x') : type(v) == v:t_string ? v : string(v)
+endfunction
+function! s:Typed(item) abort
+  let text = trim(s:typed)
+  if a:item.kind ==# 'number'
+    if text !~# '^\d\{1,6}$' || text < a:item.x.min || text > a:item.x.max
+      let s:said = 'A number from ' . a:item.x.min . ' to ' . a:item.x.max
+      return
+    endif
+    let text = str2nr(text)
+  elseif text !~# get(a:item.x, 'like', '')
+    let s:said = 'Not understood; ' . a:item.x.hint
+    return
+  elseif type(a:item.default) == v:t_list
+    let text = map(split(text, 'x'), 'str2nr(v:val)')
+  endif
+  let s:mode = ''
+  call s:Change(a:item, text)
+endfunction
+" a key typed into the search or a value: [the text, whether the key was one of typing]
+function! s:Input(text, key) abort
+  if a:key ==# "\<BS>" || a:key ==# "\<C-h>"
+    return [strcharpart(a:text, 0, strchars(a:text) - 1), 1]
+  elseif a:key ==# "\<C-u>"
+    return ['', 1]
+  elseif a:key ==# "\<C-w>"
+    return [substitute(a:text, '\S*\s*$', '', ''), 1]
+  elseif a:key[0] !=# "\x80" && a:key =~# '^\p\+$'
+    return [a:text . a:key, 1]
+  endif
+  return [a:text, 0]
+endfunction
+
+function! s:Filter(id, key) abort
+  " (vim's own events: the cursor resting, the mouse moving)
+  if index(["\<CursorHold>", "\<MouseMove>", "\<Ignore>", "\<FocusGained>", "\<FocusLost>"], a:key) >= 0
+    return 0
+  endif
+  let item = s:Item()
+  if a:key ==# "\<LeftMouse>"
+    let s:mode = ''  " (a click elsewhere drops the value being typed, and keeps the search)
+  endif
+  if s:mode !=# ''
+    let search = s:mode ==# 'search'
+    if a:key ==# "\<CR>"
+      if search
+        let s:mode = ''
+      else
+        call s:Typed(item)
+      endif
+    elseif a:key ==# "\<Esc>" || a:key ==# "\<C-c>"
+      let [s:mode, s:said, s:query] = ['', '', search ? '' : s:query]
+      call s:Match()
+    elseif search
+      let [s:query, changed] = s:Input(s:query, a:key)
+      if changed
+        let [s:at, s:top] = [0, 0]
+        call s:Match()
+      endif
+    else
+      let s:typed = s:Input(s:typed, a:key)[0]
+    endif
+    call s:Render()
+    return 1
+  endif
+  let moves = {'j': 1, "\<Down>": 1, "\<C-n>": 1, "\<ScrollWheelDown>": 3, 'k': -1, "\<Up>": -1, "\<C-p>": -1, "\<ScrollWheelUp>": -3,
+        \ "\<C-d>": s:height / 2, "\<C-u>": -s:height / 2, "\<C-f>": s:height, "\<PageDown>": s:height,
+        \ "\<C-b>": -s:height, "\<PageUp>": -s:height, 'g': -9999, "\<Home>": -9999, 'G': 9999, "\<End>": 9999}
+  if a:key ==# "\<Esc>" && s:query !=# ''
+    let s:query = ''
+    call s:Match()
+  elseif index(['q', 'x', "\<Esc>", "\<C-c>"], a:key) >= 0
+    call popup_close(a:id)
+    return 1
+  elseif a:key ==# ':'
+    call popup_close(a:id)
+    return 0
+  elseif has_key(moves, a:key)
+    call s:Move(moves[a:key])
+  elseif a:key ==# "\<Tab>" || a:key ==# "\<S-Tab>"
+    call s:Section(a:key ==# "\<Tab>" ? 1 : -1)
+  elseif a:key ==# '/'
+    let [s:mode, s:query, s:said, s:at, s:top] = ['search', '', '', 0, 0]
+    call s:Match()
+  elseif a:key ==# "\<LeftMouse>"
+    let m = getmousepos()
+    if m.winid != a:id
+      call popup_close(a:id)
+      return 1
+    endif
+    let i = s:top + m.winrow - 2
+    if m.winrow >= 2 && m.winrow <= s:height + 1 && i < len(s:rows) && type(s:rows[i]) != v:t_string
+      let [s:at, s:said] = [i, '']
+      " (on the value: changed; on the name: only picked)
+      if m.wincol > s:namew + 2
+        call s:Enter(s:rows[i])
+      endif
+    endif
+  elseif empty(item)
+    return 1
+  elseif a:key ==# "\<CR>" || a:key ==# ' '
+    call s:Enter(item)
+  elseif a:key ==# 'l' || a:key ==# "\<Right>" || a:key ==# 'h' || a:key ==# "\<Left>"
+    if item.kind ==# 'text'
+      call s:Type(item)
+    else
+      call s:Step(item, a:key ==# 'l' || a:key ==# "\<Right>" ? 1 : -1)
+    endif
+  elseif a:key ==# 'e'
+    call s:Type(item)
+  elseif a:key ==# 'r'
+    call s:Reset(item)
+  endif
+  if s:id
+    call s:Render()
+  endif
+  return 1
+endfunction
+function! s:Enter(item) abort
+  if index(['text', 'number'], a:item.kind) >= 0
+    call s:Type(a:item)
+  else
+    call s:Step(a:item, 1)
+  endif
+endfunction

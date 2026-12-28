@@ -816,6 +816,10 @@ function! s:AutoSave(...) abort
     return
   endif
   call s:CwdBack()
+  " (g:vimzip_autosave = 0: only Ctrl+s and :w save, and a terminal cut off)
+  if !get(g:, 'vimzip_autosave', 1) && !exists('s:cutting')
+    return
+  endif
   if &modified && &buftype ==# '' && (getcwd() ==# '' || isdirectory(expand('%:p')))
     " (its folder deleted: not made again unasked; or a folder of its name there now)
     let f = getbufinfo('%')[0].name
@@ -952,6 +956,7 @@ endfunction
 " the terminal closed, an SSH connection cut: what was typed in the last second, not saved yet, was lost,
 " and every window's column (patches/vim: vim has let go of the texts by VimLeavePre)
 function! s:CutOff() abort
+  let s:cutting = 1
   for b in getbufinfo({'bufmodified': 1})
     if b.bufnr == bufnr('')
       silent! call s:AutoSave(1)
@@ -1309,7 +1314,7 @@ function! VimzipThemes(...) abort
   let names = uniq(sort(map(files, 'fnamemodify(v:val, ":t:r")')))
   return a:0 == 3 ? filter(names, 'stridx(v:val, a:1) == 0') : names
 endfunction
-" :Theme lists themes, :Theme nord switches (keep it with let g:vimzip_theme in ~/.config/vimzip/vimrc)
+" :Theme lists themes, :Theme nord tries one (:Settings keeps it)
 function! s:Theme(name) abort
   if empty(a:name)
     call s:Say('Now ' . get(g:, 'vimzip_theme', 'gray') . '. :Theme <name>: ' . join(VimzipThemes(1), '  '))
@@ -2263,6 +2268,45 @@ augroup vimzip_lsp
   " started while the tree or a list was in front printed "No matching autocommands")
   autocmd User ALELSPStarted :
 augroup END
+" for :Settings: each language with its state, and the servers installed for it ([ALE linter, program])
+function! VimzipLspList() abort
+  let list = []
+  for lang in s:servers
+    let [state, server, linter] = s:LspState(lang)
+    " (TypeScript's is chosen by the version installed)
+    let servers = lang[0] ==# 'typescript' ? [] : map(filter(copy(lang[3]), 's:Installed(v:val[1])'), 'v:val[0 : 1]')
+    call add(list, {'id': lang[0], 'name': lang[1], 'state': state, 'server': server, 'linter': linter, 'servers': servers})
+  endfor
+  return list
+endfunction
+function! VimzipLspKept(id) abort
+  return has_key(s:LspSaved(), a:id)
+endfunction
+" a choice kept (0, 1, a server's name, or v:null: none) and its open files checked again
+function! VimzipLspKeep(id, value) abort
+  let lang = filter(copy(s:servers), 'v:val[0] ==# a:id')[0]
+  let before = s:LspState(lang)
+  let saved = s:LspSaved()
+  if a:value is v:null
+    silent! call remove(saved, a:id)
+  else
+    let saved[a:id] = a:value
+  endif
+  call mkdir(fnamemodify(s:lsp_file, ':h'), 'p')
+  call writefile([json_encode(saved)], s:lsp_file)
+  call s:LspSetup()
+  call ale#lsp#Again()
+  let after = s:LspState(lang)
+  if before[2] !=# '' && (after[0] !=# 'on' || after[2] !=# before[2])
+    execute 'silent! ALEStopLSP!' before[2]
+  endif
+  for b in getbufinfo({'bufloaded': 1})
+    if index(lang[2], getbufvar(b.bufnr, '&filetype')) >= 0
+      call s:LspOmni(b.bufnr)
+      silent! call ale#Queue(0, 'lint_file', b.bufnr)
+    endif
+  endfor
+endfunction
 " :Lsp {language} [on|off]: switch a server (no argument: the list); its open files are checked again
 function! s:LspSet(id, ...) abort
   let lang = get(filter(copy(s:servers), 'v:val[0] ==# a:id'), 0, [])
@@ -2281,21 +2325,7 @@ function! s:LspSet(id, ...) abort
     return
   endif
   let on = a:0 ? a:1 =~? '^\(on\|1\)$' : state !=# 'on'
-  let saved = s:LspSaved()
-  let saved[a:id] = on ? 1 : 0
-  call mkdir(fnamemodify(s:lsp_file, ':h'), 'p')
-  call writefile([json_encode(saved)], s:lsp_file)
-  call s:LspSetup()
-  call ale#lsp#Again()
-  if !on && linter !=# ''
-    execute 'silent! ALEStopLSP!' linter
-  endif
-  for b in getbufinfo({'bufloaded': 1})
-    if index(lang[2], getbufvar(b.bufnr, '&filetype')) >= 0
-      call s:LspOmni(b.bufnr)
-      silent! call ale#Queue(0, 'lint_file', b.bufnr)
-    endif
-  endfor
+  call VimzipLspKeep(a:id, on ? 1 : 0)
   echo lang[1] . ': ' . (state ==# 'missing' ? 'stays off when a language server is installed' : server . (on ? ' on' : ' off'))
 endfunction
 " (q closes these too, as the other panels: vim's own menus know only Esc and x)
@@ -2372,6 +2402,9 @@ let g:gitgutter_enabled = 0
 " read as empty, so each diff is the whole file (30 big files froze vim for 4 s). Diff the visible
 " ones; the rest are diffed when shown.
 function! s:GitGutterOn() abort
+  if !get(g:, 'vimzip_git_marks', 1)
+    return
+  endif
   for b in getbufinfo({'buflisted': 1})
     call gitgutter#utility#setbufvar(b.bufnr, 'enabled', !has_key(b.variables, 'vimzip_view'))
   endfor
@@ -4170,7 +4203,7 @@ function! s:NotSaved(b, ...) abort
   else
     let bad = s:NotInEncoding(a:b)
     call s:Say(fnamemodify(name, ':t') . ': changes not saved ('
-          \ . (bad ==# '' ? ':w to retry, ' : bad . ': Ctrl+s saves it as UTF-8, ') . drop . ' to discard)', 'ErrorMsg')
+          \ . (bad ==# '' ? get(g:, 'vimzip_autosave', 1) ? ':w to retry, ' : 'Ctrl+s to save, ' : bad . ': Ctrl+s saves it as UTF-8, ') . drop . ' to discard)', 'ErrorMsg')
   endif
 endfunction
 " close a tab (buffer): every window showing it shows another tab first, or one empty tab, since
@@ -4344,7 +4377,8 @@ function! s:ToggleAi() abort
     call s:Layout()
     return
   endif
-  let cmd = get(g:, 'vimzip_ai', $VIMZIP_AI)
+  let cmd = get(g:, 'vimzip_ai', '')
+  let cmd = cmd ==# '' ? $VIMZIP_AI : cmd
   if cmd ==# ''
     let cmd = get(filter(['claude', 'codex', 'gemini', 'aider', 'opencode'], 'executable(v:val)'), 0, '')
   endif
@@ -4981,7 +5015,7 @@ function! s:Start() abort
   execute 'cd' fnameescape(argv(0))
   silent! argdelete *
   let s:session = s:SessionFile()
-  if filereadable(s:session) || !empty(glob(escape(s:session, '[]*?{}\') . '.*.open', 1))
+  if get(g:, 'vimzip_session', 1) && (filereadable(s:session) || !empty(glob(escape(s:session, '[]*?{}\') . '.*.open', 1)))
     " (lightline worked out its colors again after a session loaded: 7 ms, for colors that had not
     " changed)
     silent! autocmd! lightline SessionLoadPost
@@ -9820,6 +9854,10 @@ nnoremap <silent> <leader>gu :<C-u>call <SID>Hunk('GitGutterUndoHunk')<CR>
 nmap <silent> <expr> ]c &diff ? ']c' : '<Plug>(GitGutterNextHunk)'
 nmap <silent> <expr> [c &diff ? '[c' : '<Plug>(GitGutterPrevHunk)'
 
+" Space , (VSCode's Ctrl+,): every setting in one window (autoload/vimzip/settings.vim)
+command! -nargs=? Settings call vimzip#settings#show(<f-args>)
+nnoremap <silent> <leader>, :<C-u>call vimzip#settings#show()<CR>
+nnoremap <silent> <C-,> :<C-u>call vimzip#settings#show()<CR>
 " Space ?: every key on one page (autoload/vimzip/keys.vim)
 nnoremap <silent> <leader>? :<C-u>call vimzip#keys#show()<CR>
 " F1 (vim's opens its own manual): the keys too
@@ -10227,9 +10265,85 @@ if filereadable(s:spell_dir . '/words.utf-8.add')
 endif
 if filereadable(expand('~/.config/vimzip/vimrc'))
   execute 'source' fnameescape(expand('~/.config/vimzip/vimrc'))
-  if &showtabline != 2 && !s:tabline_due
-    let g:lightline#bufferline#min_buffer_count = 0  " (it set the tab line back to 2)
+endif
+" what :Settings keeps, after the vimrc: chosen last, it wins. What each was before is remembered, to
+" go back to (when this file is read again in a running vim too)
+let g:vimzip_before = get(g:, 'vimzip_before', {})
+let s:colors_before = get(s:, 'colors_before', get(g:, 'colors_name', 'vimzip'))
+function! s:Settings(file) abort
+  for line in filereadable(a:file) ? readfile(a:file) : []
+    let [_, var, value; _] = matchlist(line, '^let \(g:\h\w*\|&\l\+\) = \(.*\)$') + ['', '', '']
+    if var ==# '' || var[0] ==# '&' && !exists(var)
+      continue
+    endif
+    if !has_key(g:vimzip_before, var)
+      let g:vimzip_before[var] = exists(var) ? eval(var) : v:null
+    endif
+    try
+      execute 'let' var '=' value
+    catch
+      let s:bad_setting = var
+    endtry
+  endfor
+  if has_key(g:vimzip_before, 'g:vimzip_colors') && get(g:, 'vimzip_colors', '') !=# get(g:, 'colors_name', '')
+    execute 'silent! colorscheme' get(g:, 'vimzip_colors', s:colors_before)
   endif
+endfunction
+call s:Settings(expand('~/.config/vimzip/settings.vim'))
+if exists('s:bad_setting')
+  autocmd VimEnter * ++once call timer_start(300, {-> s:Say('Not understood in ~/.config/vimzip/settings.vim: ' . s:bad_setting, 'WarningMsg')})
+endif
+" a setting changed in the window: what is on the screen follows
+function! VimzipSettingChanged(var) abort
+  let wins = filter(map(getwininfo(), 'v:val.winid'), 'getbufvar(winbufnr(v:val), "&buftype") ==# ""')
+  if a:var ==# 'g:vimzip_theme'
+    call s:Highlights()
+    redrawstatus!
+  elseif a:var ==# 'g:vimzip_colors'
+    execute 'colorscheme' get(g:, 'vimzip_colors', s:colors_before)
+  elseif a:var ==# 'g:vimzip_blame'
+    call s:Blame()
+  elseif a:var ==# 'g:vimzip_indent_guides'
+    for w in wins
+      call win_execute(w, 'call s:Guides()')
+    endfor
+  elseif a:var =~# '^\%(g:vimzip_bracket_colors\|g:vimzip_sticky\|&number\|&relativenumber\|&wrap\)$'
+    call s:ViewLater(wins)
+  elseif a:var ==# 'g:vimzip_word_highlight'
+    for w in wins
+      call win_execute(w, 'call s:WordUnmark()')
+    endfor
+    call s:WordMark()
+  elseif a:var =~# '^&\%(shiftwidth\|expandtab\)$'
+    for w in wins
+      call win_execute(w, 'call s:IndentAgain() | call s:Guides()')
+    endfor
+  elseif a:var ==# 'g:vimzip_autosave' && get(g:, 'vimzip_autosave', 1)
+    call s:SaveSoon()
+  elseif a:var ==# 'g:vimzip_git_marks' && exists('g:loaded_gitgutter')
+    if get(g:, 'vimzip_git_marks', 1)
+      call s:GitGutterOn()
+    else
+      call gitgutter#disable()
+    endif
+    call s:RulerLater()
+  elseif a:var ==# 'g:NERDTreeShowHidden'
+    for w in filter(map(getwininfo(), 'v:val.winid'), 'has_key(getbufvar(winbufnr(v:val), ""), "NERDTree")')
+      call win_execute(w, 'call b:NERDTree.ui.setShowHidden(g:NERDTreeShowHidden) | call b:NERDTree.render()')
+    endfor
+  elseif a:var ==# 'g:ale_enabled' && exists('g:loaded_ale')
+    let g:ale_enabled = !g:ale_enabled
+    call ale#toggle#Toggle()
+  elseif a:var ==# 'g:ale_virtualtext_cursor' && exists('g:loaded_ale')
+    call ale#events#Init()
+    for b in uniq(sort(map(wins, 'winbufnr(v:val)'), 'n'))
+      call ale#virtualtext#Clear(b)
+      call ale#Queue(0, 'lint_file', b)
+    endfor
+  endif
+endfunction
+if &showtabline != 2 && !s:tabline_due
+  let g:lightline#bufferline#min_buffer_count = 0  " (it set the tab line back to 2)
 endif
 " termdebug's commands until it is loaded (see "termdebug" above), unless the vimrc loaded it
 if exists(':Termdebug') != 2
@@ -10251,7 +10365,7 @@ function! s:Light() abort
     return
   endif
   set updatetime=1000
-  if g:vimzip_blame == s:blame_default
+  if g:vimzip_blame == s:blame_default && !has_key(g:vimzip_before, 'g:vimzip_blame')
     let g:vimzip_blame = 0
   endif
   let g:ale_lint_on_enter = 0
@@ -10317,7 +10431,7 @@ function! s:Info() abort
     endif
   endif
   if s:lite
-    echo 'g:vimzip_lite = 0 in ~/.config/vimzip/vimrc turns light mode off'
+    echo 'Space , (Light mode) turns it off'
   endif
 endfunction
 command! -bar UndoRename call ale#code_action#UndoRename(function('s:QuietWrite'))
