@@ -1,0 +1,1050 @@
+# Colors for the languages vim has a file type for (or files.vim gives one) but no syntax file: read by colors.vim.
+# c comments, s strings, f flags, k keywords, t types, l constants. Flags: T a Capital is a type, A @name, S :symbol,
+# K name: or name = first in a line, P #name lines, $ $name, M strings over lines, I any case, - names with a dash, H within HTML
+elixir
+ c #
+ s """ ''' " '
+ f T A S #{ M ?
+ k def defp defmodule defmacro defmacrop defstruct defprotocol defimpl defdelegate defguard defguardp defexception defoverridable do end fn if else unless cond case when with for receive after try rescue catch raise reraise throw quote unquote unquote_splicing import require alias use and or not in super
+ l nil true false __MODULE__ __DIR__ __ENV__ __CALLER__
+crystal
+ c #
+ s " c `
+ f T A S #{ M
+ k abstract alias annotation as asm begin break case class def do else elsif end ensure enum extend for fun if in include instance_sizeof is_a? lib loop macro module next of offsetof out pointerof private protected require rescue responds_to? return select sizeof struct super then type typeof union uninitialized unless until verbatim when while with yield getter setter property record raise puts
+ l nil true false self
+nim
+ c #[ #
+ s """ " c
+ f T
+ k addr and as asm bind block break case cast concept const continue converter defer discard distinct div do elif else end enum except export finally for from func if import in include interface is isnot iterator let macro method mixin mod nil not notin object of or out proc ptr raise ref return shl shr static template try tuple type using var when while xor yield echo
+ t int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 float float32 float64 bool char string cstring seq array set openArray varargs auto any void range
+ l true false nil result
+vala
+ c // /*
+ s """ " c
+ f T A P
+ k abstract as async base break case catch class const construct continue default delegate delete do dynamic else ensures enum errordomain extern finally for foreach get global if in inline interface internal is lock namespace new out override owned params private protected public ref requires return set signal sizeof static struct switch this throw throws try typeof unowned using value var virtual volatile weak while yield
+ t bool char uchar unichar int uint short ushort long ulong int8 int16 int32 int64 uint8 uint16 uint32 uint64 size_t ssize_t float double string void
+ l true false null
+haxe
+ c // /*
+ s " '
+ f T A P M ${
+ k abstract break case cast catch class continue default do dynamic else enum extends extern final for from function if implements import in inline interface macro new operator overload override package private public return static super switch this throw to try typedef untyped using var while trace
+ l true false null
+puppet
+ c #
+ s " '
+ f T $ ${ M
+ k and application attr case class consumes default define else elsif environment false function if import in inherits node or private produces site tag true type undef unless notify include require contain realize fail each map filter
+ t file package service exec user group cron mount notify augeas
+ l true false undef present absent running stopped latest installed directory link
+gomod
+ c //
+ s " `
+ k module go require replace exclude retract toolchain godebug tool ignore
+gowork
+ c //
+ s " `
+ k go use replace toolchain godebug
+gosum
+ k go.mod
+solution
+ c #
+ s "
+ k Project EndProject Global EndGlobal GlobalSection EndGlobalSection ProjectSection EndProjectSection VisualStudioVersion MinimumVisualStudioVersion
+ l preSolution postSolution preProject postProject
+prisma
+ c //
+ s "
+ f T A
+ k datasource generator model enum type view
+ t String Boolean Int BigInt Float Decimal DateTime Json Bytes Unsupported
+ l true false null
+cue
+ c //
+ s """ ''' " '
+ f K A \(
+ k package import for in if let
+ t string bytes bool int float number uint uint8 uint16 uint32 uint64 int8 int16 int32 int64 float32 float64 rune
+ l true false null
+wgsl
+ c // /*
+ s "
+ f A
+ k alias break case const const_assert continue continuing default diagnostic discard else enable fn for if let loop override requires return struct switch var while
+ t bool f16 f32 i32 u32 vec2 vec3 vec4 vec2f vec3f vec4f vec2i vec3i vec4i vec2u vec3u vec4u vec2h vec3h vec4h mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 mat2x2f mat3x3f mat4x4f array atomic ptr sampler sampler_comparison texture_1d texture_2d texture_2d_array texture_3d texture_cube texture_cube_array texture_multisampled_2d texture_storage_2d texture_depth_2d function private workgroup uniform storage read write read_write
+ l true false
+bicep
+ c // /*
+ s ''' '
+ f A ${ K
+ k targetScope param var resource module output existing for in if import extension using type func metadata provider with as assert
+ t string int bool object array any
+ l true false null
+bicep-params
+ c // /*
+ s ''' '
+ f ${
+ k using param var import extends
+ l true false null
+coffee
+ c ### #
+ s """ ''' " '
+ f T A #{ M K
+ k and break by catch class continue debugger delete do else extends finally for if import export from in instanceof is isnt loop new not of or own return super switch then throw try typeof unless until when while yield await async default
+ l true false null undefined yes no on off this NaN Infinity
+applescript
+ c -- # (*
+ s "
+ f I M
+ k about above after against and apart from around as aside at back before beginning behind below beneath beside between but by considering contain contains contents continue copy div does eighth else end equal equals error every exit fifth first for fourth front get given global if ignoring in instead into is it its last local me middle mod my ninth not of on onto or out over prop property put ref reference repeat return returning script second set seventh since sixth some tell tenth that the then third through thru timeout times to transaction try until where while whose with without activate launch quit run delay display dialog alert notification
+ t text string number integer real boolean list record date application file folder alias window document POSIX path
+ l true false missing value pi result space tab linefeed quote yes no ask
+brighterscript
+ c '
+ s " `
+ f I A P ${
+ k and as class const continue dim each else elseif end endif endfor endfunction endsub endwhile enum exit extends for function goto if import in interface library mod namespace new next not or override print private protected public return step stop sub super then throw to try catch while
+ t boolean dynamic float double integer longinteger object string void
+ l true false invalid m
+brightscript
+ c '
+ s "
+ f I P
+ k and as dim each else elseif end endif endfor endfunction endsub endwhile exit for function goto if in library mod next not or print rem return step stop sub then to try catch throw while
+ t boolean dynamic float double integer longinteger object string void
+ l true false invalid m
+blueprint
+ c // /*
+ s " '
+ f T K
+ k using template styles bind bidirectional inverted sync create no after default internal swapped object menu section submenu item accessibility layout responses strings items marks mime patterns suffixes setters condition
+ l true false null
+bp
+ c // /*
+ s "
+ f K
+ l true false
+c3
+ c // /*
+ s " ` c
+ f T A $ P
+ k alias asm assert attrdef bitstruct break case catch const continue def default defer distinct do else enum extern fault faultdef fn for foreach foreach_r if import inline interface lengthof macro module nextcase return static struct switch tlocal try typedef union var while
+ t void bool char ichar short ushort int uint long ulong int128 uint128 iptr uptr isz usz float16 float double float128 any anyfault typeid String
+ l true false null
+cqlang
+ c -- // /*
+ s ' "
+ f I
+ k ADD AGGREGATE ALL ALLOW ALTER AND APPLY AS ASC AUTHORIZE BATCH BEGIN BY CLUSTERING COLUMNFAMILY COMPACT CONTAINS CREATE CUSTOM DELETE DESC DESCRIBE DISTINCT DROP EXECUTE EXISTS FILTERING FINALFUNC FROM FUNCTION GRANT IF IN INDEX INITCOND INSERT INTO IS JSON KEY KEYSPACE LANGUAGE LIMIT LOGGED MATERIALIZED MODIFY NOT OF ON OPTIONS OR ORDER PARTITION PER PRIMARY RENAME REPLACE RETURNS REVOKE ROLE SELECT SET SFUNC STATIC STORAGE STYPE TABLE TO TRIGGER TRUNCATE TTL TYPE UNLOGGED UPDATE USE USER USING VALUES VIEW WHERE WITH WRITETIME
+ t ascii bigint blob boolean counter date decimal double duration float frozen inet int list map set smallint text time timestamp timeuuid tinyint tuple uuid varchar varint
+ l true false null
+cdc
+ c // /*
+ s "
+ f T A
+ k access account all as attachment attach auth break case continue contract create default destroy else emit enum entitlement event execute for from fun if import in init let mapping post pre prepare priv pub pure remove require resource return self struct super switch to transaction try var view while
+ t Address AnyResource AnyStruct Bool Character Int Int8 Int16 Int32 Int64 UInt UInt8 UInt64 UInt128 UInt256 Fix64 UFix64 String Void
+ l true false nil
+cairo
+ c //
+ s " '
+ f T P
+ k as assert break const continue else enum extern fn for if impl implicits in let loop match mod mut nopanic of pub ref return self struct super trait type use while with func end from import local tempvar alloc_locals namespace using jmp call ret
+ t felt felt252 bool u8 u16 u32 u64 u128 u256 usize i8 i16 i32 i64 i128 ByteArray Array Span Option Result
+ l true false
+capnp
+ c #
+ s "
+ f T $
+ k struct union group enum interface const annotation using import extends in of on as with from fixed
+ t Void Bool Int8 Int16 Int32 Int64 UInt8 UInt16 UInt32 UInt64 Float32 Float64 Text Data List AnyPointer
+ l true false void inf nan
+cedar
+ c //
+ s "
+ f A T
+ k permit forbid when unless if then else in like has is namespace entity action type appliesTo enum
+ l true false principal action resource context
+soy
+ c // /*
+ s " '
+ f $ H {}
+ k namespace template deltemplate element call delcall param let if elseif else foreach for in ifempty switch case default msg plural select fallbackmsg literal log css xid sp nil lb rb import from state skip velog
+ l true false null
+ql
+ c // /*
+ s "
+ f T A
+ k and any as asc avg by class concat count desc else exists extends forall forex from if implies import in instanceof max min module newtype none not or order rank result select strictconcat strictcount strictsum sum super then this unique where predicate private override abstract final cached external transient library deprecated query language pragma bindingset signature implements additional
+ t int float string boolean date
+ l true false
+cook
+ c -- [-
+ f @{ K
+objdump
+ k section file format Disassembly of
+ f <name>
+cypher
+ c // /*
+ s " ' `
+ f I : $
+ k ALL AND ANY AS ASC ASCENDING ASSERT BY CALL CASE COMMIT CONSTRAINT CONTAINS CREATE CSV CYPHER DELETE DESC DESCENDING DETACH DISTINCT DROP ELSE END ENDS EXISTS EXPLAIN FIELDTERMINATOR FOR FOREACH FROM GRAPH HEADERS IN INDEX IS JOIN KEY LIMIT LOAD MANDATORY MATCH MERGE NODE NONE NOT ON OPTIONAL OR ORDER PERIODIC PROFILE REMOVE REQUIRE RETURN SCAN SET SHORTESTPATH SINGLE SKIP START STARTS THEN UNION UNIQUE UNWIND USE USING WHEN WHERE WITH XOR YIELD
+ l true false null
+dafny
+ c // /*
+ s " c
+ f T {:
+ k abstract allocated as assert assume bool break by calc case class codatatype const constructor continue datatype decreases else ensures exists export extends expect false for forall free fresh function ghost greatest if imap import in include inductive invariant is iterator label least lemma match method modifies modify module multiset new newtype null old opaque opened predicate print provides reads refines requires return returns reveal reveals set static then this to trait true twostate type unchanged var where while witness yield yields
+ t bool char int nat real object string array set seq map iset imap multiset bv8 bv16 bv32 bv64 ORDINAL
+ l true false null
+dhall
+ c -- {-
+ s '' "
+ f T ${ M
+ k let in if then else as using merge toMap assert with forall missing env
+ t Bool Natural Integer Double Text List Optional Type Kind Sort Date Time TimeZone
+ l True False None Some NaN Infinity
+esdl
+ c #
+ s " ' `
+ f T : $
+ k abstract access after alias all allow annotation and any as before by commit constraint create delegated delete deny else exists extending extension filter for from function future global group if ilike in index insert introspect is like limit link module multi not of offset on optional or order overloaded permissions policy property readonly required rewrite rollback scalar select set single start then trigger type union update using when with
+ t str bool int16 int32 int64 float32 float64 bigint decimal json uuid bytes datetime duration sequence
+ l true false
+elvish
+ c #
+ s " '
+ f $ -
+ k and break coalesce continue del each elif else except finally fn for if nop not or pragma return set tmp try use var while with echo put
+ l $true $false $nil $ok
+firrtl
+ c ;
+ s "
+ f @[
+ k circuit module extmodule intmodule input output flip parameter wire reg regreset with reset mem node when else is invalid connect invalidate attach stop printf assert assume cover skip inst of cmem smem mport infer read write public layer layerblock
+ t UInt SInt Fixed Clock Reset AsyncReset Analog Probe
+factor
+ c !
+ s "
+ f - S
+ k : ; :: M: M:: GENERIC: USING: USE: IN: FROM: QUALIFIED: TUPLE: SYMBOL: SYMBOLS: CONSTANT: MIXIN: INSTANCE: PREDICATE: UNION: ERROR: MACRO: MEMO: SYNTAX: ALIAS: MAIN: DEFER: SINGLETON: SINGLETONS: HELP: ARTICLE: PRIVATE> <PRIVATE inline recursive foldable flushable if when unless cond case each map filter reduce while until loop call dip keep bi tri cleave
+ l t f
+faust
+ c // /*
+ s "
+ k import library process with letrec where declare component environment case seq par sum prod inputs outputs route waveform soundfile
+ t int float mem prefix rdtable rwtable select2 select3 button checkbox vslider hslider nentry vgroup hgroup tgroup vbargraph hbargraph ffunction fconstant fvariable
+fennel
+ c ;
+ s "
+ f - S M
+ k fn lambda λ let local global var set tset if when each for while do match case doto macro macros import-macros require-macros include require values quote accumulate collect icollect faccumulate with-open partial comment tail! unquote pick-args pick-values and or not not= length
+ l true false nil
+flix
+ c // /*
+ s " c
+ f T A ${
+ k alias and as case catch checked_cast checked_ecast choose chooseA debug def discard do eff else enum exists extern finally fix forA forM forall force foreach from handler if import inject instance instanceof into law lawful lazy let match mod mut new not open_variant or override par pub query redef region resume run sealed select solve spawn static struct super trait try type typematch unchecked_cast unsafe use using with where without yield project
+ t Unit Bool Char Float32 Float64 BigDecimal Int8 Int16 Int32 Int64 BigInt String Array Map Set List Option Result
+ l true false null Univ
+fluent
+ c #
+ s "
+ f K $ {}
+ l NUMBER DATETIME one two few many other zero
+fsh
+ c // /*
+ s """ "
+ k Alias Profile Extension Instance Invariant Logical Resource ValueSet CodeSystem RuleSet Mapping Parent Id Title Description InstanceOf Usage Expression XPath Severity Source Target Characteristics insert contains named and only or obeys from exclude include codes where valueset system contentReference
+ t MS SU TU N D required preferred example extensible exactly canonical Reference
+ l true false
+v
+ c // /*
+ s " ' `
+ f T A P ${ M
+ k as asm assert atomic break const continue defer else enum fn for global go goto if implements import in interface is isreftype lock match module mut none or pub return rlock select shared sizeof spawn static struct type typeof union unsafe volatile
+ t bool string i8 i16 int i32 i64 i128 u8 u16 u32 u64 u128 rune f32 f64 isize usize voidptr any byte map chan thread
+ l true false none nil
+gn
+ c #
+ s "
+ f $ ${
+ k if else foreach import template declare_args set_defaults config source_set static_library shared_library executable group action action_foreach copy toolchain tool pool bundle_data create_bundle loadable_module component assert defined exec_script forward_variables_from get_label_info get_path_info get_target_outputs getenv print process_file_template read_file rebase_path set_default_toolchain set_sources_assignment_filter split_list string_replace write_file not_needed
+ l true false
+nickel
+ c #
+ s m%" "
+ f %{ T
+ k let in fun if then else match rec forall import default doc optional priority force not_exported or include as
+ t Number String Bool Array Dyn Enum
+ l true false null
+http
+ c # //
+ s "
+ f {{ hdr
+ k GET POST PUT PATCH DELETE HEAD OPTIONS CONNECT TRACE HTTP
+ l true false null
+hack
+ c // /* #
+ s " '
+ f T $ M
+ k abstract as async await break case catch class classname clone concurrent const continue ctx default do echo else elseif enum exit extends final finally for foreach from function if implements include inout instanceof insteadof interface internal is lateinit module namespace new newtype nameof parent print private protected public readonly require require_once return self shape static super switch throw trait try tuple type unset use using where while xhp yield
+ t arraykey bool darray dict dynamic float int keyset mixed nonnull noreturn nothing num resource string this varray vec void
+ l true false null
+hurl
+ c #
+ s ``` " `
+ f {{ hdr [name]
+ k GET POST PUT PATCH DELETE HEAD OPTIONS CONNECT TRACE HTTP jsonpath xpath header status body cookie regex variable duration sha256 md5 bytes contains startsWith endsWith matches exists isInteger isString isBoolean isCollection count not includes file base64 hex
+ l true false null
+hy
+ c ;
+ s "
+ f - S M
+ k defn defn/a defclass defmacro defreader deftype setv setx let import require if when unless cond for while try except else finally do fn fn/a return yield yield-from raise with with/a lfor gfor sfor dfor match global nonlocal del assert quote quasiquote unquote eval-when-compile eval-and-compile pragma await break continue and or not in is
+ l True False None self
+janet
+ c #
+ s `` ` "
+ f - S M
+ k def def- defn defn- defmacro defmacro- var var- set fn do if if-let if-not when when-let unless cond case match while for loop seq each eachp eachk generate try catch error defer edefer with with-dyns let import use require quote quasiquote unquote splice upscope break comment and or not label return prompt varfn default
+ l true false nil
+jsonnet
+ c // # /*
+ s ||| " '
+ f $ M
+ k assert else error for function if import importstr importbin in local tailstrict then
+ l true false null self super std $
+kerml
+ c // /*
+ s " '
+ k about abstract alias all and as assign assoc attribute behavior binding bool by chains class classifier comment composite conjugate conjugates conjugation connector datatype default dependency derived differences disjoining disjoint doc else end expr feature featured featuring filter first flow for from function hastype if intersects implies import in inout interaction inv inverse inverting istype language library locale member meta metaclass metadata multiplicity namespace nonunique not null of or ordered out package portion predicate private protected public readonly redefines redefinition references rep return specialization specializes standard step struct subclassifier subset subsets subtype succession then to type typed typing unions var xor
+ l true false null
+sysml
+ c // /*
+ s " '
+ k about abstract accept action actor after alias all allocate allocation analysis and as assert assign assume at attribute bind binding by calc case comment concern connect connection constant constraint crosses decide def default defined dependency derived do doc else end entry enum event exhibit exit expose filter first flow for fork frame from hastype if implies import in include individual inout interface istype item join language library locale loop merge message meta metadata nonunique not objective occurrence of or ordered out package parallel part perform port private protected public redefines ref references render rendering rep require requirement return satisfy send snapshot specializes stakeholder standard state subject subsets succession terminate then timeslice to transition until use var variant variation verification verify via view viewpoint when while xor
+ l true false null
+koka
+ c // /*
+ s " c
+ f - T
+ k abstract as behind branch break by co con continue ctl alias div div effect elif else except exists extend extern fbip file final finally fip fn forall fun handle handler if import in infix infixl infixr initially inline interface js c lazy linear mask match module mut named noinline open override private pub raw rec ref reference resume return scoped some struct tail then type unsafe val value var with
+ t int bool char string float64 list maybe either unit io exn ndet total console
+ l True False Nothing Just Nil Cons
+tablegen
+ c // /*
+ s [{ "
+ f P A
+ k assert class code dag def defm defset deftype defvar dump else field foreach if in include let list multiclass then
+ t bit bits int string dag list code
+ l true false
+lean
+ c -- /-
+ s " c
+ f A T
+ k abbrev axiom at attribute by calc catch class constant constants decreasing_by def deriving do elab else end example export extends finally for forall from fun have hiding if import in inductive infix infixl infixr instance let local macro macro_rules match mut mutual namespace noncomputable notation nomatch opaque open partial postfix prefix private protected public renaming return scoped section set_option show structure suffices syntax termination_by then theorem lemma try universe unless unsafe using variable variables where while with begin intro intros exact apply rw rewrite simp cases induction rfl constructor obtain rcases refine assume λ
+ t Type Prop Sort Nat Int Bool String Char List Option Array Unit Float
+ l true false sorry
+leo
+ c // /*
+ s "
+ f T A
+ k assert assert_eq assert_neq async await as block const constant constructor decrement else final fn for function if import in increment inline let mapping network private program public record return script self struct transition
+ t address bool field group scalar signature string u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 Future
+ l true false
+lilypond
+ c %{ %
+ s "
+ f \name #scm M
+liquidsoap
+ c #< #
+ s " '
+ f #{ ~name
+ k and begin by catch def do else elsif end finally for fun if in let mod not open or rec ref replaces then to try while with
+ l true false null
+mlir
+ c //
+ s "
+ f % A ^name ! #name
+ k func module return affine arith memref scf tensor vector linalg llvm cf gpu builtin to step iter_args attributes loc dense private public
+ t index none f16 bf16 f32 f64 f128 i1 i8 i16 i32 i64 i128 complex tuple
+ l true false unit
+supercollider
+ c // /*
+ s "
+ f T \name ~name M
+ k arg var classvar const this super thisProcess thisThread new if while for forBy do case switch
+ l true false nil inf pi
+moonscript
+ c --
+ s [[ " '
+ f T A #{ M
+ k class extends if then else elseif unless switch when with while for in continue break return do import from export local using super new and or not
+ l true false nil self
+move
+ c // /*
+ s "
+ f T P A
+ k abort acquires address as break const continue copy else enum entry for friend fun has if invariant let loop macro match module move mut native phantom public return script spec struct test_only use while
+ t bool u8 u16 u32 u64 u128 u256 address signer vector string
+ l true false
+neon
+ c #
+ s ''' """ " '
+ f K %x% -
+ l true false null yes no on off
+netlinx
+ c // /* (*
+ s ' "
+ f I P
+ k PROGRAM_NAME MODULE_NAME DEFINE_DEVICE DEFINE_CONSTANT DEFINE_TYPE DEFINE_VARIABLE DEFINE_LATCHING DEFINE_MUTUALLY_EXCLUSIVE DEFINE_START DEFINE_EVENT DEFINE_PROGRAM DEFINE_FUNCTION DEFINE_CALL DEFINE_MODULE DEFINE_COMBINE DEFINE_CONNECT_LEVEL DEFINE_LIBRARY_FUNCTION DATA_EVENT BUTTON_EVENT CHANNEL_EVENT LEVEL_EVENT TIMELINE_EVENT CUSTOM_EVENT ONLINE OFFLINE ONERROR STRING COMMAND PUSH RELEASE HOLD REPEAT ON OFF IF ELSE SELECT ACTIVE SWITCH CASE DEFAULT BREAK FOR WHILE MEDIUM_WHILE LONG_WHILE WAIT WAIT_UNTIL CANCEL_WAIT RETURN CALL SEND_STRING SEND_COMMAND SEND_LEVEL PULSE TO TOTAL_OFF CREATE_BUFFER CREATE_LEVEL INCLUDE AND OR NOT XOR BAND BOR BNOT BXOR STACK_VAR LOCAL_VAR
+ t CHAR WIDECHAR INTEGER SINTEGER LONG SLONG FLOAT DOUBLE DEV DEVCHAN DEVLEV CONSTANT VOLATILE PERSISTENT NON_VOLATILE STRUCTURE
+ l TRUE FALSE
+pony
+ c // /*
+ s """ " c
+ f T M
+ k actor addressof as be break class compile_error compile_intrinsic consume continue delegate digestof do else elseif embed end error for fun if ifdef iftype in interface is isnt lambda let match new not object or and primitive recover repeat return struct then this trait try type until use var where while with xor
+ t box iso ref tag trn val None Bool String Array
+ l true false
+proc
+ c // /*
+ s " '
+ f P
+ k auto break case const continue default do else enum extern for goto if register return sizeof static struct switch typedef union volatile while EXEC SQL ORACLE BEGIN END DECLARE SECTION INCLUDE SELECT INTO FROM WHERE INSERT VALUES UPDATE SET DELETE COMMIT ROLLBACK WORK CONNECT CURSOR OPEN FETCH CLOSE WHENEVER SQLERROR DO GOTO PREPARE EXECUTE IMMEDIATE USING AND OR ORDER BY GROUP
+ t char double float int long short signed unsigned void VARCHAR varchar sqlca
+ l NULL
+pug
+ c //- //
+ s " '
+ f T ${ #{ pug
+ k doctype include extends block append prepend mixin if else unless case when default each while for in var let const
+ l true false null undefined html
+purescript
+ c -- {-
+ s """ " c
+ f T
+ k ado as case class data derive do else false forall foreign hiding if import in infix infixl infixr instance let module newtype nominal of phantom role representational then true type where
+ t Int Number String Char Boolean Array Unit Effect Aff Maybe Either Tuple Record
+ l true false
+pyret
+ c #| #
+ s ``` " '
+ f - T
+ k and as ascending ask block by cases catch check data deriving descending do does-not-raise else end examples except extend extract fun for from hiding if import in include is is-not lam lazy let letrec load-table method module newtype or provide provide-types raises raises-other-than raises-satisfies raises-violates reactor ref rec sanitize satisfies select shadow sharing sieve spy table then transform tuple type type-let using var violates when where with
+ l true false nothing
+rbs
+ c #
+ s " '
+ f T A S
+ k alias attr_accessor attr_reader attr_writer class def end extend in include interface module out prepend private public singleton type unchecked use as
+ t bool boolish bot instance interned int nil self string top untyped void
+ l true false
+ron
+ c // /*
+ s r#" r" " c
+ f T K P
+ l true false inf NaN Some None
+rpgle
+ c //
+ s '
+ f I ** %name
+ k dcl-s dcl-c dcl-ds dcl-f dcl-pi dcl-pr dcl-proc dcl-subf dcl-parm end-ds end-pi end-pr end-proc ctl-opt begsr endsr exsr if else elseif endif dow dou enddo for for-each endfor select when when-is when-in other endsl monitor on-error on-excp endmon return leave iter callp chain read reade readp write update delete setll setgt open close exec sql eval clear reset and or not
+ t char varchar int uns packed zoned ind date time timestamp pointer likeds likerec like extpgm extproc const value options qualified template dim inz export import
+rescript
+ c // /*
+ s ` "
+ f T A % ${ M
+ k and as assert async await catch constraint downto else exception external for if in include lazy let module mutable of open private rec switch to try type when while with
+ t int float bool string char unit array list option promise dict ref
+ l true false
+reason
+ c // /*
+ s {| " c
+ f T % A
+ k and as assert class constraint downto else esfun exception external for fun if in include inherit initializer lazy let method module mutable new nonrec object of open open! or pri pub rec sig struct switch to try type val virtual when while with
+ t int float bool string char unit array list option
+ l true false
+robot
+ c #
+ f robot
+roc
+ c #
+ s """ " '
+ f T ${
+ k app package module platform import exposing when is if then else expect dbg crash as where implements imports provides requires packages exposes to and or var for in while return
+ t Str Bool I8 I16 I32 I64 I128 U8 U16 U32 U64 U128 F32 F64 Dec List Dict Set Result Num Int Frac Task
+ l True False Bool.true Bool.false
+sparql
+ c #
+ s """ ''' " '
+ f I ?name <uri> pfx
+ k ADD ALL AS ASC ASK BASE BIND BY CLEAR CONSTRUCT COPY CREATE DATA DEFAULT DELETE DESC DESCRIBE DISTINCT DROP EXISTS FILTER FROM GRAPH GROUP HAVING IN INSERT INTO LIMIT LOAD MINUS MOVE NAMED NOT OFFSET OPTIONAL ORDER PREFIX REDUCED SELECT SERVICE SILENT TO UNDEF UNION USING VALUES WHERE WITH a
+ t ABS AVG BNODE BOUND CEIL COALESCE CONCAT CONTAINS COUNT DATATYPE DAY FLOOR GROUP_CONCAT HOURS IF IRI ISBLANK ISIRI ISLITERAL ISNUMERIC ISURI LANG LANGMATCHES LCASE MAX MD5 MIN MINUTES MONTH NOW RAND REGEX REPLACE ROUND SAMETERM SAMPLE SECONDS SEPARATOR SHA1 SHA256 SHA512 STR STRAFTER STRBEFORE STRDT STRENDS STRLANG STRLEN STRSTARTS SUBSTR SUM TIMEZONE TZ UCASE URI UUID YEAR
+ l true false
+turtle
+ c #
+ s """ ''' " '
+ f I <uri> pfx A
+ k prefix base a graph
+ l true false
+sage
+ c #
+ s """ ''' " '
+ f T A M
+ k and as assert async await break class continue def del elif else except exec finally for from global if import in is lambda load attach nonlocal not or pass print raise return try while with yield
+ t ZZ QQ RR CC RDF CDF GF PolynomialRing matrix vector var
+ l True False None self
+slint
+ c // /*
+ s "
+ f T A \{ K
+ k animate callback changed component else enum export for from function global if import in in-out inherits init out private property public pure return self root parent states struct transitions two-way when
+ t int float bool string color brush physical-length length duration angle easing image percent relative-font-size
+ l true false
+smali
+ c #
+ s " c
+ f .name : lsmali
+ k move move-result move-result-object move-exception return return-void return-object const const-string const-class const-wide monitor-enter monitor-exit check-cast instance-of array-length new-instance new-array filled-new-array fill-array-data throw goto packed-switch sparse-switch invoke-virtual invoke-super invoke-direct invoke-static invoke-interface iget iget-object iput iput-object sget sget-object sput sput-object aget aput if-eq if-ne if-lt if-ge if-gt if-le if-eqz if-nez if-ltz if-gez if-gtz if-lez nop
+ t public private protected static final synchronized abstract constructor native interface enum synthetic bridge varargs transient volatile
+ l null true false
+smithy
+ c //
+ s """ "
+ f A T $ K
+ k apply blob bigDecimal bigInteger boolean byte document double enum errors float for id input integer intEnum list long map member mixin metadata namespace operation operations output resource resources service set short string structure timestamp union use version with
+ l true false null
+snakemake
+ c #
+ s """ ''' " '
+ f T A M
+ k rule checkpoint module workdir configfile include localrules ruleorder wildcard_constraints onsuccess onerror onstart container envvars report scattergather input output params log benchmark threads resources message shell run script notebook wrapper conda singularity priority version group shadow and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield use
+ l True False None
+authzed
+ c // /*
+ s "
+ k definition caveat relation permission nil with import partial use expiration self
+sway
+ c // /*
+ s "
+ f T P
+ k abi as asm break configurable const continue contract dep else enum fn for if impl in let library match mod mut predicate pub ref return script self storage struct trait type use where while
+ t bool u8 u16 u32 u64 u256 b256 str Address ContractId Identity Option Result Vec String
+ l true false
+tla
+ c \* (*
+ s "
+ f \name T
+ k ACTION ASSUME ASSUMPTION AXIOM BY CASE CHOOSE CONSTANT CONSTANTS COROLLARY DEF DEFINE DEFS DOMAIN ELSE ENABLED EXCEPT EXTENDS HAVE HIDE IF IN INSTANCE LAMBDA LEMMA LET LOCAL MODULE NEW OBVIOUS OMITTED OTHER PICK PROOF PROPOSITION PROVE QED RECURSIVE SF_ STATE SUBSET SUFFICES TAKE TEMPORAL THEN THEOREM UNCHANGED UNION USE VARIABLE VARIABLES WF_ WITH WITNESS algorithm variables process begin end while do either or if then else with await goto call return macro procedure define
+ l TRUE FALSE BOOLEAN STRING
+typespec
+ c // /*
+ s """ "
+ f A T P ${
+ k alias const dec enum extends extern fn if else init import interface internal is model namespace never op projection return scalar union unknown using valueof typeof void
+ t string boolean bytes numeric integer float int8 int16 int32 int64 uint8 uint16 uint32 uint64 safeint float32 float64 decimal decimal128 plainDate plainTime utcDateTime offsetDateTime duration url
+ l true false null
+vhs
+ c #
+ s " ' `
+ k Output Require Set Type Left Right Up Down Backspace Enter Tab Space Escape PageUp PageDown Ctrl Alt Shift Sleep Hide Show Wait Screenshot Copy Paste Source Env
+ t Shell FontFamily FontSize Framerate PlaybackSpeed Height Width LetterSpacing TypingSpeed LineHeight Padding Theme LoopOffset WindowBar BorderRadius Margin MarginFill CursorBlink
+ l true false
+teal
+ c --[[ --
+ s [[ " '
+ f T M
+ k and as break do else elseif end enum for function global goto if in interface is local macroexp not or record repeat return then type until userdata where while
+ t string number integer boolean any thread table
+ l true false nil self
+wit
+ c // /*
+ f - A
+ k as async constructor enum export flags from func import include interface package record resource static type use variant with world
+ t bool borrow char f32 f64 float32 float64 future list option own result s8 s16 s32 s64 stream string tuple u8 u16 u32 u64
+yang
+ c // /*
+ s " '
+ f - M
+ k action anydata anyxml argument augment base belongs-to bit case choice config contact container default description deviate deviation enum error-app-tag error-message extension feature fraction-digits grouping identity if-feature import include input key leaf leaf-list length list mandatory max-elements min-elements modifier module must namespace notification ordered-by organization output path pattern position prefix presence range reference refine require-instance revision revision-date rpc status submodule type typedef unique units uses value when yang-version yin-element
+ t binary bits boolean decimal64 empty enumeration identityref instance-identifier int8 int16 int32 int64 leafref string uint8 uint16 uint32 uint64 union
+ l true false current deprecated obsolete
+yara
+ c // /*
+ s "
+ f $ hexbytes
+ k all and any ascii at base64 base64wide condition contains defined endswith entrypoint filesize for fullword global icontains iendswith iequals import in include istartswith matches meta nocase none not of or private rule startswith strings them wide xor
+ t int8 int16 int32 uint8 uint16 uint32 int8be int16be int32be uint8be uint16be uint32be
+ l true false
+hoon
+ c ::
+ s """ " '
+ f runes %name -
+templ
+ c // /*
+ s " `
+ f T A <tag>
+ k package import templ css script func return if else for range switch case default var const type struct interface map chan go defer break continue children
+ t string int bool error any byte rune float64
+ l true false nil
+actionscript
+ c // /*
+ s " '
+ f T [name]
+ k as break case catch class const continue default delete do dynamic each else extends final finally for function get if implements import in include instanceof interface internal is namespace native new override package private protected public return set static super switch this throw try typeof use var while with
+ t int uint Number String Boolean void
+ l true false null undefined NaN
+agda
+ c -- {-
+ s " c
+ f T
+ k abstract codata coinductive constructor data do eta-equality field forall hiding import in inductive infix infixl infixr instance interleaved let macro module mutual no-eta-equality open opaque overlap pattern postulate primitive private public quote quoteTerm record renaming rewrite syntax tactic unfolding unquote unquoteDecl unquoteDef using variable where with to
+ t Set Prop Level
+aiken
+ c //
+ s " `
+ f T @"
+ k and as const else expect fail fn if is let opaque or pub test todo trace type use validator via when
+ t Int Bool ByteArray List Data Option Void String
+ l True False None
+apexcode
+ c // /*
+ s '
+ f T A I
+ k abstract after as asc before break bulk by catch class commit continue convertcurrency delete desc do else enum extends final finally for from future get global group having if implements in inherited insert instanceof interface into like limit list map merge new not on or order override private protected public return rollback savepoint select set sharing static super switch testmethod then this throw transient trigger try undelete update upsert virtual webservice when where while with without and
+ t Blob Boolean Date Datetime Decimal Double Id Integer Long Object String Time void SObject
+ l true false null
+ballerina
+ c // #
+ s " `
+ f T A
+ k abstract as ascending base16 base64 break by case catch check checkpanic class client collect commit configurable conflict const continue default descending distinct do else enum equals error external fail final flush foreach fork from function group if import in in-out init inner input int isolated is join key let limit lock map match new object on order outer output panic parameter private public readonly record remote resource retry return returns rollback select service source start stream table transaction trap type typedesc typeof var version wait where while worker xmlns
+ t anydata any boolean byte decimal float future handle int json never string xml
+ l true false null
+caddyfile
+ c #
+ s " `
+ f @ {} -
+ k abort acme_ca acme_server admin auto_https basic_auth basicauth bind debug default_bind email encode error file_server forward_auth fs handle handle_errors handle_path header http_port https_port import intercept invoke log log_append log_skip map method metrics not on_demand_tls order php_fastcgi push redir request_body request_header respond reverse_proxy rewrite root route servers storage templates tls to tracing try_files uri vars
+ l on off gzip zstd internal
+chapel
+ c // /*
+ s " '
+ f T
+ k align as atomic begin bool break by catch class cobegin coforall config const continue defer delete dmapped do domain else enum except export extern for forall foreach forwarding if implements import in index init inline inout interface iter label lambda let lifetime local locale manage module new noinit on only operator otherwise out override owned param private proc prototype public record reduce ref require return scan select serial shared single sparse subdomain sync then this throw throws try type union unmanaged use var when where while with yield zip
+ t bytes complex imag int nothing real string uint void range
+ l true false nil
+circom
+ c // /*
+ s "
+ k assert component else for if include input log main output parallel pragma custom_templates public return signal template bus function var while circom
+clarity
+ c ;;
+ s "
+ f -
+ k define-constant define-data-var define-fungible-token define-map define-non-fungible-token define-private define-public define-read-only define-trait impl-trait use-trait let if begin match map fold filter asserts! try! unwrap! unwrap-err! unwrap-panic unwrap-err-panic ok err some var-get var-set map-get? map-set map-insert map-delete contract-call? contract-of as-contract default-to is-eq is-ok is-err is-some is-none and or not print stx-transfer? ft-mint? ft-transfer? nft-mint? nft-transfer? nft-get-owner? tuple get merge list concat append len principal-of hash160 sha256 keccak256
+ t uint int bool principal buff string-ascii string-utf8 optional response
+ l true false none tx-sender block-height contract-caller burn-block-height
+coq
+ c (*
+ s "
+ f T M
+ k Abort About Add Admitted Arguments Axiom Axioms Bind Canonical Check Class Close Coercion CoFixpoint CoInductive Compute Conjecture Context Corollary Create Declare Defined Definition Delimit End Eval Example Existing Export Fact Fixpoint From Function Generalizable Global Goal Hint Hypotheses Hypothesis Implicit Import Include Inductive Inline Instance Lemma Let Local Ltac Ltac2 Module Notation Obligation Obligations Opaque Open Parameter Parameters Print Program Proof Proposition Qed Record Remark Require Rewrite Save Scheme Scope Search Section Set Show Structure Tactic Theorem Time Transparent Type Unset Variable Variables Variant as at by cofix else end exists fix for forall fun if in let match return struct then where with using apply assert assumption auto autorewrite case change clear compute congruence constructor contradiction cut destruct discriminate do eapply eauto elim exact fold generalize idtac induction injection intro intros intuition inversion lia left now omega pose reflexivity remember rename repeat replace rewrite right ring simpl solve specialize split subst symmetry tauto transitivity trivial try unfold
+ t Prop Set Type SProp nat bool list option unit Z N
+ l true false None Some nil cons O S
+csound
+ c ; // /*
+ s {{ "
+ f P $
+ k instr endin opcode endop if then ithen kthen elseif else endif while until do od goto igoto kgoto tigoto timout rireturn reinit return xin xout sr kr ksmps nchnls nchnls_i 0dbfs out outs in ins init event schedule turnon turnoff printk prints
+d2
+ c #
+ s | " '
+ f K
+ k shape style label icon near width height direction constraint link tooltip classes class vars layers scenarios steps source-arrowhead target-arrowhead grid-rows grid-columns grid-gap
+ l true false null
+flatbuffers
+ c // /*
+ s "
+ k table struct enum union namespace root_type file_extension file_identifier attribute include rpc_service required deprecated id key force_align bit_flags nested_flatbuffer
+ t bool byte ubyte short ushort int uint float long ulong double int8 uint8 int16 uint16 int32 uint32 int64 uint64 float32 float64 string
+ l true false null
+freemarker
+ c <#--
+ s " '
+ f H ${ <#tag>
+ k
+ l true false
+fstar
+ c // (*
+ s " c
+ f T # M
+ k abstract admit and as assert assume attributes begin by calc class default effect eliminate else end ensures exception exists false forall friend fun function if in include inline inline_for_extraction instance introduce irreducible layered_effect let logic match module new new_effect noeq noextract of open opaque polymonadic_bind private range_of rec reflectable reifiable reify requires returns set_range_of sub_effect synth then total try type unfold unfoldable unopteq val when with
+ t int nat pos bool string unit list option Tot Lemma GTot ST Type Type0 prop squash
+ l true false
+futhark
+ c --
+ s " c
+ f #[
+ k assert case do else entry for if import in include let local loop match module open then type val while with def
+ t i8 i16 i32 i64 u8 u16 u32 u64 f16 f32 f64 bool
+ l true false
+gap
+ c #
+ s """ " c
+ k and atomic break continue do elif else end fi for function if in local mod not od or readonly readwrite rec repeat return then until while quit IsBound Unbind Info Assert DeclareOperation DeclareAttribute DeclareProperty DeclareCategory DeclareGlobalFunction DeclareRepresentation InstallMethod InstallOtherMethod InstallGlobalFunction BindGlobal
+ l true false fail
+gcode
+ c ; ( %
+ f gcode
+haproxy
+ c #
+ s " '
+ f -
+ k global defaults frontend backend listen peers resolvers mailers userlist program cache ring http-errors acl bind server default_backend use_backend balance mode option timeout maxconn log daemon user group chroot stats retries http-request http-response http-check tcp-request tcp-response tcp-check stick-table stick redirect errorfile cookie capture monitor-uri nbthread nbproc pidfile ssl-default-bind-ciphers ssl-default-bind-options tune.ssl.default-dh-param default-server server-template description compression filter rate-limit unique-id-format unique-id-header if unless
+ t http tcp health roundrobin leastconn source uri url_param hdr first random check inter fall rise ssl crt verify backup weight
+ l enabled disabled none
+hocon
+ c // #
+ s """ "
+ f K ${
+ k include url file classpath required
+ l true false null on off yes no
+iecst
+ c // (*
+ s ' "
+ f I %addr {attr}
+ k ACTION AND ANDTHEN AT BY CASE CONFIGURATION CONSTANT CONTINUE DO ELSE ELSIF END_ACTION END_CASE END_CONFIGURATION END_FOR END_FUNCTION END_FUNCTION_BLOCK END_IF END_INTERFACE END_METHOD END_NAMESPACE END_PROGRAM END_PROPERTY END_REPEAT END_RESOURCE END_STEP END_STRUCT END_TRANSITION END_TYPE END_VAR END_WHILE EXIT EXTENDS FOR FROM FUNCTION FUNCTION_BLOCK IF IMPLEMENTS INITIAL_STEP INTERFACE METHOD MOD NAMESPACE NOT OF ON OR ORELSE PERSISTENT PROGRAM PROPERTY REPEAT RESOURCE RETAIN RETURN STEP STRUCT SUPER TASK THEN THIS TO TRANSITION TYPE UNTIL USING VAR VAR_ACCESS VAR_CONFIG VAR_EXTERNAL VAR_GLOBAL VAR_INPUT VAR_IN_OUT VAR_OUTPUT VAR_STAT VAR_TEMP WHILE WITH XOR
+ t ARRAY BOOL BYTE CHAR DATE DATE_AND_TIME DINT DT DWORD INT LDATE LINT LREAL LTIME LWORD POINTER REAL REFERENCE SINT STRING TIME TIME_OF_DAY TOD UDINT UINT ULINT USINT WCHAR WORD WSTRING TON TOF TP CTU CTD R_TRIG F_TRIG
+ l TRUE FALSE NULL
+imba
+ c # ###
+ s """ ''' " ' `
+ f T A #{ {}
+ k and await async begin break by catch class const continue css def delete do elif else elsif ensure export extend extends finally for from get global if import in instanceof is isa isnt let loop module new not of or own prop return self set static super switch tag then this throw try typeof unless until var when while yield
+ l true false null undefined yes no
+ink
+ c // /*
+ s "
+ f ink
+ k CONST EXTERNAL INCLUDE LIST VAR DONE END TODO else temp function ref return not and or mod
+ l true false
+isabelle
+ c (*
+ s ‹ " `
+ k abbreviation also and apply assume assumes assumption axiomatization begin by case chapter class code_datatype code_printing codatatype coinductive consts context corollary datatype declare defer definition done end ensures export_code finally fix fixes for from fun function guess have hence hide_const if imports in inductive instance instantiation interpretation interpret is keywords lemma lemmas let locale method moreover ML ML_file next nitpick no_notation notation notes obtain obtains oops oracle overloading partial_function prefer primcorec primrec proof proposition qed quickcheck quotient_type record section setup shows show sledgehammer sorry subgoal sublocale subsection subsubsection supply termination text theorem theory then thm thus type_synonym typedecl typedef ultimately unfolding using value where with
+ t nat int bool real list set
+ l True False
+jcl
+ c //*
+ s '
+ f jcl
+ k EXEC DD JOB PROC PEND SET INCLUDE JCLLIB OUTPUT IF THEN ELSE ENDIF CNTL ENDCNTL COMMAND XMIT PGM DSN DISP SPACE UNIT DCB SYSOUT PARM COND REGION CLASS MSGCLASS MSGLEVEL NOTIFY TIME ORDER VOL SER LRECL RECFM BLKSIZE DSORG
+ l NEW OLD SHR MOD CATLG DELETE KEEP PASS DUMMY SYSDA
+kickstart
+ c #
+ s " '
+ f %pkg -
+ k auth authconfig authselect autopart bootloader cdrom clearpart cmdline eula firewall firstboot graphical group halt harddrive ignoredisk install keyboard lang logvol module network nfs part partition poweroff raid reboot repo reqpart rootpw selinux services shutdown sshkey sshpw syspurpose text timezone timesource url user volgroup xconfig zerombr zfcp
+kusto
+ c //
+ s ``` " '
+ f I M
+ k and as asc between by contains contains_cs count datatable declare desc distinct endswith evaluate extend externaldata facet find fork from has has_any has_all has_cs hasprefix hassuffix in invoke join kind let limit lookup make-series matches materialize mv-apply mv-expand nulls first last not of on or order parse parse-kv parse-where partition pattern print project project-away project-keep project-rename project-reorder range reduce regex render restrict sample sample-distinct scan search serialize set sort startswith step summarize table take to top top-nested toscalar typeof union view where with
+ t bool datetime decimal dynamic guid int long real string timespan
+ l true false null
+livescript
+ c # /*
+ s """ ''' " '
+ f T A #{ M ls
+ k and break by case catch class const continue debugger default delete do else export extends fallthrough finally for from function if implements import in instanceof is isnt it let loop new not of or otherwise own return super switch that then this throw til to try typeof unless until var when where while with xor yield async await
+ l true false null undefined void yes no on off
+llvm
+ c ;
+ s "
+ f llvm
+ k acq_rel acquire add addrspace addrspacecast alias align alloca and appending arcp ashr asm atomic atomicrmw attributes available_externally bitcast br byval call catchpad catchret catchswitch caller cc cleanup cleanuppad cleanupret cmpxchg comdat common constant contract datalayout dbg declare default define distinct double dso_local eq external extern_weak extractelement extractvalue fadd fast fastcc fcmp fdiv fence filter fmul fneg fpext fptosi fptoui fptrunc freeze frem from fsub gc getelementptr ghccc global hidden icmp inbounds indirectbr initializer inrange insertelement insertvalue inteldialect internal inttoptr invoke landingpad linkonce linkonce_odr load local_unnamed_addr lshr module monotonic mul musttail naked ne nest ninf nnan noalias nocapture noinline nonnull norecurse noredzone noreturn notail nounwind nsw nsz nuw oeq oge ogt ole olt one optnone optsize or ord personality phi prefix private prologue protected ptrtoint readnone readonly release resume ret returned samesize sdiv section select seq_cst sext sge sgt shl shufflevector sideeffect signext sitofp sle slt source_filename sret srem store sub swifterror swiftself switch syncscope tail target thread_local to triple trunc udiv ueq uge ugt uitofp ule ult une uno unnamed_addr unordered unreachable unwind urem uwtable va_arg volatile weak weak_odr willreturn writeonly xor zeroext zext
+ t void i1 i8 i16 i32 i64 i128 half bfloat float double fp128 x86_fp80 ptr label metadata token type opaque x
+ l true false null undef poison zeroinitializer none
+logos
+ c // /*
+ s " c
+ f P T A %logos
+ k auto break case const continue default do else enum extern for goto if in inline register return self sizeof static struct super switch typedef union volatile while __block __weak __strong nonatomic
+ t BOOL Class IBAction IBOutlet IMP NSInteger NSUInteger CGFloat SEL bool char double float id instancetype int long short signed unsigned void
+ l YES NO nil Nil NULL true false
+lookml
+ c #
+ s "
+ f K ${
+ k view explore model dimension dimension_group measure filter parameter include join sets set derived_table datagroup access_grant test aggregate_table manifest project_name constant connection extends extension refinements link action
+ l yes no
+mako
+ c ##
+ s " '
+ f H ${ mako
+maxscript
+ c -- /*
+ s "
+ f I $ \name
+ k about and animate as at attributes by case catch collect continue coordsys do else exit fn for from function global if in local macroscript mapped max not of off on or parameters persistent plugin rcmenu return rollout set struct then throw to tool try undo utility when where while with redraw
+ l true false undefined unsupplied ok
+minizinc
+ c % /*
+ s "
+ f T ::
+ k ann annotation any array bool case constraint default diff div else elseif endif enum false float function if in include int intersect let list maximize minimize mod not of opt op output par predicate record satisfy set solve string subset superset symdiff test then true tuple type union var where xor forall exists sum
+modelica
+ c // /*
+ s "
+ f T M
+ k algorithm and annotation assert block break class connect connector constant constrainedby der discrete each else elseif elsewhen encapsulated end enumeration equation expandable extends external final flow for function if import impure in initial inner input loop model not operator or outer output package parameter partial protected public pure record redeclare replaceable return stream then type when while within
+ t Real Integer Boolean String
+ l true false
+moonbit
+ c //
+ s " c
+ f T #| @
+ k as async break catch const continue derive else enum extern fn for guard if impl in is let letrec lexmatch loop match mut noraise not package priv pub raise return self struct suberror test trait traitalias try type typealias using where while with
+ t Unit Bool Byte Char Int Int16 Int64 UInt UInt64 Float Double String Bytes Array Map Option Result Json
+ l true false None Some Ok Err
+motoko
+ c // /*
+ s " c
+ f T #name
+ k actor and assert async await break case catch class composite continue debug do else finally flexible for from_candid func if ignore implicit import in label let loop mixin module not object or persistent private public query return shared stable switch system throw to_candid transient try type var weak while with
+ t Any Blob Bool Char Error Float Int Int8 Int16 Int32 Int64 Nat Nat8 Nat16 Nat32 Nat64 None Null Principal Text
+ l true false null
+nemerle
+ c // /*
+ s " c
+ f T $ P [name]
+ k abstract and array as base catch class def do else enum event extends extern finally for foreach fun if implements in interface internal is lock macro match module mutable namespace new null out override params partial private protected public ref repeat return sealed static struct syntax this throw try type typeof unless using variant virtual void volatile when where while with
+ t bool byte char decimal double float int list long object sbyte short string uint ulong ushort
+ l true false null
+netlogo
+ c ;
+ s "
+ f - I
+ k to to-report end breed globals turtles-own patches-own links-own extensions __includes directed-link-breed undirected-link-breed ask ask-concurrent let set if ifelse if-else-value ifelse-value repeat while loop foreach map filter reduce report stop create-turtles crt cro create-ordered-turtles hatch sprout die move-to fd forward bk back rt right lt left setxy one-of n-of with other of any? count sum mean max min random random-float tick reset-ticks clear-all ca show print type write user-message and or not xor in-radius self myself patch turtle turtles patches links
+ l true false nobody red green blue black white
+openqasm
+ c // /*
+ s "
+ f @ P
+ k OPENQASM include qreg creg qubit bit gate opaque measure reset barrier if else for while in def defcal cal defcalgrammar extern return break continue end box let const input output mutable readonly ctrl negctrl inv pow delay switch case default gphase
+ t int uint float angle bool complex duration stretch array void
+ l pi tau euler true false
+overpassql
+ c // /*
+ s " '
+ k out node way relation rel nwr nw nr wr area is_in around user uid newer changed poly if foreach for complete retro compare make convert timeout maxsize bbox date diff adiff json xml csv body skel ids tags meta geom center bb asc qt count recurse
+oz
+ c % /*
+ s " '
+ f T $ M
+ k andthen at attr case catch choice class cond declare define dis div do else elsecase elseif elseof end export fail feat finally from for fun functor if import in local lock meth mod not of or orelse prepare proc prop raise require self skip then thread try unit
+ l true false nil
+p4
+ c // /*
+ s "
+ f P A
+ k abstract action actions apply const control default default_action else entries enum error exit extern header header_union if in inout key match_kind package parser return select size state struct switch table this transition tuple type typedef value_set void verify accept reject
+ t bit bool int string varbit
+ l true false
+pddl
+ c ;
+ s "
+ f - : ?name
+ k define domain problem and or not imply forall exists when either increase decrease assign scale-up scale-down at over start end all minimize maximize total-time
+pegjs
+ c // /*
+ s " '
+ f K
+ k return let const var function if else for of in new
+ l true false null
+pig
+ c -- /*
+ s '
+ f I $
+ k AND ANY ALL AS ASC BY CACHE CASE CAT CROSS CUBE DECLARE DEFAULT DEFINE DESC DESCRIBE DISTINCT DUMP ELSE END EVAL EXEC EXPLAIN FILTER FLATTEN FOREACH FULL GENERATE GROUP IF ILLUSTRATE IMPORT IN INNER INPUT INTO IS JOIN LEFT LIMIT LOAD MAPREDUCE MATCHES NOT NULL ON OR ORDER OUTER OUTPUT PARALLEL PARTITION REGISTER RETURNS RIGHT ROLLUP RUN SAMPLE SET SHIP SPLIT STORE STREAM THEN THROUGH UNION USING VOID WHEN
+ t BAG BIGDECIMAL BIGINTEGER BOOLEAN BYTEARRAY CHARARRAY DATETIME DOUBLE FLOAT INT LONG MAP TUPLE COUNT SUM AVG MIN MAX SIZE PigStorage
+ l true false null
+plantuml
+ c ' /'
+ s "
+ f @ I !name #color
+ k abstract activate actor agent allow_mixing allowmixing alt also annotation archimate artifact as assoc autonumber autoactivate backward boundary box break card case circle class cloud collections color component control create critical database deactivate destroy detach diamond direction down else elseif empty end endif endfork endlegend endnote endwhile entity enum extends file floating folder footbox footer fork frame function goto group header hexagon hide hnote if implements interface is kill label left legend link loop mainframe map member method namespace newpage node note object of on opt order over package page par participant partition person process protocol queue rectangle ref remove repeat repeatwhile return right rnote rotate scale set show skinparam split sprite stack start state stereotype stop storage struct style switch then title together top bottom up usecase while
+procfile
+ c #
+ f K $
+purebasic
+ c ;
+ s "
+ f I #name $
+ k Align And Array As Break CallDebugger Case CompilerCase CompilerDefault CompilerElse CompilerElseIf CompilerEndIf CompilerEndSelect CompilerError CompilerIf CompilerSelect Continue Data DataSection Debug Declare DeclareC DeclareModule Default Define Dim DisableDebugger DisableExplicit Else ElseIf EnableDebugger EnableExplicit End EndDataSection EndDeclareModule EndEnumeration EndIf EndImport EndInterface EndMacro EndModule EndProcedure EndSelect EndStructure EndStructureUnion EndWith Enumeration Extends For ForEach ForEver Global Gosub Goto If Import IncludeBinary IncludeFile IncludePath Interface List Macro Map Module Next Not Or Procedure ProcedureC ProcedureCDLL ProcedureDLL ProcedureReturn Protected Prototype Read ReDim Repeat Restore Return Runtime Select Shared Static Step Structure StructureUnion Swap Threaded To UndefineMacro Until UnuseModule UseModule Wend While With XIncludeFile XOr
+qsharp
+ c //
+ s "
+ f T A $ M
+ k Adj Adjoint Controlled Ctl Length and apply as auto body borrow borrowing distribute elif else fail fixup for function if in internal intrinsic invert is let mutable namespace new newtype not open operation or import export repeat return self set struct until use using while within
+ t BigInt Bool Double Int Pauli Qubit Range Result String Unit
+ l true false One Zero PauliI PauliX PauliY PauliZ
+ragel
+ c # // /*
+ s " '
+ f %%
+ k action machine main write data init exec include import access alphtype getkey variable any ascii extend alpha digit alnum lower upper xdigit cntrl graph print punct space null empty zlen fhold fgoto fcall fret fnext fexec fbreak export when inwhen outwhen from to eof err lerr
+redscript
+ c // /*
+ s "
+ f T A
+ k abstract as break case cb class const continue default else enum exec extends final for func if import importonly in let module native new persistent private protected public quest return static struct super switch this throw while wrappedMethod
+ l true false null
+rhai
+ c // /*
+ s ` "
+ f ${
+ k as break case catch const continue do else export fn for global if import in is let loop private return super switch this throw try until while
+ l true false
+ring
+ c // # /*
+ s " ' `
+ f I
+ k again and but bye call case catch change class def default do done else elseif end endclass endfor endfunc endif endpackage endswitch endtry endwhile exit for foreach from func function get give if import in load loop new next not of off ok on or other package private put return see step switch to try while
+ l true false nl null
+shaderlab
+ c // /*
+ s "
+ f P T [name]
+ k Shader Properties SubShader Pass Tags LOD Fallback CustomEditor Category Cull ZWrite ZTest ZClip Blend BlendOp ColorMask Offset Stencil AlphaToMask Name UsePass GrabPass CGPROGRAM ENDCG CGINCLUDE HLSLPROGRAM ENDHLSL HLSLINCLUDE GLSLPROGRAM ENDGLSL if else for while do return struct cbuffer register inline static const in out inout discard break continue switch case default uniform
+ t float float2 float3 float4 float2x2 float3x3 float4x4 half half2 half3 half4 fixed fixed2 fixed3 fixed4 int int2 int3 int4 uint bool void sampler2D sampler3D samplerCUBE Texture2D SamplerState Color Range Vector 2D 3D Cube Int Float Any
+ l On Off One Zero SrcAlpha OneMinusSrcAlpha SrcColor DstColor Back Front LEqual Less Greater Always true false
+slim
+ c / /!
+ s " '
+ f slim #{ $
+ k doctype if elsif else unless case when for while each do end javascript css scss sass markdown ruby yield render
+smt2
+ c ;
+ s "
+ f - : smt M
+ k assert check-sat check-sat-assuming declare-const declare-datatype declare-datatypes declare-fun declare-sort define-const define-fun define-fun-rec define-funs-rec define-sort echo exit get-assertions get-assignment get-info get-model get-objectives get-option get-proof get-unsat-assumptions get-unsat-core get-value maximize minimize pop push reset reset-assertions set-info set-logic set-option simplify and or not xor ite let forall exists distinct select store as par match
+ t Int Real Bool Array BitVec String RegLan Seq FloatingPoint RoundingMode
+ l true false sat unsat unknown
+sourcepawn
+ c // /*
+ s " c
+ f P T
+ k acquire as assert break case cast_to const continue decl default defined delete do else enum exit explicit for forward function funcenum functag goto if in methodmap native new null_t operator public property return sizeof static stock struct switch this throw typedef typeset union using var view_as while
+ t bool char float int void any Handle Action String Float
+ l true false null INVALID_HANDLE Plugin_Handled Plugin_Continue Plugin_Stop
+sqf
+ c // /*
+ s " '
+ f P _name I M
+ k and breakOut breakTo call case catch count default do else exitWith for forEach from if isEqualTo isNil mod not or params private publicVariable remoteExec scopeName select set sleep spawn step switch then throw to try waitUntil while with format hint createVehicle getPos setPos getVariable setVariable execVM diag_log
+ t west east civilian resistance player objNull grpNull controlNull
+ l true false nil
+stan
+ c // /* #
+ s "
+ f P
+ k functions data transformed parameters model generated quantities for in while repeat until if then else return target print reject break continue profile lower upper offset multiplier increment_log_prob
+ t array int real complex void vector row_vector matrix simplex unit_vector ordered positive_ordered corr_matrix cov_matrix cholesky_factor_corr cholesky_factor_cov complex_vector complex_matrix tuple
+surql
+ c -- // # /*
+ s " ' `
+ f I $
+ k ACCESS ALTER ANALYZER AND AS ASC ASSERT AT BEGIN BREAK BY CANCEL CHANGEFEED COMMIT CONTENT CONTINUE CREATE DATABASE DEFAULT DEFINE DELETE DESC DIFF DROP ELSE END EVENT EXISTS EXPLAIN FETCH FIELD FIELDS FILTERS FLEXIBLE FOR FROM FULL FUNCTION GROUP IF IN INDEX INFO INSERT INTO IS KILL LET LIMIT LIVE MERGE NAMESPACE NOT NS DB ON ONLY OR ORDER OVERWRITE PARALLEL PARAM PATCH PERMISSIONS READONLY REBUILD RELATE RELATION REMOVE REPLACE RETURN SCHEMAFULL SCHEMALESS SCOPE SELECT SET SHOW SIGNIN SIGNUP SLEEP SPLIT START TABLE TB THEN THROW TIMEOUT TO TOKEN TRANSACTION TYPE UNIQUE UNSET UPDATE UPSERT USE USER VALUE VALUES VERSION WHEN WHERE WITH CONTAINS INSIDE
+ t any array bool bytes datetime decimal duration float geometry int number object option point record set string uuid
+ l true false null none
+tact
+ c // /*
+ s "
+ f T A P
+ k abstract as asm bounced catch const contract do else extend extends external foreach fun get if import in inline init initOf let map message mutates native null override primitive public receive repeat return self struct trait try until virtual while with
+ t Int Bool Address Slice Cell Builder String StringBuilder
+ l true false null
+textile
+ f textile
+toit
+ c // /*
+ s """ " c
+ f T - $
+ k abstract and as assert break by call class constructor continue do else export extends extension final finally for goto if implements import in interface is library main mixin monitor new not operator or override part primitive return rethrow show static super switch this throw try unreachable while with yield
+ t int float string bool any List Map Set
+ l true false null it
+vcl
+ c // # /*
+ s {" "
+ f - inline
+ k vcl import include backend probe acl sub if else elseif elsif elif call return set unset remove new synthetic error esi hash_data ban purge regsub regsuball std restart director table
+ t req req_top bereq beresp resp obj client server local storage now BOOL STRING INTEGER FLOAT TIME RTIME IP BACKEND ACL
+ l true false deliver fetch hash hit_for_pass hit_for_miss lookup miss ok pass pipe purge restart retry synth abandon
+velocity
+ c ## #*
+ s " '
+ f H $ #vtl
+verse
+ c <#
+ s " c
+ f T <spec> @
+ k and array block branch break case class const continue defer do else enum external float for if in int interface let loop map module not of or race return rush set spawn string struct super sync then using var where
+ t int float string logic void char any comparable type agent player
+ l true false
+veryl
+ c // /*
+ s "
+ f T $ #[
+ k alias always_comb always_ff as assign bind block case clock clock_posedge clock_negedge connect const converse default else embed enum export final for function if if_reset import in include initial inout input inside inst interface let lsb local modport module msb output outside package param proto pub repeat reset reset_async_high reset_async_low reset_sync_high reset_sync_low return rev same step struct switch tri type union unsafe use var
+ t bit logic bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 string signed
+ l true false
+webidl
+ c // /*
+ s "
+ f T [name]
+ k async attribute callback const constructor deleter dictionary enum getter includes inherit interface iterable maplike mixin namespace partial readonly required setlike setter static stringifier typedef unrestricted optional or
+ t any bigint boolean byte octet double float long short unsigned object symbol undefined void ByteString DOMString USVString Promise FrozenArray ObservableArray record sequence ArrayBuffer Uint8Array
+ l true false null Infinity NaN
+webvtt
+ f webvtt
+ k WEBVTT NOTE STYLE REGION
+wren
+ c // /*
+ s """ "
+ f T #name %(
+ k as break class construct continue else for foreign if import in is return static super this var while
+ l true false null
+xtend
+ c // /*
+ s ''' " '
+ f T A
+ k abstract annotation as case catch class create def default dispatch do else enum extends extension final finally for if implements import instanceof interface it native new override package private protected public return static strictfp super switch synchronized this throw throws transient try typeof val var volatile while AFTER BEFORE ELSE ELSEIF ENDFOR ENDIF FOR IF SEPARATOR
+ t boolean byte char double float int long short void
+ l true false null
+yul
+ c // /*
+ s " '
+ k break case code continue data default for function hex if let leave object pragma switch verbatim
+ t u256
+ l true false
+zeek
+ c #
+ s " /re/
+ f @
+ k add alarm any as assert break by case const copy default delete do else enum event export fallthrough for function global hook if in is local module next of option opaque print redef return schedule switch timeout type using when while
+ t addr bool count counter double file int interval list pattern port record set string subnet table time timer vector void
+ l T F
+zephir
+ c // /*
+ s " '
+ f T M
+ k abstract as break case catch class const continue continue default do echo else elseif empty extends fetch final for function if implements in instanceof internal interface isset let likely loop namespace new private protected public require return reverse static switch throw try typeof unlikely unset use while
+ t array bool boolean callable char double float int integer long mixed object resource string uchar uint ulong unsigned var void
+ l true false null this self

@@ -255,11 +255,21 @@ augroup filetypedetect
   autocmd BufNewFile,BufRead *.pro,*.pri call s:FileType('conf', '^\s*\%(\%(QT\|CONFIG\|SOURCES\|HEADERS\|TEMPLATE\|TARGET\)\s*[-+*]\==\|include(\)')
   autocmd BufNewFile,BufRead *.xaml,*.launch,*.urdf,*.qrc,*.vcxproj,*.filters,*.props,*.targets,*.nuspec,*.resx,*.config,*.sdf
         \ call s:FileType('xml', '^\s*<[?!]\=[[:alpha:]-]')
+  " (endings more than one language has: known by what is in the file)
+  autocmd BufNewFile,BufRead *.as,*.cls,*.trigger,*.mo,*.fs,*.vs,*.gs,*.fsh,*.vsh,*.f,*.for,*.shader,*.ttl,*.d,*.i,*.tpl,*.conf,*.x,*.asc,*.pro,*.t,*.sc,*.mod
+        \,*.inc,*.ms,*.yy,*.bb,*.ks,*.sp,*.mat,*.pkg,*.ll,*.cs,*.st,*.ftl,*.gd,*.g,*.gi,*.tst,*.sch,*.brd,*.gml,*.gst,*.msg,*.srv,*.pub,*.vcf,*.lp,*.hh,*.plt
+        \,*.pbt,*.pri,*.hhi,*.pat,*.q,*.1m,*.3m,*.mdoc,*.1x,*.3x,*.3qt,*.workflow
+        \ let s:kind = did_filetype() ? '' : vimzip#files#Kind(expand('<amatch>')) | if s:kind !=# '' | call s:FileType(s:kind) | endif
   autocmd BufNewFile,BufRead *.example,*.sample,*.dist call s:FileTypeOf(expand('<amatch>:r'))
   autocmd BufRead * if getline(1) =~# '^#!.*\<\%(deno\|bun\|tsx\|ts-node\)\>' | call s:FileType('typescript') | endif
 augroup END
 endif
 filetype plugin indent on
+" (and by name those vim gives no type at the end of all this)
+if !v:vim_did_enter
+  autocmd filetypedetect BufNewFile,BufRead * if &filetype =~# '^\%(conf\)\=$' && !did_filetype() && &buftype ==# ''
+        \ | let s:kind = vimzip#files#Named(expand('<amatch>')) | if s:kind !=# '' | call s:FileType(s:kind) | endif | endif
+endif
 " (before the colors are first worked out: set later, they were all worked out again)
 set background=dark
 syntax on
@@ -1399,6 +1409,8 @@ endif
 augroup vimzip_code
   autocmd!
   autocmd Syntax * call s:CodeSyntax(0)
+  " (the languages vim has no colors for: autoload/vimzip/langs.colors)
+  autocmd Syntax * if !exists('b:current_syntax') && expand('<amatch>') !~# '^\%(\|ON\|OFF\|text\|help\|qf\)$' | call vimzip#colors#Set(expand('<amatch>')) | endif
 augroup END
 
 " what is yanked also goes to the system's clipboard: by the terminal (OSC 52, over SSH too), and by
