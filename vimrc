@@ -239,7 +239,7 @@ augroup filetypedetect
   autocmd BufNewFile,BufRead authorized_keys call s:FileType('sshauthorizedkeys')
   autocmd BufNewFile,BufRead known_hosts call s:FileType('sshknownhosts')
   autocmd BufNewFile,BufRead *.ndjson call s:FileType('jsonl')
-  autocmd BufNewFile,BufRead *.code-workspace,*.code-snippets,devcontainer.json call s:FileType('jsonc')
+  autocmd BufNewFile,BufRead *.code-workspace,*.code-snippets,*/vimzip/snippets/*.json,devcontainer.json call s:FileType('jsonc')
   autocmd BufNewFile,BufRead poetry.lock call s:FileType('toml')
   autocmd BufNewFile,BufRead .gemrc call s:FileType('yaml')
   autocmd BufNewFile,BufRead .flake8,my.cnf,.my.cnf call s:FileType('dosini')
@@ -1242,6 +1242,7 @@ function! s:Highlights() abort
   highlight! link VimzipBarBranch VimzipBar
   " the word under the cursor elsewhere, brackets by depth, sticky lines, peek, Markdown preview
   highlight VimzipWord ctermbg=237 guibg=#343a40 cterm=NONE gui=NONE
+  highlight VimzipSnippet ctermbg=238 guibg=#3a3d41 cterm=NONE gui=NONE
   highlight VimzipBracket1 ctermfg=220 guifg=#ffd700
   highlight VimzipBracket2 ctermfg=170 guifg=#da70d6
   highlight VimzipBracket3 ctermfg=39 guifg=#179fff
@@ -8364,6 +8365,33 @@ inoremap <expr> <silent> <C-h> <SID>PairBS()
 inoremap <expr> <silent> <CR> <SID>PairCR()
 inoremap <expr> <silent> / <SID>StarSlash()
 
+" snippets: for, Tab gives the loop and Tab goes on to the next blank (autoload/vimzip/snippets.vim);
+" g:vimzip_snippets = 0 turns them off
+function! s:TypeTab(dir) abort
+  let keys = vimzip#snippets#Tab(a:dir)
+  return keys !=# '' ? keys : a:dir > 0 ? "\<Tab>" : "\<S-Tab>"
+endfunction
+inoremap <expr> <silent> <Tab> <SID>TypeTab(1)
+inoremap <expr> <silent> <S-Tab> <SID>TypeTab(-1)
+for s:k in ['Tab', 'S-Tab', 'BS', 'Del']
+  execute 'snoremap <expr> <silent> <' . s:k . '> vimzip#snippets#Selected("\<lt>' . s:k . '>")'
+endfor
+snoremap <expr> <silent> <C-h> vimzip#snippets#Selected("\<lt>BS>")
+" (their names in Ctrl+n's list as well, Tab puts the code in)
+function! VimzipSnippets(findstart, base) abort
+  return a:findstart ? VimzipWords(1, '') : vimzip#snippets#Items(a:base)
+endfunction
+set complete+=FVimzipSnippets
+augroup vimzip_snippet_done
+  autocmd!
+  autocmd CompleteDone * if get(v:completed_item, 'user_data', '') is# 'vimzip_snippet' | call vimzip#snippets#Done(v:completed_item) | endif
+augroup END
+command! -bar -nargs=? -complete=customlist,VimzipSnippetArgs Snippets if <q-args> ==# 'edit' | call vimzip#snippets#Edit() | else | call vimzip#snippets#Pick() | endif
+function! VimzipSnippetArgs(...) abort
+  return ['edit']
+endfunction
+nnoremap <silent> <leader>ci :<C-u>Snippets<CR>
+
 " the word under the cursor marked where else it is in view (VSCode's occurrence highlight), once
 " the cursor rests on it; g:vimzip_word_highlight = 0 turns it off
 function! s:WordMark() abort
@@ -10318,6 +10346,8 @@ function! VimzipSettingChanged(var) abort
     for w in wins
       call win_execute(w, 'call s:IndentAgain() | call s:Guides()')
     endfor
+  elseif a:var ==# 'g:vimzip_snippets'
+    call vimzip#snippets#Stop()
   elseif a:var ==# 'g:vimzip_autosave' && get(g:, 'vimzip_autosave', 1)
     call s:SaveSoon()
   elseif a:var ==# 'g:vimzip_git_marks' && exists('g:loaded_gitgutter')

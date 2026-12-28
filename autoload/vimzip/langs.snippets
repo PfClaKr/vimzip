@@ -1,0 +1,1482 @@
+" The snippets of :Snippets (Space ci), by file type, for autoload/vimzip/snippets.vim.
+" = file types; then name and what it is, and its code below after a Tab, in VSCode's signs: $1, ${1:text},
+" ${1|a,b|}, $0 the last. A + before the name: also in the middle of a line. A plain $ before a name is \$.
+
+= c cpp cuda arduino
+main	main function
+	int main(int argc, char *argv[])
+	{
+		$0
+		return 0;
+	}
+inc	#include <...>
+	#include <${1:stdio.h}>$0
+incl	#include "..."
+	#include "${1:${TM_FILENAME_BASE}.h}"$0
+def	#define
+	#define ${1:NAME} ${2:value}$0
+guard	include guard
+	#ifndef ${1:${TM_FILENAME_BASE/(.*)/${1:/upcase}/}_H}
+	#define $1
+
+	$0
+
+	#endif // $1
+ifdef	#ifdef
+	#ifdef ${1:NAME}
+	$0
+	#endif
+for	for loop
+	for (${1:int} ${2:i} = 0; $2 < ${3:n}; $2++) {
+		$0
+	}
+forr	for loop, backwards
+	for (${1:int} ${2:i} = ${3:n} - 1; $2 >= 0; $2--) {
+		$0
+	}
+while	while loop
+	while (${1:condition}) {
+		$0
+	}
+do	do ... while loop
+	do {
+		$0
+	} while (${1:condition});
+if	if
+	if (${1:condition}) {
+		$0
+	}
+ife	if ... else
+	if (${1:condition}) {
+		$2
+	} else {
+		$0
+	}
++else	else
+	else {
+		$0
+	}
++elif	else if
+	else if (${1:condition}) {
+		$0
+	}
+switch	switch
+	switch (${1:value}) {
+	case ${2:0}:
+		$3
+		break;
+	default:
+		$0
+	}
+case	case of a switch
+	case ${1:0}:
+		$0
+		break;
+struct	struct
+	struct ${1:name} {
+		$0
+	};
+enum	enum
+	enum ${1:name} {
+		$0
+	};
+fn	function
+	${1:void} ${2:name}(${3})
+	{
+		$0
+	}
+
+= c
+tstruct	typedef struct
+	typedef struct ${1:name} {
+		$0
+	} $1;
+pf	printf
+	printf("${1:%s}\n", ${2:value});$0
+fpf	fprintf to stderr
+	fprintf(stderr, "${1:%s}\n", ${2:value});$0
+mal	malloc with a check
+	${1:int} *${2:p} = malloc(${3:n} * sizeof(*$2));
+	if ($2 == NULL) {
+		$0
+	}
+
+= cpp cuda arduino
+fore	for each
+	for (${1:const auto &}${2:item} : ${3:items}) {
+		$0
+	}
+class	class
+	class ${1:Name} {
+	public:
+		$1();
+		~$1();
+
+	private:
+		$0
+	};
+ns	namespace
+	namespace ${1:name} {
+
+	$0
+
+	} // namespace $1
+try	try ... catch
+	try {
+		$1
+	} catch (const ${2:std::exception} &${3:e}) {
+		$0
+	}
+tmpl	template
+	template <typename ${1:T}>
+	$0
++lam	lambda
+	[${1:&}](${2}) { $0 }
+cout	std::cout
+	std::cout << ${1:value} << '\n';$0
+cerr	std::cerr
+	std::cerr << ${1:value} << '\n';$0
++uptr	std::make_unique
+	std::make_unique<${1:T}>(${2})$0
+
+= python
+main	if __name__ == "__main__"
+	def main():
+		${1:pass}
+
+
+	if __name__ == "__main__":
+		main()$0
+def	function
+	def ${1:name}(${2}):
+		${0:pass}
+defm	method
+	def ${1:name}(self${2}):
+		${0:pass}
+adef	async function
+	async def ${1:name}(${2}):
+		${0:pass}
+class	class
+	class ${1:Name}:
+		def __init__(self${2}):
+			${0:pass}
+dataclass	dataclass
+	@dataclass
+	class ${1:Name}:
+		${2:name}: ${3:str}$0
+prop	property
+	@property
+	def ${1:name}(self):
+		return self._$1$0
+if	if
+	if ${1:condition}:
+		${0:pass}
+ife	if ... else
+	if ${1:condition}:
+		${2:pass}
+	else:
+		${0:pass}
+elif	elif
+	elif ${1:condition}:
+		${0:pass}
+else	else
+	else:
+		${0:pass}
+for	for loop
+	for ${1:item} in ${2:items}:
+		${0:pass}
+fori	for loop over a range
+	for ${1:i} in range(${2:n}):
+		${0:pass}
+fore	for loop with the index
+	for ${1:i}, ${2:item} in enumerate(${3:items}):
+		${0:pass}
+while	while loop
+	while ${1:condition}:
+		${0:pass}
+with	with
+	with ${1:open(path)} as ${2:f}:
+		${0:pass}
+try	try ... except
+	try:
+		${1:pass}
+	except ${2:Exception} as ${3:e}:
+		${0:raise}
+tryf	try ... finally
+	try:
+		${1:pass}
+	finally:
+		${0:pass}
+match	match
+	match ${1:value}:
+		case ${2:pattern}:
+			${0:pass}
++lc	list comprehension
+	[${1:x} for $1 in ${2:items}]$0
++dc	dict comprehension
+	{${1:k}: ${2:v} for $1, $2 in ${3:items}}$0
++lam	lambda
+	lambda ${1:x}: ${0:x}
+from	from ... import
+	from ${1:module} import ${0:name}
+test	test function
+	def test_${1:name}():
+		assert ${0:True}
+
+= go
+main	package main
+	package main
+
+	func main() {
+		$0
+	}
+func	function
+	func ${1:name}(${2}) ${3:error} {
+		$0
+	}
+meth	method
+	func (${1:r} *${2:Type}) ${3:name}(${4}) ${5:error} {
+		$0
+	}
++fn	function literal
+	func(${1}) {
+		$0
+	}
+iferr	if err != nil
+	if err != nil {
+		return ${1:err}$0
+	}
+if	if
+	if ${1:condition} {
+		$0
+	}
+ife	if ... else
+	if ${1:condition} {
+		$2
+	} else {
+		$0
+	}
+for	for loop
+	for ${1:i} := 0; $1 < ${2:n}; $1++ {
+		$0
+	}
+forr	for ... range
+	for ${1:_}, ${2:v} := range ${3:items} {
+		$0
+	}
+switch	switch
+	switch ${1:value} {
+	case ${2:0}:
+		$0
+	}
+select	select
+	select {
+	case ${1:v} := <-${2:ch}:
+		$0
+	}
+struct	struct type
+	type ${1:Name} struct {
+		$0
+	}
+iface	interface type
+	type ${1:Name} interface {
+		$0
+	}
+go	goroutine
+	go func() {
+		$0
+	}()
+defer	deferred function
+	defer func() {
+		$0
+	}()
+pl	fmt.Println
+	fmt.Println(${1:v})$0
+pf	fmt.Printf
+	fmt.Printf("${1:%v}\n", ${2:v})$0
+test	test function
+	func Test${1:Name}(t *testing.T) {
+		$0
+	}
+ttest	test with a table
+	func Test${1:Name}(t *testing.T) {
+		tests := []struct {
+			name string
+			${2:want string}
+		}{
+			{${3}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				$0
+			})
+		}
+	}
+bench	benchmark
+	func Benchmark${1:Name}(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			$0
+		}
+	}
+
+= rust
+main	main function
+	fn main() {
+		$0
+	}
+fn	function
+	fn ${1:name}(${2}) {
+		$0
+	}
+pfn	public function
+	pub fn ${1:name}(${2}) -> ${3:()} {
+		$0
+	}
+struct	struct
+	struct ${1:Name} {
+		$0
+	}
+enum	enum
+	enum ${1:Name} {
+		$0
+	}
+impl	impl
+	impl ${1:Name} {
+		$0
+	}
+implt	impl a trait
+	impl ${1:Trait} for ${2:Name} {
+		$0
+	}
+trait	trait
+	trait ${1:Name} {
+		$0
+	}
+derive	#[derive]
+	#[derive(${1:Debug, Clone})]$0
+for	for loop
+	for ${1:item} in ${2:items} {
+		$0
+	}
+while	while loop
+	while ${1:condition} {
+		$0
+	}
+loop	loop
+	loop {
+		$0
+	}
+if	if
+	if ${1:condition} {
+		$0
+	}
+ife	if ... else
+	if ${1:condition} {
+		$2
+	} else {
+		$0
+	}
+ifl	if let
+	if let ${1:Some(x)} = ${2:value} {
+		$0
+	}
++match	match
+	match ${1:value} {
+		${2:_} => $0,
+	}
+pl	println!
+	println!("${1:{\}}", ${2:value});$0
+mod	module
+	mod ${1:name} {
+		$0
+	}
+tests	test module
+	#[cfg(test)]
+	mod tests {
+		use super::*;
+
+		#[test]
+		fn ${1:it_works}() {
+			$0
+		}
+	}
+test	test function
+	#[test]
+	fn ${1:name}() {
+		$0
+	}
+
+= javascript javascriptreact typescript typescriptreact vue svelte astro
+fn	function
+	function ${1:name}(${2}) {
+		$0
+	}
+afn	async function
+	async function ${1:name}(${2}) {
+		$0
+	}
++af	arrow function
+	(${1}) => {
+		$0
+	}
+cfn	const with an arrow function
+	const ${1:name} = (${2}) => {
+		$0
+	};
+for	for loop
+	for (let ${1:i} = 0; $1 < ${2:items}.length; $1++) {
+		$0
+	}
+forof	for ... of
+	for (const ${1:item} of ${2:items}) {
+		$0
+	}
+forin	for ... in
+	for (const ${1:key} in ${2:object}) {
+		$0
+	}
+while	while loop
+	while (${1:condition}) {
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
+ife	if ... else
+	if (${1:condition}) {
+		$2
+	} else {
+		$0
+	}
++else	else
+	else {
+		$0
+	}
++elif	else if
+	else if (${1:condition}) {
+		$0
+	}
+switch	switch
+	switch (${1:value}) {
+		case ${2:0}:
+			$3
+			break;
+		default:
+			$0
+	}
+try	try ... catch
+	try {
+		$1
+	} catch (${2:error}) {
+		$0
+	}
+class	class
+	class ${1:Name} {
+		constructor(${2}) {
+			$0
+		}
+	}
++prom	new Promise
+	new Promise((resolve, reject) => {
+		$0
+	})
+imp	import { ... } from
+	import { ${2:name} } from '${1:module}';$0
+impd	import ... from
+	import ${2:name} from '${1:module}';$0
+req	require
+	const ${2:name} = require('${1:module}');$0
+exp	export default
+	export default ${1:name};$0
+log	console.log
+	console.log(${1:value});$0
+err	console.error
+	console.error(${1:error});$0
+st	setTimeout
+	setTimeout(() => {
+		$0
+	}, ${1:1000});
+desc	describe (tests)
+	describe('${1:name}', () => {
+		$0
+	});
+it	it (tests)
+	it('${1:does}', () => {
+		$0
+	});
+test	test (tests)
+	test('${1:does}', () => {
+		$0
+	});
+
+= typescript typescriptreact
+int	interface
+	interface ${1:Name} {
+		$0
+	}
+type	type
+	type ${1:Name} = ${0:string};
+enum	enum
+	enum ${1:Name} {
+		$0
+	}
+
+= javascriptreact typescriptreact
+rfc	React component
+	export default function ${1:${TM_FILENAME_BASE}}(${2}) {
+		return (
+			<${3:div}>
+				$0
+			</$3>
+		);
+	}
+us	useState
+	const [${1:value}, set${1/(.*)/${1:/capitalize}/}] = useState(${2:null});$0
+ue	useEffect
+	useEffect(() => {
+		$0
+	}, [${1}]);
+
+= java
+main	main method
+	public static void main(String[] args) {
+		$0
+	}
+class	class
+	public class ${1:${TM_FILENAME_BASE}} {
+		$0
+	}
+int	interface
+	public interface ${1:${TM_FILENAME_BASE}} {
+		$0
+	}
+rec	record
+	public record ${1:${TM_FILENAME_BASE}}(${2}) {
+		$0
+	}
+meth	method
+	public ${1:void} ${2:name}(${3}) {
+		$0
+	}
+ctor	constructor
+	public ${1:${TM_FILENAME_BASE}}(${2}) {
+		$0
+	}
+sout	System.out.println
+	System.out.println(${1:value});$0
+serr	System.err.println
+	System.err.println(${1:value});$0
+fore	for each
+	for (${1:var} ${2:item} : ${3:items}) {
+		$0
+	}
+try	try ... catch
+	try {
+		$1
+	} catch (${2:Exception} ${3:e}) {
+		$0
+	}
+tryr	try with a resource
+	try (${1:var in = open()}) {
+		$0
+	}
+test	test method
+	@Test
+	void ${1:name}() {
+		$0
+	}
+
+= cs
+main	Main method
+	static void Main(string[] args)
+	{
+		$0
+	}
+class	class
+	public class ${1:${TM_FILENAME_BASE}}
+	{
+		$0
+	}
+int	interface
+	public interface ${1:I${TM_FILENAME_BASE}}
+	{
+		$0
+	}
+meth	method
+	public ${1:void} ${2:Name}(${3})
+	{
+		$0
+	}
+prop	property
+	public ${1:int} ${2:Name} { get; set; }$0
+ctor	constructor
+	public ${1:${TM_FILENAME_BASE}}(${2})
+	{
+		$0
+	}
+cw	Console.WriteLine
+	Console.WriteLine(${1:value});$0
+foreach	foreach
+	foreach (${1:var} ${2:item} in ${3:items})
+	{
+		$0
+	}
+try	try ... catch
+	try
+	{
+		$1
+	}
+	catch (${2:Exception} ${3:ex})
+	{
+		$0
+	}
+ns	namespace
+	namespace ${1:Name};$0
+
+= java cs
+for	for loop
+	for (int ${1:i} = 0; $1 < ${2:n}; $1++) {
+		$0
+	}
+while	while loop
+	while (${1:condition}) {
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
+ife	if ... else
+	if (${1:condition}) {
+		$2
+	} else {
+		$0
+	}
++else	else
+	else {
+		$0
+	}
++elif	else if
+	else if (${1:condition}) {
+		$0
+	}
+switch	switch
+	switch (${1:value}) {
+		case ${2:0}:
+			$3
+			break;
+		default:
+			$0
+			break;
+	}
+enum	enum
+	public enum ${1:${TM_FILENAME_BASE}} {
+		$0
+	}
+
+= kotlin
+main	main function
+	fun main() {
+		$0
+	}
+fun	function
+	fun ${1:name}(${2}) {
+		$0
+	}
+class	class
+	class ${1:${TM_FILENAME_BASE}}(${2}) {
+		$0
+	}
+data	data class
+	data class ${1:Name}(${2:val name: String})$0
+for	for loop
+	for (${1:item} in ${2:items}) {
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
+ife	if ... else
+	if (${1:condition}) {
+		$2
+	} else {
+		$0
+	}
+while	while loop
+	while (${1:condition}) {
+		$0
+	}
++when	when
+	when (${1:value}) {
+		${2:0} -> $3
+		else -> $0
+	}
+try	try ... catch
+	try {
+		$1
+	} catch (${2:e: Exception}) {
+		$0
+	}
+pl	println
+	println(${1:value})$0
+
+= swift
+func	function
+	func ${1:name}(${2}) {
+		$0
+	}
+struct	struct
+	struct ${1:Name} {
+		$0
+	}
+class	class
+	class ${1:Name} {
+		$0
+	}
+enum	enum
+	enum ${1:Name} {
+		case $0
+	}
+for	for loop
+	for ${1:item} in ${2:items} {
+		$0
+	}
+if	if
+	if ${1:condition} {
+		$0
+	}
+ife	if ... else
+	if ${1:condition} {
+		$2
+	} else {
+		$0
+	}
+ifl	if let
+	if let ${1:value} {
+		$0
+	}
+guard	guard let
+	guard let ${1:value} else {
+		${2:return}
+	}
+	$0
+switch	switch
+	switch ${1:value} {
+	case ${2:.one}:
+		$3
+	default:
+		$0
+	}
+do	do ... catch
+	do {
+		$1
+	} catch {
+		$0
+	}
+pr	print
+	print(${1:value})$0
+
+= dart
+main	main function
+	void main() {
+		$0
+	}
+class	class
+	class ${1:Name} {
+		$0
+	}
+for	for loop
+	for (var ${1:i} = 0; $1 < ${2:n}; $1++) {
+		$0
+	}
+forin	for ... in
+	for (final ${1:item} in ${2:items}) {
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
+ife	if ... else
+	if (${1:condition}) {
+		$2
+	} else {
+		$0
+	}
+try	try ... catch
+	try {
+		$1
+	} catch (${2:e}) {
+		$0
+	}
+pr	print
+	print(${1:value});$0
+stless	Flutter StatelessWidget
+	class ${1:Name} extends StatelessWidget {
+		const $1({super.key});
+
+		@override
+		Widget build(BuildContext context) {
+			return ${0:const Placeholder()};
+		}
+	}
+stful	Flutter StatefulWidget
+	class ${1:Name} extends StatefulWidget {
+		const $1({super.key});
+
+		@override
+		State<$1> createState() => _$1State();
+	}
+
+	class _$1State extends State<$1> {
+		@override
+		Widget build(BuildContext context) {
+			return ${0:const Placeholder()};
+		}
+	}
+
+= scala
+main	main method
+	@main def ${1:run}(): Unit =
+		$0
+def	method
+	def ${1:name}(${2}): ${3:Unit} = {
+		$0
+	}
+class	class
+	class ${1:Name}(${2}) {
+		$0
+	}
+case	case class
+	case class ${1:Name}(${2})$0
+obj	object
+	object ${1:Name} {
+		$0
+	}
+trait	trait
+	trait ${1:Name} {
+		$0
+	}
+for	for loop
+	for (${1:item} <- ${2:items}) {
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
++match	match
+	match {
+		case ${1:_} => $0
+	}
+
+= php
+php	<?php
+	<?php
+
+	$0
+fn	function
+	function ${1:name}(${2}): ${3:void}
+	{
+		$0
+	}
+meth	method
+	public function ${1:name}(${2}): ${3:void}
+	{
+		$0
+	}
+ctor	constructor
+	public function __construct(${1})
+	{
+		$0
+	}
+class	class
+	class ${1:${TM_FILENAME_BASE}}
+	{
+		$0
+	}
+for	for loop
+	for (\$${1:i} = 0; \$$1 < ${2:\$n}; \$$1++) {
+		$0
+	}
+fore	foreach
+	foreach (\$${1:items} as \$${2:item}) {
+		$0
+	}
+forek	foreach with the key
+	foreach (\$${1:items} as \$${2:key} => \$${3:value}) {
+		$0
+	}
+while	while loop
+	while (${1:condition}) {
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
+ife	if ... else
+	if (${1:condition}) {
+		$2
+	} else {
+		$0
+	}
+try	try ... catch
+	try {
+		$1
+	} catch (${2:Exception} \$${3:e}) {
+		$0
+	}
+
+= ruby crystal
+def	method
+	def ${1:name}
+		$0
+	end
+class	class
+	class ${1:Name}
+		$0
+	end
+mod	module
+	module ${1:Name}
+		$0
+	end
+init	initialize
+	def initialize(${1})
+		$0
+	end
+if	if
+	if ${1:condition}
+		$0
+	end
+ife	if ... else
+	if ${1:condition}
+		$2
+	else
+		$0
+	end
+unless	unless
+	unless ${1:condition}
+		$0
+	end
+while	while loop
+	while ${1:condition}
+		$0
+	end
+case	case
+	case ${1:value}
+	when ${2:0}
+		$0
+	end
+begin	begin ... rescue
+	begin
+		$1
+	rescue ${2:StandardError} => ${3:e}
+		$0
+	end
++do	block
+	do |${1:item}|
+		$0
+	end
++each	each
+	each do |${1:item}|
+		$0
+	end
+
+= elixir
+defmodule	module
+	defmodule ${1:Name} do
+		$0
+	end
+def	function
+	def ${1:name}(${2}) do
+		$0
+	end
+defp	private function
+	defp ${1:name}(${2}) do
+		$0
+	end
+if	if
+	if ${1:condition} do
+		$0
+	end
++case	case
+	case ${1:value} do
+		${2:_} -> $0
+	end
++fn	function
+	fn ${1:x} -> $0 end
+
+= sh bash zsh
+bash	#!/usr/bin/env bash, stopping at errors
+	#!/usr/bin/env bash
+	set -euo pipefail
+
+	$0
+if	if
+	if ${1:[ -n "\$x" ]}; then
+		$0
+	fi
+ife	if ... else
+	if ${1:[ -n "\$x" ]}; then
+		$2
+	else
+		$0
+	fi
+elif	elif
+	elif ${1:[ -n "\$x" ]}; then
+		$0
+for	for loop
+	for ${1:i} in ${2:"\$@"}; do
+		$0
+	done
+fori	for loop with a number (bash)
+	for ((${1:i} = 0; $1 < ${2:n}; $1++)); do
+		$0
+	done
+while	while loop
+	while ${1:true}; do
+		$0
+	done
+read	read a file by lines
+	while IFS= read -r ${1:line}; do
+		$0
+	done < ${2:file}
+case	case
+	case ${1:"\$1"} in
+		${2:a})
+			$3
+			;;
+		*)
+			$0
+			;;
+	esac
+fn	function
+	${1:name}() {
+		$0
+	}
+
+= fish
+if	if
+	if ${1:condition}
+		$0
+	end
+for	for loop
+	for ${1:i} in ${2:\$argv}
+		$0
+	end
+while	while loop
+	while ${1:condition}
+		$0
+	end
+fn	function
+	function ${1:name}
+		$0
+	end
+
+= ps1
+fn	function
+	function ${1:Verb-Noun} {
+		param(${2})
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
+foreach	foreach
+	foreach (\$${1:item} in \$${2:items}) {
+		$0
+	}
+try	try ... catch
+	try {
+		$1
+	} catch {
+		$0
+	}
+
+= lua
+fn	local function
+	local function ${1:name}(${2})
+		$0
+	end
+func	function
+	function ${1:name}(${2})
+		$0
+	end
++f	function value
+	function(${1})
+		$0
+	end
+if	if
+	if ${1:condition} then
+		$0
+	end
+ife	if ... else
+	if ${1:condition} then
+		$2
+	else
+		$0
+	end
+for	for loop
+	for ${1:i} = ${2:1}, ${3:n} do
+		$0
+	end
+forp	for ... pairs
+	for ${1:k}, ${2:v} in pairs(${3:t}) do
+		$0
+	end
+fori	for ... ipairs
+	for ${1:i}, ${2:v} in ipairs(${3:t}) do
+		$0
+	end
+while	while loop
+	while ${1:condition} do
+		$0
+	end
+req	require
+	local ${2:name} = require("${1:module}")$0
+
+= perl
+perl	#!/usr/bin/env perl
+	#!/usr/bin/env perl
+	use strict;
+	use warnings;
+
+	$0
+sub	sub
+	sub ${1:name} {
+		my (${2:\$self}) = @_;
+		$0
+	}
+for	foreach loop
+	foreach my \$${1:item} (${2:@items}) {
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
+while	while loop
+	while (${1:condition}) {
+		$0
+	}
+
+= r
+fn	function
+	${1:name} <- function(${2}) {
+		$0
+	}
+for	for loop
+	for (${1:i} in ${2:seq_along(x)}) {
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
+
+= julia
+fn	function
+	function ${1:name}(${2})
+		$0
+	end
+struct	struct
+	struct ${1:Name}
+		$0
+	end
+for	for loop
+	for ${1:i} in ${2:1:n}
+		$0
+	end
+if	if
+	if ${1:condition}
+		$0
+	end
+while	while loop
+	while ${1:condition}
+		$0
+	end
+
+= zig
+main	main function
+	pub fn main() !void {
+		$0
+	}
+fn	function
+	fn ${1:name}(${2}) ${3:void} {
+		$0
+	}
+struct	struct
+	const ${1:Name} = struct {
+		$0
+	};
+for	for loop
+	for (${1:items}) |${2:item}| {
+		$0
+	}
+if	if
+	if (${1:condition}) {
+		$0
+	}
+while	while loop
+	while (${1:condition}) {
+		$0
+	}
+test	test
+	test "${1:name}" {
+		$0
+	}
+
+= vim
+fn	function
+	function! ${1:name}(${2}) abort
+		$0
+	endfunction
+if	if
+	if ${1:condition}
+		$0
+	endif
+for	for loop
+	for ${1:item} in ${2:items}
+		$0
+	endfor
+while	while loop
+	while ${1:condition}
+		$0
+	endwhile
+try	try ... catch
+	try
+		$1
+	catch
+		$0
+	endtry
+aug	augroup
+	augroup ${1:name}
+		autocmd!
+		$0
+	augroup END
+
+= html htmldjango eruby php vue svelte astro
+html5	HTML page
+	<!DOCTYPE html>
+	<html lang="${1:en}">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>${2:Title}</title>
+	</head>
+	<body>
+		$0
+	</body>
+	</html>
++div	<div>
+	<div class="${1}">$0</div>
++a	<a href>
+	<a href="${1:#}">${0:text}</a>
++img	<img>
+	<img src="${1}" alt="${2}">$0
+ul	list
+	<ul>
+		<li>$0</li>
+	</ul>
++li	list item
+	<li>$0</li>
++btn	<button>
+	<button type="${1|button,submit,reset|}">${0:text}</button>
++inp	<input>
+	<input type="${1|text,number,email,password,checkbox,radio,date,file,hidden|}" name="${2}">$0
+form	<form>
+	<form action="${1}" method="${2|get,post|}">
+		$0
+	</form>
+table	<table>
+	<table>
+		<tr>
+			<th>${1}</th>
+		</tr>
+		<tr>
+			<td>$0</td>
+		</tr>
+	</table>
+script	<script src>
+	<script src="${1}"></script>$0
+style	<link> to a style sheet
+	<link rel="stylesheet" href="${1:style.css}">$0
+
+= css scss less
+media	@media
+	@media (${1|max-width,min-width|}: ${2:768px}) {
+		$0
+	}
+flex	flex, centered
+	display: flex;
+	align-items: ${1|center,flex-start,flex-end,stretch|};
+	justify-content: ${2|center,space-between,space-around,flex-start,flex-end|};$0
+grid	grid
+	display: grid;
+	grid-template-columns: ${1:repeat(3, 1fr)};
+	gap: ${2:1rem};$0
+kf	@keyframes
+	@keyframes ${1:name} {
+		from {
+			$2
+		}
+		to {
+			$0
+		}
+	}
+root	:root with a variable
+	:root {
+		--${1:name}: ${2:value};$0
+	}
+
+= sql
+sel	SELECT
+	SELECT ${1:*} FROM ${2:table} WHERE ${3:condition};$0
+ins	INSERT
+	INSERT INTO ${1:table} (${2:columns}) VALUES (${3:values});$0
+upd	UPDATE
+	UPDATE ${1:table} SET ${2:column} = ${3:value} WHERE ${4:condition};$0
+del	DELETE
+	DELETE FROM ${1:table} WHERE ${2:condition};$0
+create	CREATE TABLE
+	CREATE TABLE ${1:name} (
+		id INTEGER PRIMARY KEY,
+		$0
+	);
++join	JOIN
+	JOIN ${1:table} ON ${2:a.id} = ${3:b.a_id}$0
+
+= cmake
+project	new project
+	cmake_minimum_required(VERSION ${1:3.16})
+	project(${2:${WORKSPACE_NAME}} LANGUAGES ${3:CXX})
+
+	add_executable(\${PROJECT_NAME} ${4:main.cpp})$0
+exe	add_executable
+	add_executable(${1:name} ${2:main.cpp})$0
+lib	add_library
+	add_library(${1:name} ${2|STATIC,SHARED,INTERFACE|} ${3:source.cpp})$0
+link	target_link_libraries
+	target_link_libraries(${1:name} ${2|PRIVATE,PUBLIC,INTERFACE|} ${3:library})$0
+find	find_package
+	find_package(${1:Package} REQUIRED)$0
+if	if
+	if(${1:condition})
+		$0
+	endif()
+foreach	foreach
+	foreach(${1:item} ${2:items})
+		$0
+	endforeach()
+
+= make
+all	all, clean and .PHONY
+	.PHONY: all clean
+
+	all: ${1:program}
+
+	clean:
+		rm -f ${2:$1}$0
+rule	rule
+	${1:target}: ${2:source}
+		$0
+ifeq	ifeq
+	ifeq (${1:a},${2:b})
+	$0
+	endif
+
+= dockerfile
+from	image to start from
+	FROM ${1:alpine:latest}
+	WORKDIR ${2:/app}
+	COPY . .
+	RUN ${3:command}
+	CMD ["${4:program}"]$0
+
+= yaml
+gha	GitHub Actions workflow
+	name: ${1:build}
+
+	on:
+	  push:
+	    branches: [${2:main}]
+	  pull_request:
+
+	jobs:
+	  $1:
+	    runs-on: ubuntu-latest
+	    steps:
+	      - uses: actions/checkout@v4
+	      - run: ${3:make}$0
+
+= markdown
++link	link
+	[${1:text}](${2:url})$0
++img	picture
+	![${1:text}](${2:url})$0
+code	code block
+	```${1:sh}
+	$0
+	```
+table	table
+	| ${1:A} | ${2:B} |
+	|---|---|
+	| $3 | $0 |
+task	task list
+	- [ ] $0
+details	part that folds
+	<details>
+	<summary>${1:More}</summary>
+
+	$0
+
+	</details>
+
+= tex plaintex
+doc	document
+	\documentclass{${1:article}}
+
+	\begin{document}
+
+	$0
+
+	\end{document}
+begin	environment
+	\begin{${1:name}}
+		$0
+	\end{$1}
+item	itemize
+	\begin{itemize}
+		\item $0
+	\end{itemize}
+enum	enumerate
+	\begin{enumerate}
+		\item $0
+	\end{enumerate}
+sec	section
+	\section{${1:title}}$0
+fig	figure
+	\begin{figure}[${1:ht}]
+		\centering
+		\includegraphics[width=${2:0.8}\textwidth]{${3:file}}
+		\caption{${4:caption}}
+		\label{fig:${5:name}}
+	\end{figure}$0
++frac	fraction
+	\frac{${1:a}}{${2:b}}$0
+
+= haskell
+main	main
+	main :: IO ()
+	main = do
+		$0
+data	data type
+	data ${1:Name} = ${2:Name}
+		deriving (${3:Show, Eq})$0
+case	case
+	case ${1:value} of
+		${2:_} -> $0
