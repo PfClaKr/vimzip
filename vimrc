@@ -258,7 +258,7 @@ augroup filetypedetect
   " (endings more than one language has: known by what is in the file)
   autocmd BufNewFile,BufRead *.as,*.cls,*.trigger,*.mo,*.fs,*.vs,*.gs,*.fsh,*.vsh,*.f,*.for,*.shader,*.ttl,*.d,*.i,*.tpl,*.conf,*.x,*.asc,*.pro,*.t,*.sc,*.mod
         \,*.inc,*.ms,*.yy,*.bb,*.ks,*.sp,*.mat,*.pkg,*.ll,*.cs,*.st,*.ftl,*.gd,*.g,*.gi,*.tst,*.sch,*.brd,*.gml,*.gst,*.msg,*.srv,*.pub,*.vcf,*.lp,*.hh,*.plt
-        \,*.pbt,*.pri,*.hhi,*.pat,*.q,*.1m,*.3m,*.mdoc,*.1x,*.3x,*.3qt,*.workflow
+        \,*.pbt,*.pri,*.hhi,*.pat,*.q,*.1m,*.3m,*.mdoc,*.1x,*.3x,*.3qt,*.workflow,*.tap,*.j,*.ecl
         \ let s:kind = did_filetype() ? '' : vimzip#files#Kind(expand('<amatch>')) | if s:kind !=# '' | call s:FileType(s:kind) | endif
   autocmd BufNewFile,BufRead *.example,*.sample,*.dist call s:FileTypeOf(expand('<amatch>:r'))
   autocmd BufRead * if getline(1) =~# '^#!.*\<\%(deno\|bun\|tsx\|ts-node\)\>' | call s:FileType('typescript') | endif

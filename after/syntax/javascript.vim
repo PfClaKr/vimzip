@@ -1,5 +1,5 @@
 " a regular expression wherever a value is due, and the #! line
-syn region javaScriptRegexpString start=+\%([-,(=+:;?!&|~^<>%*[{]\s*\|=>\s*\|^\s*\|\<\%(return\|typeof\|case\|in\|of\|do\|else\|void\|delete\|throw\|await\|yield\)\s\+\)\@<=/\%([/*]\)\@!+
+syn region javaScriptRegexpString start=+\%(\%([+]\{2}\|--\)\s*\)\@9<!\%([-,(=+:;?!&|~^<>%*[{]\s*\|=>\s*\|^\s*\|\<\%(return\|typeof\|case\|in\|of\|do\|else\|void\|delete\|throw\|await\|yield\)\s\+\)\@<=/\%([/*]\)\@!+
       \ skip=+\\.\|\[\%(\\.\|[^]\\]\)*\]+ end=+/[dgimsuvy]*+ contains=@htmlPreproc oneline
 syn match javaScriptComment "\%^#!.*$"
 " a string goes on after a \ at the line's end

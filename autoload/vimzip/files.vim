@@ -8,7 +8,7 @@ const Endings: dict<string> = {
   actionscript: 'as3', agda: 'agda lagda', aiken: 'ak', ampl: 'ampl', apache: 'apacheconf vhost', apexcode: 'apex', aspvbs: 'asa',
   asm: 'a51 nas x68', autohotkey: 'ah1 ah2 ahkl', awk: 'auk mawk nawk', ballerina: 'bal', bib: 'bibtex', bindzone: 'arpa',
   blade: 'blade', c: 'cats idc upc nc xc rsh', caddyfile: 'caddyfile', cf: 'cfml', chapel: 'chpl', circom: 'circom', clarity: 'clar', clojure: 'boot cl2 cljscm hic',
-  cobol: 'cobol ccp', coffee: '_coffee cjsx iced cson litcoffee em emberscript', conf: 'hxml ', coq: 'coq', cpp: 'cp', cs: 'linq', csound: 'orc udo csd sco',
+  cobol: 'cobol ccp', coffee: '_coffee cjsx iced cson litcoffee em emberscript', conf: 'hxml ', coq: 'coq', cpp: 'mq4 mq5 mqh hc cp', cs: 'ashx asmx linq', csound: 'orc udo csd sco',
   cypher: 'cyp', d2: 'd2', dircolors: 'dircolors', dosini: 'container dof lektorproject prefs cylc', dylan: 'dyl',
   editorconfig: 'editorconfig', ejs: 'ect jst', erlang: 'app yrl', eruby: 'ecr deface', esdl: 'edgeql', factor: 'factor-rc',
   flatbuffers: 'fbs', forth: 'forth ', fortran: 'fppi', freemarker: 'ftlh', fstar: 'fst fsti', futhark: 'fut',
@@ -22,19 +22,25 @@ const Endings: dict<string> = {
   livescript: 'ls _ls', logos: 'xm xi', logtalk: 'logtalk', lookml: 'lkml lookml', lsl: 'lslp', lua: 'p8 pd_lua rbxs wlua', make: 'mkfile', mako: 'mako mao',
   maple: 'maple', markdown: 'mkdown workbook ronn', matlab: 'mumps', maxscript: 'mcr', mediawiki: 'mediawiki wikitext', minizinc: 'mzn dzn', mma: 'mathematica ma nbp wls wlt',
   mmix: 'mmk', moonbit: 'mbt mbti', netlogo: 'nlogo', nginx: 'nginxconf', nim: 'nimrod', objc: 'sj', objdump: 'c-objdump c++-objdump c++objdump cpp-objdump cxx-objdump d-objdump',
-  ocaml: 'eliom eliomi ml4', opencl: 'opencl', openqasm: 'qasm', overpassql: 'overpassql', oz: 'oz', p4: 'p4', pascal: 'pascal dfm lfm fmx', pddl: 'pddl', pegjs: 'pegjs peggy',
+  ocaml: 'mligo eliom eliomi ml4', opencl: 'opencl', openqasm: 'qasm', overpassql: 'overpassql', oz: 'oz', p4: 'p4', pascal: 'pascal dfm lfm fmx', pddl: 'pddl', pegjs: 'pegjs peggy',
   perl: 'perl ph', php: 'phps aw', pig: 'pig', plantuml: 'puml iuml plantuml pu wsd', plsql: 'bdy pck plb spc tpb tps vw', prolog: 'prolog yap', purebasic: 'pb pbi',
-  python: 'lmi py3 pyde pyp pyt rpy tac vpy xpy xsh sagews', qsharp: 'qs', r: 'rhistory rsx', racket: 'scrbl', ragel: 'rl', raku: '6pl 6pm nqp p6l p6m pl6', reason: 're rei',
-  rebol: 'reb r2 r3 rebol red', redscript: 'reds', rexx: 'pprx', rhai: 'rhai', ring: 'ring', rpgle: 'sqlrpgle', rst: 'rest rdoc', ruby: 'eye god mspec pluginspec prawn rbuild rbx ruby watchr',
+  python: 'numpy numpyw numsc lmi py3 pyde pyp pyt rpy tac vpy xpy xsh sagews', qsharp: 'qs', r: 'rhistory rsx', racket: 'scrbl', ragel: 'rl', raku: '6pl 6pm nqp p6l p6m pl6', reason: 'religo re rei',
+  rebol: 'reb r2 r3 rebol red', redscript: 'reds', rexx: 'pprx', rhai: 'rhai', ring: 'ring', rpgle: 'sqlrpgle', rst: 'rest rdoc', ruby: 'mirah duby druby eye god mspec pluginspec prawn rbuild rbx ruby watchr',
   scala: 'kojo', scheme: 'sps', sh: 'command pacscript sbatch slurm ', slim: 'slim', sml: 'fun ', smt2: 'smt2 z3', snakemake: 'snakefile', sourcepawn: 'sma pwn', spice: 'cir ckt',
   sql: 'db2 udf viw ', sqf: 'sqf hqf', stan: 'stan', stata: 'doh matah sthlp', stp: 'step', surql: 'surql', systemverilog: 'tlv', tact: 'tact', tcl: 'adp', template: 'gohtml tftpl', terraform: 'tofu', tex: 'lbx',
-  textile: 'textile', tmux: 'tmux', toit: 'toit', typescript: 'ets', vala: 'vapi', vb: 'vbhtml Dsr ctl', vcl: 'vcl', vdf: 'vmf', velocity: 'vtl', verilog: 'veo', veryl: 'veryl',
+  textile: 'textile', tmux: 'tmux', toit: 'toit', typescript: 'ets', vala: 'vapi', vb: 'vbhtml Dsr ctl', vcl: 'vcl', vdf: 'vmf', velocity: 'vtl vm', verilog: 'veo', veryl: 'veryl',
   vhdl: 'vhf vhi vhs vht vhw', vim: 'vim9 vmb', webidl: 'webidl', webvtt: 'vtt', wgsl: 'wesl', wren: 'wren',
   xml: 'adml admx ant axaml builds ccproj ccxml clixml cproject cscfg csdef ct depproj dita ditamap ditaval dotsettings eclxml fxml glade gmx gpx grxml iml ivy jelly jsproj kml kid meta4 mxml natvis ndproj nproj'
     .. ' odd osm pkgproj proj pubxml qhelp rbxmx rdf scxml sfproj shproj srdf storyboard sublime-snippet tml ux vsixmanifest vssettings vstemplate vxml wixproj wsb wxi wxl x3d xacro xib xmp xproj xspec'
     .. ' zcml dae plist owl stTheme tmCommand tmLanguage tmPreferences tmSnippet tmTheme xpl xproc lvproj lvclass lvlib mtml xsp-config',
   xtend: 'xtend', yacc: 'yacc bison jison', lex: 'flex jflex jisonlex', yaml: 'mir reek rviz sublime-syntax yaml-tmlanguage cwl prefab asset unity anim controller meta ', yul: 'yul', zeek: 'zeek bro', zephir: 'zep', clipper: 'prw',
-  cucumber: 'story', mail: 'mbox', c3: 'c3i c3t', sieve: 'siv',
+  aspx: 'aspx ascx asax master', bsl: 'bsl', apl: 'apl dyalog', alloy: 'als', avisynth: 'avs avsi', blitzmax: 'bmx', boo: 'boo', boogie: 'bpl', carbon: 'carbon', cds: 'cds',
+  ceylon: 'ceylon', clarion: 'clw', dm: 'dm', dataweave: 'dwl', flux: 'flux', golo: 'golo', igor: 'ipf', imagej: 'ijm', io: 'io', jai: 'jai', jolie: 'ol iol', jte: 'jte',
+  lasso: 'lasso las lasso8 lasso9', lobster: 'lobster', lolcode: 'lol', macaulay2: 'm2', mcfunction: 'mcfunction', mint: 'mint', monkey: 'monkey monkey2', nasl: 'nasl',
+  nearley: 'ne nearley', nit: 'nit', ooc: 'ooc', papyrus: 'psc', powerbuilder: 'sra sru srw srd srm', praat: 'praat', propellerspin: 'spin', pact: 'pact', turing: 'tu', urweb: 'ur urs',
+  whiley: 'whiley', x10: 'x10', xojo: 'xojo_code xojo_menu xojo_script xojo_toolbar xojo_window rbbas rbfrm', mrc: 'mrc', cocci: 'cocci', skript: 'sk', selinux: 'te', ebnf: 'ebnf',
+  lark: 'lark', talon: 'talon', inform7: 'ni i7x', edge: 'edge', avdl: 'avdl', pir: 'pir pasm', fea: 'fea', livecode: 'livecodescript', zil: 'zil zap mud',
+  dockerfile: 'docker', cucumber: 'story', mail: 'mbox', c3: 'c3i c3t', sieve: 'siv',
 }
 # by name
 const Names: dict<string> = {
@@ -96,6 +102,8 @@ const Within: dict<list<list<string>>> = {
   plt: [['^\s*:-', 'prolog']], pbt: [['^\s*\h\w*\s*[:{]', 'pbtxt']], pri: [['.', 'conf']], hhi: [['.', 'hack']], pat: [['^\s*{', 'json']],
   q: [['\c^\s*\%(select\|insert\|create\|set\|use\|drop\|from\)\s', 'sql']], '1m': [['.', 'nroff']], '3m': [['.', 'nroff']], mdoc: [['.', 'nroff']], '1x': [['.', 'nroff']], '3x': [['.', 'nroff']], '3qt': [['.', 'nroff']],
   latte: [['<\/\=\a\|{\*\|{\%(block\|if\|foreach\|var\|include\|\$\)', 'smarty']],
+  j: [['^\s*\.\%(class\|source\|super\|method\|interface\)\>', 'jasmin'], ['^\s*@\%(import\|implementation\|class\)\>', 'objc']],
+  tap: [['^\%(TAP version\|1\.\.\d\|\%(not \)\=ok\>\)', 'tap']], ecl: [[':-', 'prolog']],
   workflow: [['^\s*<', 'xml'], ['.', 'hcl']],
 }
 
