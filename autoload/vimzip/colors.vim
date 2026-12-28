@@ -41,6 +41,10 @@ const Match: dict<list<string>> = {
   '::': ['::\s*\h\w*', 'PreProc'],
   '{}': ['{[^{}]*}', 'Special'],
   '{{': ['{{[^{}]*}}', 'Identifier'],
+  '{': ['{[^{}]*}', 'Identifier'],
+  '{%': ['{%.\{-}%}', 'PreProc'],
+  '$(': ['\$(\h[^()]*)', 'Identifier'],
+  '&': ['&\h\w*', 'Identifier'],
   '@{': ['[@#[~]]\%([^{@#[~]]*{[^}]*}\|\w\+\)', 'Function'],
   '%{': ['%\+{[^}]*}', 'Special'],
   '%x%': ['%[[:alnum:]_.]\+%', 'Identifier'],
@@ -85,12 +89,24 @@ const More: dict<list<string>> = {
     'syn match vzIdentifier /\$!\={\=\h[[:alnum:]_.]*}\=/ containedin=ALLBUT,vzComment,vzBlockComment'],
   isa: ['syn region vzString start=/\\<open>/ end=/\\<close>/ contains=vzString'],
   ls: ['syn region vzString start=/<\[/ end=/\]>/', 'syn match vzString /\%([[:blank:](,]\)\@1<=\\[^[:blank:],;)}\]]\+/', 'syn match vzString /\/\/[^[:blank:]][^\/]*\/\/[gimy]*/'],
+  norg: ['syn match vzStatement /^\s*\*\+ .*$/', 'syn match vzPreProc /^\s*[-\~>]\+ /', 'syn match vzPreProc /^\s*[@#.]\h\w*.*$/', 'syn region vzString matchgroup=vzPreProc start=/^\s*@code\>.*$/ end=/^\s*@end\>/',
+    'syn match vzType /\%(^\|\s\)\zs\*\S[^*]*\*/', 'syn match vzConstant /\%(^\|\s\)\zs\/\S[^\/]*\//', 'syn match vzString /`[^`]\+`/', 'syn match vzIdentifier /{[^{}]*}\%(\[[^]]*\]\)\=/'],
+  djot: ['syn match vzStatement /^#\+ .*$/', 'syn match vzPreProc /^\s*\%([-*+:>]\|\d\+[.)]\) /', 'syn region vzString start=/^\s*\z(```\+\|\~\~\~\+\)/ end=/^\s*\z1/', 'syn match vzString /`[^`]\+`/', 'syn match vzPreProc /^\s*:::.*$/',
+    'syn match vzType /\%(^\|\s\)\zs\*\S[^*]*\*/', 'syn match vzConstant /\%(^\|\s\)\zs_\S[^_]*_/', 'syn match vzIdentifier /!\=\[[^]]*\]\%(([^)]*)\|\[[^]]*\]\)/', 'syn region vzComment start=/{%/ end=/%}/', 'syn match vzSpecial /{[^{}%]*}/'],
+  logcheck: ['syn match vzSpecial /\\./', 'syn match vzString /\[[^]]*\]/', 'syn match vzStatement /[$^|()?*+]/'],
+  pem: ['syn match vzString /^[[:alnum:]+\/=]\+$/', 'syn match vzPreProc /^-----.*-----$/', 'syn match vzIdentifier /^[[:alnum:]-]\+\ze:/'],
+  tal: ['syn match vzString /"[^[:blank:]]\+/', 'syn match vzFunction /@\S\+/', 'syn match vzPreProc /\%(^\|\s\)\zs[%|$~][^[:blank:]{]\+/', 'syn match vzIdentifier /\%(^\|\s\)\zs[;:,.&_\/?!-]\S\+/',
+    'syn match vzStatement /\<\%(BRK\|INC\|POP\|NIP\|SWP\|ROT\|DUP\|OVR\|EQU\|NEQ\|GTH\|LTH\|JMP\|JCN\|JSR\|STH\|LDZ\|STZ\|LDR\|STR\|LDA\|STA\|DEI\|DEO\|ADD\|SUB\|MUL\|DIV\|AND\|ORA\|EOR\|SFT\|LIT\|JCI\|JMI\|JSI\)[2kr]*\>/',
+    'syn match vzNumber /#\x\+/'],
+  ledger: ['syn match vzNumber /^\d\{4}[-\/.]\d\+[-\/.]\d\+/', 'syn match vzIdentifier /^\s\+\zs[*!]\=\s*\a[^;]\{-}\ze\%(\s\{2,}\|\t\|$\)/', 'syn match vzComment /^[#%|*].*$/', 'syn region vzComment start=/^comment\>/ end=/^end comment\>/'],
+  epp: ['syn region vzTemplate matchgroup=vzPreProc start=/<%-\==\=#\@!/ end=/-\=%>/ contains=vzString,vzNumber,vzStatement,vzIdentifier'],
   inline: ['syn region vzSpecial start=/^\s*C{/ end=/}C/'],
 }
 # where a string takes code in, and how that ends
 const Inner = {'#{': ['#{', '}'], '${': ['${', '}'], '\(': ['\\(', ')'], '\{': ['\\{', '}'], '%(': ['%(', ')'], '%{': ['%\+{', '}'], '{{': ['{{', '}}']}
-const Close = {'/*': '\*/', '(*': '\*)', '{-': '-}', '#[': '\]#', '--[[': '\]\]', '#|': '|#', '###': '###', '#<': '>#', '/-': '-/', '%{': '%}', '[-': '-\]', '/!': '$', '<#--': '-->', '#*': '\*#', "/'": "'/", '<#': '#>'}
-const Ends = {'[[': '\]\]', '{{': '}}', '[{': '}\]', '{|': '|}', '{"': '"}', 'r"': '"', 'r#"': '"#', 'm%"': '"%', '{': '}', '|': '|', "''": "''", '|||': '|||', '‹': '›'}
+const Close = {'/*': '\*/', '(*': '\*)', '{-': '-}', '#[': '\]#', '--[[': '\]\]', '#|': '|#', '###': '###', '#<': '>#', '/-': '-/', '%{': '%}', '[-': '-\]', '/!': '$', '<#--': '-->', '#*': '\*#', "/'": "'/", '<#': '#>',
+  '{#': '#}', '{{#': '#}}', '<%#': '%>', '<%!--': '--%>', '{!--': '--}', '{{!': '}}', '(': ')', '#{': '#}'}
+const Ends = {'@"': '"', '$"': '"', '$"""': '"""', '[[': '\]\]', '{{': '}}', '[{': '}\]', '{|': '|}', '{"': '"}', 'r"': '"', 'r#"': '"#', 'm%"': '"%', '{': '}', '|': '|', "''": "''", '|||': '|||', '‹': '›'}
 
 var all: dict<list<string>> = {}
 def Language(name: string): list<string>
@@ -173,13 +189,16 @@ export def Set(name: string)
   for s in sort(split(html ? '' : get(of, 's', '')), (a, b) => strlen(a) - strlen(b))
     if s ==# 'c'
       syn match vzCharacter /'\%([^\\']\|\\\%(x\x\+\|u{\=\x\+}\=\|\d\+\|.\)\)'/
+    elseif s ==# 'mq'
+      # (a ' after a value transposes)
+      syn match vzString /[[:alnum:]_)\]}'.]\@1<!'\%([^']\|''\)*'/
     elseif s ==# '/re/'
-      syn match vzString /\%([=(,!~&|]\s*\|^\s*\)\@<=\/\%([^\/\\]\|\\.\)\+\/i\=/
+      syn match vzString /\%([=(,!~&|]\s*\|^\s*\)\@<=\/\%([^\/\\]\|\\.\)\+\/[a-z]*/
     else
       var long = strlen(s) > 1 || s ==# '{' || s ==# '|'
       var end = get(Ends, s, escape(s, '/'))
-      var skip = (s ==# '"' || s ==# "'" || s ==# '"""' || s ==# "'''") && name !~# '^\%(vb\|brs\|bri\%(ght\|er\)script\|iecst\|sqf\|jcl\|puppetx\)$' ? ' skip=/\\./' : ''
-      execute 'syn region vzString start=/' .. escape(s, '/[*') .. '/' .. skip .. ' end=/' .. end .. '/' .. (long || multi || s ==# '`' ? '' : ' oneline') .. ' contains=vzSpecial,vzInner,@Spell'
+      var skip = s ==# '@"' ? ' skip=/""/' : (s ==# '"' || s ==# '$"' || s ==# "'" || s ==# '"""' || s ==# "'''") && name !~# '^\%(vb\|brs\|bri\%(ght\|er\)script\|iecst\|sqf\|jcl\|puppetx\)$' ? ' skip=/\\./' : ''
+      execute 'syn region vzString start=/' .. escape(s, '/[*') .. '/' .. skip .. ' end=/' .. end .. '/' .. (long || multi || s ==# '`' ? '' : ' oneline') .. (s ==# '@"' ? ' contains=@Spell' : ' contains=vzSpecial,vzInner,@Spell')
     endif
   endfor
   for f in flags
@@ -197,8 +216,8 @@ export def Set(name: string)
 
   # comments last: they win over all that begins where they do (the longer sign after the shorter)
   for c in sort(copy(signs), (a, b) => strlen(a) - strlen(b))
-    if has_key(Close, c) && c !=# '#' && !(c ==# '%{' && name !=# 'lilypond')
-      execute 'syn region vzBlockComment start=/' .. escape(c, '/[*') .. '/ end=/' .. escape(Close[c], '/') .. '/ contains=@Spell' .. (c =~ '^\%((\*\|{-\|#\[\|/-\)$' ? ',vzBlockComment' : '') .. within
+    if has_key(Close, c) && c !=# '#' && !(c ==# '%{' && name !~# '^\%(lilypond\|octave\)$')
+      execute 'syn region vzBlockComment start=/' .. escape(c, '/[*') .. (c ==# '(*' ? ')\@!' : c ==# '(' ? '\_s\@=' : '') .. '/ end=/' .. escape(Close[c], '/') .. '/ contains=@Spell' .. (c =~ '^\%((\*\=\|{-\|#\[\|/-\)$' || c ==# '/*' && name =~# '^\%(tiger\|hylo\)$' ? ',vzBlockComment' : '') .. within
     elseif c ==# '#' && index(split(get(of, 'f', '')), 'P') < 0 || c ==# '%' || c ==# '!' || c ==# "'"
       execute 'syn match vzComment /\%(^\|[[:blank:](),;{}]\)\@1<=' .. c .. '.*$/ contains=@Spell' .. within
     else

@@ -4,6 +4,7 @@ vim9script
 
 # by ending: only those vim gives no type for
 const Endings: dict<string> = {
+  augeas: 'aug',
   actionscript: 'as3', agda: 'agda lagda', aiken: 'ak', ampl: 'ampl', apache: 'apacheconf vhost', apexcode: 'apex', aspvbs: 'asa',
   asm: 'a51 nas x68', autohotkey: 'ah1 ah2 ahkl', awk: 'auk mawk nawk', ballerina: 'bal', bib: 'bibtex', bindzone: 'arpa',
   blade: 'blade', c: 'cats idc upc nc xc rsh', caddyfile: 'caddyfile', cf: 'cfml', chapel: 'chpl', circom: 'circom', clarity: 'clar', clojure: 'boot cl2 cljscm hic',
@@ -74,7 +75,7 @@ const Within: dict<list<list<string>>> = {
   pro: [['^\s*-\%(keep\|dontwarn\|dontobfuscate\|assumenosideeffects\|optimization\|if\s\+class\)', 'conf']],
   t: [['^\s*use\s\+v6\>', 'raku']],
   sc: [['\<SynthDef\>\|\.play\>\|^\s*(\s*$\|\<SinOsc\>\|^\h\w*\s*:\s*\h\w*\s*{', 'supercollider']],
-  mod: [['^module\s\+[^[:blank:];]\+\s*$', 'gomod'], ['^\s*\%(set\|param\|var\|maximize\|minimize\|subject to\|s\.t\.\)\s\+[^=]*[;:]', 'ampl']],
+  mod: [['^module\s\+[^[:blank:];]\+\s*$', 'gomod'], ['^\s*\%(DEFINITION\s\+\|IMPLEMENTATION\s\+\)\=MODULE\s\+\h', 'modula2'], ['^\s*\%(set\|param\|var\|maximize\|minimize\|subject to\|s\.t\.\)\s\+[^=]*[;:]', 'ampl']],
   inc: [['^\s*\%(section\|segment\|global\|extern\|%macro\|%define\|%include\|bits\)\s', 'nasm'], ['^\s*\%(ifeq\|ifneq\|ifdef\|ifndef\|include\|define\)\s\+[^;"]*$\|^[A-Z_]\+\s*[:+?]\==\s*[^"]*$\|^\.PHONY', 'make']],
   ms: [['\c^\s*\%(macroscript\|rollout\|utility\|plugin\|fn\s\)', 'maxscript']],
   yy: [['^\s*{\s*$\|^\s*{"', 'json']],
@@ -94,6 +95,7 @@ const Within: dict<list<list<string>>> = {
   lp: [['^\s*%\|:-\|\.\s*$', 'prolog']], hh: [['^<?hh', 'hack']],
   plt: [['^\s*:-', 'prolog']], pbt: [['^\s*\h\w*\s*[:{]', 'pbtxt']], pri: [['.', 'conf']], hhi: [['.', 'hack']], pat: [['^\s*{', 'json']],
   q: [['\c^\s*\%(select\|insert\|create\|set\|use\|drop\|from\)\s', 'sql']], '1m': [['.', 'nroff']], '3m': [['.', 'nroff']], mdoc: [['.', 'nroff']], '1x': [['.', 'nroff']], '3x': [['.', 'nroff']], '3qt': [['.', 'nroff']],
+  latte: [['<\/\=\a\|{\*\|{\%(block\|if\|foreach\|var\|include\|\$\)', 'smarty']],
   workflow: [['^\s*<', 'xml'], ['.', 'hcl']],
 }
 
@@ -112,7 +114,7 @@ enddef
 # the type a file has by its content, where its ending is not enough ('' if that settles nothing)
 export def Kind(name: string): string
   for [pattern, ft] in get(Within, fnamemodify(name, ':e'), [])
-    if match(getline(1, 60), pattern) >= 0
+    if match(getline(1, 60), '\C' .. pattern) >= 0
       return ft
     endif
   endfor

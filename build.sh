@@ -22,7 +22,7 @@ echo "${VIMZIP_VERSION:-dev}" > "$D/VERSION"
 cp vimzip-files vimzip-tags vimzip-ctags "$D/bin/"
 # pictures and PDF text for vim (see "images and PDFs" in the vimrc)
 (cd tools/vimzip-view && CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$D/bin/vimzip-view" .)
-cp -r autoload colors themes "$D/"
+cp -r after autoload colors themes "$D/"
 
 # smoke test + help tags (iconv() gives the text back as it is when it cannot convert it)
 VIMZIP=$D VIMRUNTIME=$D/runtime "$D/bin/vim" -u "$D/vimrc" -i NONE -es \

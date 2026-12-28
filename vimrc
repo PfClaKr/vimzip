@@ -2,7 +2,7 @@
 " tree, status bar, windows, panels, terminals, projects, git marks, keys, debugger.
 set nocompatible
 let &packpath = $VIMZIP . ',' . $VIMRUNTIME
-let &runtimepath = $VIMZIP . ',' . $VIMRUNTIME . ',' . $VIMRUNTIME . '/after'
+let &runtimepath = $VIMZIP . ',' . $VIMRUNTIME . ',' . $VIMRUNTIME . '/after,' . $VIMZIP . '/after'
 " (vim's own files for shell commands under a $TMPDIR with a blank or a quote in its name: not quoted for
 " the shell, and every command failed, E282: searches, formatting, builds. Those go to /tmp)
 if $TMPDIR =~# '[^[:alnum:]/._+,@%=:-]' && !v:vim_did_enter
@@ -276,7 +276,7 @@ syntax on
 " and colors for those vim has none for, by a language that reads the same; for JSX, whose tags had none
 " (typescriptreact's: JavaScript with tags is a part of it)
 let s:colors_of = {'jsonl': 'json', 'terraform-vars': 'terraform', 'starlark': 'bzl', 'tiltfile': 'bzl', 'razor': 'html',
-      \ 'fsharp': 'ocaml', 'ispc': 'c', 'earthfile': 'dockerfile', 'javascriptreact': 'typescriptreact', 'ejs': 'eruby'}
+      \ 'ispc': 'c', 'earthfile': 'dockerfile', 'javascriptreact': 'typescriptreact', 'ejs': 'eruby'}
 augroup vimzip_colors_of
   autocmd!
   execute 'autocmd FileType' join(keys(s:colors_of), ',') 'let &l:syntax = s:colors_of[expand("<amatch>")]'
@@ -1406,11 +1406,23 @@ if len(s:p) == 1 && exists('*<SNR>' . s:p[0].sid . '_SynSet')
   autocmd! Syntax *
   execute 'autocmd Syntax * if !s:CodeSyntax(1) | call <SNR>' . s:p[0].sid . '_SynSet() | endif'
 endif
+" from which line a syntax is read: where it says too little, a jump into a comment or a string of many lines
+" showed that as code (400 of vim's say nothing at all)
+function! s:SyntaxSync() abort
+  let sync = execute('syntax sync')
+  if sync =~# 'no syncing\|syncing starts \d\{1,2} lines' || sync =~# 'sync items' && sync !~# 'minimal'
+    if sync =~# 'grouphere NONE'
+      syntax sync clear
+    endif
+    syntax sync minlines=300
+  endif
+endfunction
 augroup vimzip_code
   autocmd!
   autocmd Syntax * call s:CodeSyntax(0)
   " (the languages vim has no colors for: autoload/vimzip/langs.colors)
   autocmd Syntax * if !exists('b:current_syntax') && expand('<amatch>') !~# '^\%(\|ON\|OFF\|text\|help\|qf\)$' | call vimzip#colors#Set(expand('<amatch>')) | endif
+  autocmd Syntax * if exists('b:current_syntax') | call s:SyntaxSync() | endif
 augroup END
 
 " what is yanked also goes to the system's clipboard: by the terminal (OSC 52, over SSH too), and by
@@ -8264,7 +8276,8 @@ endfunction
 function! s:IndentOf() abort
   let [n, name, all] = [-1, matchstr(&indentexpr, '^\h\w*\ze('), &indentexpr]
   if name !=# '' && !exists('*' . name)
-    let from = getscriptinfo({'name': 'indent/' . &filetype . '\.vim$'})
+    " (or that of another type it uses: BASIC's is Visual Basic's)
+    let from = filter(getscriptinfo({'name': '/indent/'}), {_, v -> exists('*<SNR>' . v.sid . '_' . name)})
     let all = empty(from) ? all : '<SNR>' . from[-1].sid . '_' . all
   endif
   silent! let n = eval(all)
