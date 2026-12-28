@@ -120,12 +120,14 @@ let s:vimzip = [
       \ ['In history, blame, timeline', [
       \   ['Enter  o', 'show that commit'],
       \   ['q', 'close (timeline: back to file)']]],
-      \ ['Debug (gdb)', [
+      \ ['Debug (gdb, Python, Go)', [
       \   ['Space dd  F5', 'start / continue'],
       \   ['Space db  F9', 'breakpoint (also before start)'],
       \   ['Space dn  F10', 'next line'],
       \   ['Space di  F11', 'step into'],
       \   ['Space do  Shift+F11', 'step out'],
+      \   ['Space dp', 'pause the running program'],
+      \   ['Space dq  Shift+F5', 'end debugging'],
       \   ['K', '(debugging) value under cursor'],
       \   ['click Step  Next ...', 'the buttons over the source']]],
       \ ['More', [
@@ -273,6 +275,7 @@ let s:plugin_cmds = [
       \   [':Run  :Continue  :Stop', 'run / continue / interrupt'],
       \   [':Step  :Over  :Finish', 'into / next line / out'],
       \   [':Evaluate expr', 'value of an expression'],
+      \   [':Up  :Down', 'to the caller / back'],
       \   [':Var  :Asm', 'variables / assembly window'],
       \   [':Gdb  :Program', 'gdb / program window'],
       \   [':Source', 'back to the source window']]],

@@ -70,7 +70,11 @@ by `:wq` only, and `:q!` leaves it as it was.
 - **Clipboard**: what is copied (`y`, or `Ctrl+c` on a selection, in the terminal panel too after
   `Ctrl+w N`) also goes to the system's clipboard, over SSH too: by the terminal (OSC 52), and by
   `wl-copy`, `xclip`, `xsel`, `pbcopy`, `clip.exe` (WSL) or tmux where there is one
-- **Debug**: gdb with breakpoints (`F5`, `F9`, `F10`, `F11`)
+- **Debug**: breakpoints and stepping (`F5`, `F9`, `F10`, `F11`; `Shift+F5` ends it) with gdb, and for
+  Python with [debugpy](https://github.com/microsoft/debugpy) (`pip install debugpy`) and Go with
+  [delve](https://github.com/go-delve/delve) (`go install github.com/go-delve/delve/cmd/dlv@latest`):
+  `F5` starts the open file, package or test, a panel shows the call stack and the variables
+  (`Enter` opens one), `K` the value under the cursor. The project's `.venv` is used by itself
 - **Images and PDFs**: open like any file. Pictures are drawn in real pixels in terminals that can
   (sixel: Windows Terminal, Konsole, WezTerm, foot, xterm, GNOME Terminal and Terminator when their
   VTE has it; kitty and Ghostty); else GNOME Terminal and Terminator draw them with octants (2 x 4
