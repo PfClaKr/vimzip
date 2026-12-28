@@ -24,7 +24,10 @@ jobs:
           scripts/update-versions.sh
           git diff --quiet versions.env || echo changed=1 >> "$GITHUB_OUTPUT"
       - if: steps.bump.outputs.changed
-        run: ./build.sh
+        # (the other architecture: at least its tools are there to download)
+        run: |
+          ./build.sh
+          ARCH=aarch64 scripts/fetch.sh "$(mktemp -d)"
       - if: steps.bump.outputs.changed
         uses: peter-evans/create-pull-request@v8
         with:

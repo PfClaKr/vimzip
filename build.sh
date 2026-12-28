@@ -1,9 +1,10 @@
 #!/bin/sh
-# Build dist/vimzip-linux-x86_64.{zip,tar.gz}
+# Build dist/vimzip-linux-ARCH.{zip,tar.gz} for the machine it runs on (x86_64 or aarch64)
 set -eu
 cd "$(dirname "$0")"
 R=$PWD
 D=$R/build/vimzip
+N=vimzip-linux-$(scripts/arch.sh)
 rm -rf "$D" && mkdir -p "$D" "$R/dist"
 
 scripts/build-vim.sh "$D"
@@ -29,10 +30,12 @@ VIMZIP=$D VIMRUNTIME=$D/runtime "$D/bin/vim" -u "$D/vimrc" -i NONE -es \
   -c 'helptags ALL' -c 'if !exists(":ALEInfo") | cquit | endif' \
   -c 'if iconv("\uac00", "utf-8", "cp949") ==# "\uac00" | cquit | endif' -c 'qa!'
 "$D/bin/vim" --version | head -n 2
+# (the downloaded ones run here too: not another architecture's)
+for b in ctags fzf shellcheck rg; do "$D/bin/$b" --version >/dev/null; done
 
 cd "$R/build"
-rm -f "$R"/dist/vimzip-linux-x86_64.*
-zip -qr9 "$R/dist/vimzip-linux-x86_64.zip" vimzip
-tar -cf - vimzip | gzip -9 > "$R/dist/vimzip-linux-x86_64.tar.gz"
-(cd "$R/dist" && sha256sum vimzip-linux-x86_64.tar.gz > vimzip-linux-x86_64.tar.gz.sha256)
-ls -l "$R"/dist/vimzip-linux-x86_64.*
+rm -f "$R/dist/$N".*
+zip -qr9 "$R/dist/$N.zip" vimzip
+tar -cf - vimzip | gzip -9 > "$R/dist/$N.tar.gz"
+(cd "$R/dist" && sha256sum "$N.tar.gz" > "$N.tar.gz.sha256")
+ls -l "$R/dist/$N".*
