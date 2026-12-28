@@ -43,6 +43,8 @@ function! s:Table() abort
         \ ['Git and files', [
         \   ['Line blame', 'g:vimzip_blame', 'switch', 1, 'Who last changed the line, faintly after its end (Space gb).', {}],
         \   ['Change marks', 'g:vimzip_git_marks', 'switch', 1, 'Lines added, changed and deleted since the last commit, beside them and at the window edge.', {}],
+        \   ['Ask before deleting a stash', 'g:vimzip_stash_confirm', 'switch', 1, 'In the list of stashes (Space gz). Off, d deletes at once; u brings it back either way.', {}],
+        \   ['Stash new files too', 'g:vimzip_stash_untracked', 'switch', 0, 'Files git does not know yet are put away with the changes (s in the list of stashes).', {}],
         \   ['Hidden files in the tree', 'g:NERDTreeShowHidden', 'switch', 1, 'Files whose name begins with a dot.', {}],
         \   ['Reopen the last files', 'g:vimzip_session', 'switch', 1, 'vim . opens the files that were open there last time.', {'later': 'from the next start'}]]],
         \ ['Pictures', [

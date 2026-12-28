@@ -8971,6 +8971,24 @@ function! s:GitAfter(before) abort
   call s:BarRefresh()
   return gone
 endfunction
+" for the stashes' window (autoload/vimzip/stash.vim): what is typed saved before git changes the
+" files, and all of it read again after
+function! VimzipGitBefore() abort
+  call s:QuietWrite('wall')
+  return s:GitBefore()
+endfunction
+function! VimzipGitAfter(before) abort
+  return s:GitAfter(a:before)
+endfunction
+function! VimzipAgo(time) abort
+  return s:Ago(a:time)
+endfunction
+function! s:Stashes() abort
+  if s:NotInPopup() && s:InGit()
+    call vimzip#stash#show()
+  endif
+endfunction
+command! Stash call s:Stashes()
 function! s:GitRecheck() abort
   call s:CwdBack()
   silent! checktime
@@ -9534,6 +9552,7 @@ nnoremap <silent> <leader>cd :<C-u>call <SID>Peek()<CR>
 nnoremap <silent> <leader>ft :<C-u>call <SID>Buf('Tags')<CR>
 nnoremap <silent> <leader>fS :<C-u>call <SID>Symbols()<CR>
 nnoremap <silent> <leader>go :<C-u>call <SID>Branches()<CR>
+nnoremap <silent> <leader>gz :<C-u>call <SID>Stashes()<CR>
 nnoremap <silent> <leader>gP :<C-u>call <SID>GitPanel('push')<CR>
 nnoremap <silent> <leader>gF :<C-u>call <SID>GitPanel('pull')<CR>
 nnoremap <silent> <leader>cv :<C-u>call <SID>MdPreview()<CR>
