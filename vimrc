@@ -8345,26 +8345,6 @@ function! s:Indent(l, text, inner) abort
   endif
   call setline(a:l, (&expandtab ? repeat(' ', n) : repeat("\t", n / &tabstop) . repeat(' ', n % &tabstop)) . a:text)
 endfunction
-for [s:o, s:c] in [['(', ')'], ['[', ']'], ['{', '}']]
-  execute 'inoremap <expr> <silent>' s:o '<SID>PairOpen("' . s:o . '")'
-  execute 'inoremap <expr> <silent>' s:c '<SID>PairClose("' . s:c . '")'
-endfor
-" (letters that come at once, over a slow SSH line, are put in one by one with this: vim gathered
-" them, and asked for the next key's mapping before they were in the line; b"" became b""")
-augroup vimzip_pairs
-  autocmd!
-  autocmd InsertLeave * call s:PairLeave()
-  autocmd InsertCharPre * :
-  autocmd InsertEnter * let s:closers = []
-augroup END
-inoremap <expr> <silent> " <SID>PairQuote('"')
-inoremap <expr> <silent> ' <SID>PairQuote("'")
-inoremap <expr> <silent> ` <SID>PairQuote('`')
-inoremap <expr> <silent> <BS> <SID>PairBS()
-inoremap <expr> <silent> <C-h> <SID>PairBS()
-inoremap <expr> <silent> <CR> <SID>PairCR()
-inoremap <expr> <silent> / <SID>StarSlash()
-
 " snippets: for, Tab gives the loop and Tab goes on to the next blank (autoload/vimzip/snippets.vim);
 " g:vimzip_snippets = 0 turns them off
 function! s:TypeTab(dir) abort
@@ -8391,6 +8371,26 @@ function! VimzipSnippetArgs(...) abort
   return ['edit']
 endfunction
 nnoremap <silent> <leader>ci :<C-u>Snippets<CR>
+
+for [s:o, s:c] in [['(', ')'], ['[', ']'], ['{', '}']]
+  execute 'inoremap <expr> <silent>' s:o '<SID>PairOpen("' . s:o . '")'
+  execute 'inoremap <expr> <silent>' s:c '<SID>PairClose("' . s:c . '")'
+endfor
+" (letters that come at once, over a slow SSH line, are put in one by one with this: vim gathered
+" them, and asked for the next key's mapping before they were in the line; b"" became b""")
+augroup vimzip_pairs
+  autocmd!
+  autocmd InsertLeave * call s:PairLeave()
+  autocmd InsertCharPre * :
+  autocmd InsertEnter * let s:closers = []
+augroup END
+inoremap <expr> <silent> " <SID>PairQuote('"')
+inoremap <expr> <silent> ' <SID>PairQuote("'")
+inoremap <expr> <silent> ` <SID>PairQuote('`')
+inoremap <expr> <silent> <BS> <SID>PairBS()
+inoremap <expr> <silent> <C-h> <SID>PairBS()
+inoremap <expr> <silent> <CR> <SID>PairCR()
+inoremap <expr> <silent> / <SID>StarSlash()
 
 " the word under the cursor marked where else it is in view (VSCode's occurrence highlight), once
 " the cursor rests on it; g:vimzip_word_highlight = 0 turns it off
