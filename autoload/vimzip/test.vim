@@ -1,0 +1,708 @@
+vim9script
+# Space ct / Space cT: the test at the cursor, or the file's, run by what the project tests with (pytest or
+# unittest, cargo, go, ctest), and where each one failed as problems (see s:Test in the vimrc)
+
+const Heads = {
+  python: '^\s*\%(async\s\+def\|def\|class\)\s\+\w',
+  rust: '^\s*\%(pub\%((.\{-})\)\?\s\+\)\?\%(\%(async\|const\|unsafe\)\s\+\)*\%(fn\|mod\)\s\+\w',
+  go: '^func\>\|\<t\.Run("',
+  c: '^\s*\%(TYPED_TEST\%(_P\)\?\|TEST\%(_[FP]\)\?\|\%(TEMPLATE_\)\?TEST_CASE\w*\|SCENARIO\w*\)\s*(',
+  other: '\<\%(it\|test\|describe\)\>[^(]*(\s*[''"`]',
+}
+# (what is above a header and of it: decorators, attributes, comments)
+const Above = {python: '^\s*[@#]', rust: '^\s*\%(#!\?\[\|//\)', go: '^\s*//', c: '^\s*//', other: '^\s*//'}
+# (what is indented less than the lines around it, and holds none of them)
+const Passed = '^\s*[])}{]\|^\s*where\>\|^\s*/[/*]\|^\s*#!\?\%([^\[!]\|$\)'
+
+def Kind(): string
+  return &filetype =~# '^\%(python\|rust\|go\)$' ? &filetype : &filetype =~# '^\%(c\|cpp\|cuda\)$' ? 'c' : 'other'
+enddef
+
+# the header a decorator, an attribute or a comment at l is above of, or 0
+def Below(l: number, kind: string): number
+  if getline(l) !~ Above[kind]
+    return 0
+  endif
+  for n in range(l + 1, min([line('$'), l + 40]))
+    var text = getline(n)
+    if text =~ '^\s*$' || indent(n) < indent(l)
+      return 0
+    elseif text =~ Heads[kind]
+      return n
+    elseif indent(n) == indent(l) && text !~ Above[kind] && text !~ '^\s*[])}]'
+      return 0
+    endif
+  endfor
+  return 0
+enddef
+# the headers the line is in, by indentation, the outermost first
+def Chain(at: number, kind: string): list<number>
+  var l = prevnonblank(at)
+  l = Below(l, kind) ?? l
+  if l == 0
+    return []
+  endif
+  var String = (n) => synIDattr(synID(n, 1, 0), 'name') =~? 'string'
+  var out = getline(l) =~ Heads[kind] ? [l] : []
+  var cur = String(l) ? 9999 : indent(l) + (getline(l) =~ '^\s*[])}{]' ? 1 : 0)
+  for n in range(l - 1, 1, -1)
+    if cur == 0
+      break
+    endif
+    var text = getline(n)
+    if text =~ '^\s*$' || indent(n) >= cur || text =~ Passed || String(n)
+      continue
+    endif
+    cur = indent(n)
+    var h = Below(n, kind) ?? n
+    if getline(h) =~ Heads[kind] && index(out, h) < 0
+      insert(out, h)
+    endif
+  endfor
+  return out
+enddef
+
+# ─── where the project is ────────────────────────────────────────────────────────────────────────
+def GitTop(dir: string): string
+  var up = vimzip#file#Up(dir)
+  var git = finddir('.git', up) ?? findfile('.git', up)
+  return git ==# '' ? '' : fnamemodify(git, ':p:s?/$??:h')
+enddef
+# the nearest folder with one of these, no further up than the git repository's
+def Nearest(dir: string, names: list<string>): string
+  var top = GitTop(dir)
+  var d = dir
+  while true
+    for name in names
+      if filereadable(d .. '/' .. name)
+        return d
+      endif
+    endfor
+    if d ==# top || d ==# fnamemodify(d, ':h')
+      return ''
+    endif
+    d = fnamemodify(d, ':h')
+  endwhile
+  return ''
+enddef
+def Under(file: string, dir: string): string
+  return stridx(file, dir .. '/') == 0 ? strpart(file, len(dir) + 1) : file
+enddef
+def Regex(text: string): string
+  return escape(text, '\.+*?()|[]{}^$')
+enddef
+
+# ─── what runs them: {cmd, top, what, kind}, {} for no test here ─────────────────────────────────
+const PythonFiles = ['pytest.ini', 'pyproject.toml', 'tox.ini', 'setup.cfg', 'setup.py']
+def Python(how: string, file: string): dict<any>
+  var dir = fnamemodify(file, ':h')
+  var top = Nearest(dir, PythonFiles) ?? GitTop(dir) ?? (Under(file, getcwd()) !=# file ? getcwd() : dir)
+  # (python -m, as VSCode: the project's own modules are found from its top)
+  var py = ''
+  var pytest = true
+  for d in [top, GitTop(dir)]
+    for venv in ['.venv', 'venv', 'env']
+      if py ==# '' && d !=# '' && executable(d .. '/' .. venv .. '/bin/python')
+        py = shellescape(d .. '/' .. venv .. '/bin/python')
+        pytest = executable(d .. '/' .. venv .. '/bin/pytest') == 1
+      endif
+    endfor
+    for [lock, tool] in [['uv.lock', 'uv'], ['poetry.lock', 'poetry'], ['Pipfile.lock', 'pipenv']]
+      if py ==# '' && d !=# '' && filereadable(d .. '/' .. lock) && executable(tool)
+        py = tool .. ' run python'
+      endif
+    endfor
+  endfor
+  var test = py .. ' -m pytest'
+  if py ==# ''
+    py = executable('python3') ? 'python3' : 'python'
+    system(py .. ' -c "import sys, importlib.util as u; sys.exit(u.find_spec(\"pytest\") is None)"')
+    pytest = v:shell_error == 0 || executable('pytest') == 1
+    test = v:shell_error == 0 ? py .. ' -m pytest' : 'pytest'
+  endif
+  if !pytest
+    test = py .. ' -m unittest'
+  endif
+  var run = {top: top, kind: 'python', what: 'all tests', cmd: test}
+  if how ==# 'all'
+    # (unittest looks into packages only by itself)
+    run.cmd ..= !pytest && isdirectory(top .. '/tests') && !filereadable(top .. '/tests/__init__.py') ? ' discover -s tests' : ''
+    return run
+  endif
+  if fnamemodify(file, ':t') !~? 'test' && search('^\s*\%(import\|from\)\s\+\%(pytest\|unittest\)\>', 'nw') == 0
+      || search('\C^\s*\%(async\s\+\)\?def\s\+test', 'nw') == 0
+    return {}
+  endif
+  var names: list<string> = []
+  if how ==# 'near'
+    for l in Chain(line('.'), 'python')
+      var [word, name] = matchlist(getline(l), '\(def\|class\)\s\+\(\w\+\)')[1 : 2]
+      if word ==# 'class' && (name =~# '^Test' || getline(l) =~# 'Test')
+        add(names, name)
+      elseif word ==# 'def'
+        # (a helper or a fixture: the tests of its class)
+        if name =~# '^test'
+          add(names, name)
+        endif
+        break
+      endif
+    endfor
+  endif
+  run.what = names[-1 :]->get(0, fnamemodify(file, ':t'))
+  var path = Under(file, top)
+  if pytest
+    run.cmd = test .. ' ' .. shellescape(join([path] + names, '::'))
+  else
+    var last = names[-1 :]->get(0, '') =~# '^test' ? '' : '.*'
+    run.cmd = test .. (empty(names) ? '' : ' -k ' .. shellescape('*.' .. join(names, '.') .. last)) .. ' ' .. shellescape(path)
+  endif
+  return run
+enddef
+
+# the attributes above a function
+def Attributes(l: number): string
+  var out = ''
+  for n in range(l - 1, max([1, l - 30]), -1)
+    var text = getline(n)
+    if text =~ '^\s*$' || indent(n) < indent(l) || indent(n) == indent(l) && text !~ '^\s*\%(#\[\|//\|[])}]\)'
+      break
+    elseif text !~ '^\s*//'
+      out ..= ' ' .. text
+    endif
+  endfor
+  return out
+enddef
+def Rust(how: string, file: string): dict<any>
+  var top = Nearest(fnamemodify(file, ':h'), ['Cargo.toml'])
+  if top ==# ''
+    return {}
+  endif
+  if how ==# 'all'
+    var all = top
+    var up = top
+    while up !=# '' && up !=# '/'
+      if match(readfile(up .. '/Cargo.toml'), '^\s*\[workspace\]') >= 0
+        all = up
+      endif
+      up = Nearest(fnamemodify(up, ':h'), ['Cargo.toml'])
+    endwhile
+    return {top: all, kind: 'rust', what: 'all tests', cmd: 'cargo test --no-fail-fast' .. (match(readfile(all .. '/Cargo.toml'), '^\s*\[workspace\]') >= 0 ? ' --workspace' : '')}
+  endif
+  const Test = '\<\%(test\|rstest\|test_case\|test_matrix\|quickcheck\|wasm_bindgen_test\)\>'
+  if search('^\s*#\[\%(\s*cfg\)\@!.\{-}' .. Test .. '\|\<proptest!', 'nw') == 0
+    return {}
+  endif
+  # the file's own module, and which of the package's programs it is in
+  var parts = split(fnamemodify(Under(file, top), ':r'), '/')
+  var target = ''
+  var known = true
+  if parts[0] ==# 'src' && get(parts, 1, '') ==# 'bin' && len(parts) > 2
+    target = ' --bin ' .. shellescape(parts[2])
+    parts = parts[3 :]
+  elseif parts[0] ==# 'src'
+    var lib = filereadable(top .. '/src/lib.rs') || match(readfile(top .. '/Cargo.toml'), '^\s*\[lib\]') >= 0
+    var bin = filereadable(top .. '/src/main.rs')
+    target = lib && parts !=# ['src', 'main'] ? ' --lib' : ''
+    target ..= bin && parts !=# ['src', 'lib'] ? ' --bins' : ''
+    parts = parts[1 :]
+  elseif index(['tests', 'examples', 'benches'], parts[0]) >= 0
+      && (len(parts) == 2 || filereadable(join([top, parts[0], parts[1], 'main.rs'], '/')))
+    target = ' --' .. {tests: 'test', examples: 'example', benches: 'bench'}[parts[0]] .. ' ' .. shellescape(parts[1])
+    parts = parts[2 :]
+  else
+    known = false
+    parts = []
+  endif
+  if !empty(parts) && parts[-1] =~# '^\%(mod\|lib\|main\)$'
+    remove(parts, -1)
+  endif
+  var what = fnamemodify(file, ':t')
+  var opts = ''
+  var filter = empty(parts) ? '' : join(parts, '::') .. '::'
+  if how ==# 'near'
+    for l in Chain(line('.'), 'rust')
+      var [word, name] = matchlist(getline(l), '\(fn\|mod\)\s\+\(\w\+\)')[1 : 2]
+      if word ==# 'mod'
+        filter ..= name .. '::'
+        what = name
+      else
+        var above = Attributes(l)
+        if substitute(above, '#\[\s*cfg\w*(.\{-})\]', '', 'g') =~ Test
+          filter ..= name
+          what = name
+          # (rstest's and test_case's are several, named after it)
+          opts = (known && above =~ '\<test\s*\%((.\{-})\)\?\]' && above !~ '\<\%(rstest\|test_case\|test_matrix\)\>' ? ' --exact' : '')
+            .. ' --show-output' .. (above =~ '\<ignore\>' ? ' --include-ignored' : '')
+        endif
+        break
+      endif
+    endfor
+  endif
+  return {top: top, kind: 'rust', what: what, cmd: 'cargo test' .. target
+    .. (filter .. opts ==# '' ? '' : ' -- ' .. (filter ==# '' ? '' : shellescape(filter)) .. opts)}
+enddef
+
+def Go(how: string, file: string): dict<any>
+  var dir = fnamemodify(file, ':h')
+  var top = Nearest(dir, ['go.mod']) ?? dir
+  if how ==# 'all'
+    return {top: top, kind: 'go', what: 'all tests', cmd: 'go test ./...'}
+  elseif file !~# '_test\.go$'
+    return {}
+  endif
+  const Func = '^func \(\%(Test\|Example\|Fuzz\|Benchmark\)\w*\)('
+  var names: list<string> = []
+  if how ==# 'near'
+    for l in Chain(line('.'), 'go')
+      var name = matchstr(getline(l), Func .. '\@>')->matchstr(' \zs\w\+')
+      # (testify: a suite's method is a test within the function that runs the suite)
+      var method = matchlist(getline(l), '^func (\w*\s*\*\?\(\w\+\)) \(Test\w*\)(')
+      var sub = matchstr(getline(l), '\<t\.Run("\zs\%([^"\\]\|\\.\)*\ze"')
+      if !empty(method)
+        var ran = indexof(getline(1, '$'), (_, t) => t =~ '\<suite\.Run(.*\<' .. method[1] .. '\>')
+        while ran >= 0 && getline(ran + 1) !~# Func
+          ran -= 1
+        endwhile
+        if ran < 0
+          break
+        endif
+        names = [matchstr(getline(ran + 1), ' \zs\w\+'), method[2]]
+      elseif name !=# ''
+        names = [name]
+      elseif sub !=# '' && !empty(names)
+        extend(names, split(substitute(sub, '\s', '_', 'g'), '/'))
+      elseif empty(names)
+        break
+      endif
+    endfor
+  endif
+  var run = {top: dir, kind: 'go', what: fnamemodify(file, ':t')}
+  if !empty(names)
+    run.what = join(names, '/')
+    var rx = shellescape(join(mapnew(names, (_, n) => '^' .. Regex(n) .. '$'), '/'))
+    run.cmd = 'go test -v ' .. (names[0] =~# '^Benchmark' ? "-run '^$' -bench " : '-run ') .. rx .. ' .'
+    return run
+  endif
+  var all = getline(1, '$')->filter((_, t) => t =~# Func && t !~# '^func \%(Benchmark\|TestMain(\)')->map((_, t) => matchstr(t, ' \zs\w\+'))
+  if empty(all)
+    return {}
+  endif
+  run.cmd = 'go test -run ' .. shellescape('^(' .. join(all, '|') .. ')$') .. ' .'
+  return run
+enddef
+
+# a test macro's names: [suite, name] (GoogleTest), [name] (Catch2, doctest), [] (none)
+def Macro(l: number): list<string>
+  var text = join(getline(l, l + 3), ' ')
+  var m = matchlist(text, '^\s*\(TYPED_TEST\|TEST\)\w*\s*(\s*\(\w\+\)\s*,\s*\(\w\+\)\s*)')
+  if !empty(m)
+    return [m[2], m[3]]
+  endif
+  m = matchlist(text, '^\s*\(\w\+\)\s*(\%(\s*[^",]\+,\)\?\s*"\(\%([^"\\]\|\\.\)*\)"')
+  return empty(m) ? [] : [(m[1] =~# '^SCENARIO' ? 'Scenario: ' : '') .. substitute(m[2], '\\\(.\)', '\1', 'g')]
+enddef
+def Ctest(how: string, file: string, root: string, jobs: number): dict<any>
+  var build = root ==# '' ? '' : vimzip#cmake#command(root, jobs)
+  if build ==# '' || !executable('ctest')
+    return {}
+  endif
+  var dir = vimzip#cmake#dir(root)
+  var run = {top: root, kind: 'c', what: 'all tests', dir: dir}
+  var go = build .. ' && cd ' .. shellescape(dir) .. ' && '
+  const run_all = 'ctest --output-on-failure'
+  if how ==# 'all'
+    run.cmd = go .. run_all
+    return run
+  endif
+  var heads = how ==# 'near' ? Chain(line('.'), 'c')[: 0] : []
+  if empty(heads)
+    heads = range(1, line('$'))->filter((_, l) => getline(l) =~# Heads.c)
+    run.what = fnamemodify(file, ':t')
+  endif
+  var tests = mapnew(heads, (_, l) => Macro(l))->filter((_, t) => !empty(t))
+  if empty(tests)
+    # (a program of its own: the test named after the file)
+    if fnamemodify(file, ':t') !~? 'test'
+      return {}
+    endif
+    run.cmd = go .. run_all .. ' -R ' .. shellescape(Regex(fnamemodify(file, ':t:r')))
+    return run
+  elseif len(tests) == 1
+    run.what = join(tests[0], '.')
+  endif
+  # their names in ctest, where the project has each registered (gtest_discover_tests, catch_discover_tests)...
+  var rx = mapnew(tests, (_, t) => len(t) == 2 ? '(^|[^A-Za-z0-9_])' .. t[0] .. '(/[0-9]+)?[.]' .. t[1] .. '(/|$)' : Regex(t[0]) .. '( - .*)?$')
+  var some = shellescape(join(rx, '|'))
+  # ... else the tests whose program was made of this file (its name is in it), all of them if there is none;
+  # GoogleTest is told what to run there by its variable
+  var gtest = copy(tests)->filter((_, t) => len(t) == 2)
+    ->map((_, t) => printf('%s.%s:*/%s.%s/*:%s/*.%s:*/%s/*.%s', t[0], t[1], t[0], t[1], t[0], t[1], t[0], t[1]))
+  var made = "n=$(ctest -N -V | awk '/^[0-9]+: Test command: /{print $1 + 0, $4}' | while read -r n c; do grep -qF "
+    .. shellescape(fnamemodify(file, ':t')) .. ' "$c" 2>/dev/null && printf ",$n"; done); '
+  run.cmd = go .. 'if ctest -N -R ' .. some .. " | grep -q 'Total Tests: 0$'; then " .. made
+    .. (empty(gtest) ? '' : 'GTEST_FILTER=' .. shellescape(join(gtest, ':')) .. ' ') .. run_all .. ' ${n:+-I 0,0,0$n}'
+    .. '; else ' .. run_all .. ' -R ' .. some .. '; fi'
+  return run
+enddef
+
+# the test's name for a command of one's own
+def Name(): string
+  var kind = Kind()
+  for l in reverse(Chain(line('.'), kind))
+    var text = getline(l)
+    var name = kind ==# 'c' ? join(Macro(l), '.') : kind ==# 'other' ? matchlist(text, '([''"`]\(.\{-}\)[''"`]')->get(1, '')
+      : matchlist(text, '\%(def\|fn\|func\)\s\+\(\w\+\)')->get(1, '')
+    if name !=# ''
+      return name
+    endif
+  endfor
+  return ''
+enddef
+
+def FindIt(how: string, root: string, jobs: number): dict<any>
+  var file = bufname('') ==# '' || &buftype !=# '' ? '' : expand('%:p')
+  var own = get(g:, 'vimzip_test', '')
+  if own !=# ''
+    if file ==# '' && how !=# 'all' && own =~ '{\%(file\|name\|line\)}'
+      return {}
+    endif
+    var name = how ==# 'near' && own =~ '{name}' ? Name() : ''
+    var put = {file: how ==# 'all' ? '' : shellescape(Under(file, getcwd())), line: how ==# 'near' ? string(line('.')) : '',
+      name: shellescape(name)}
+    return {top: getcwd(), kind: '', what: how ==# 'all' || file ==# '' ? 'all tests' : name ?? fnamemodify(file, ':t'),
+      cmd: substitute(own, '{\(file\|line\|name\)}', (m) => put[m[1]], 'g')}
+  endif
+  var kind = file ==# '' ? 'other' : Kind()
+  if kind ==# 'other' && how ==# 'all'
+    # (by what is in the project)
+    file = file ?? getcwd() .. '/x'
+    var dir = fnamemodify(file, ':h')
+    kind = Nearest(dir, ['Cargo.toml']) !=# '' ? 'rust' : Nearest(dir, ['go.mod']) !=# '' ? 'go'
+      : root !=# '' ? 'c' : Nearest(dir, PythonFiles + ['conftest.py', 'requirements.txt']) !=# '' ? 'python' : 'other'
+  endif
+  return kind ==# 'python' ? Python(how, file) : kind ==# 'rust' ? Rust(how, file) : kind ==# 'go' ? Go(how, file)
+    : kind ==# 'c' ? Ctest(how, file, root, jobs) : {}
+enddef
+
+# ─── how it went ─────────────────────────────────────────────────────────────────────────────────
+# (names are from the folder it ran in, cargo's from the workspace's, ninja's from the build folder)
+def Place(run: dict<any>, name: string): string
+  if name[0] ==# '/'
+    return filereadable(name) ? name : ''
+  endif
+  var dirs = [run.top] + (has_key(run, 'dir') ? [run.dir] : [])
+  var top = GitTop(run.top)
+  var d = run.top
+  while top !=# '' && d !=# top && d !=# '/'
+    d = fnamemodify(d, ':h')
+    add(dirs, d)
+  endwhile
+  for dir in dirs
+    if filereadable(dir .. '/' .. name)
+      return simplify(dir .. '/' .. name)
+    endif
+  endfor
+  return ''
+enddef
+def Item(file: string, lnum: any, text: string, col = 0): dict<any>
+  return {filename: file, lnum: type(lnum) == v:t_number ? lnum : str2nr(lnum), col: col, type: 'E', text: trim(text)}
+enddef
+# where a function is, for a test that says no place: [file, line]
+def Defined(files: list<string>, pat: string): list<any>
+  for f in files
+    if f !=# '' && filereadable(f)
+      var l = match(readfile(f), pat)
+      if l >= 0
+        return [f, l + 1]
+      endif
+    endif
+  endfor
+  return []
+enddef
+def Sum(lines: list<string>, pat: string): number
+  return reduce(lines, (n, l) => n + str2nr(matchstr(l, pat)), 0)
+enddef
+
+def SaidPython(run: dict<any>, lines: list<string>): dict<any>
+  var items: list<any> = []
+  var [title, file, lnum, text] = ['', '', '', '']
+  var Done = () => {
+    if file !=# ''
+      add(items, Item(file, lnum, title .. ': ' .. (text ?? 'failed')))
+    endif
+  }
+  var marked = {}
+  for l in lines
+    var m = matchlist(l, '^_\{3,} \(.\{-}\) _\{3,}$')
+    if !empty(m) || l =~ '^=\{3,} .* =\{3,}$'
+      Done()
+      [title, file, lnum, text] = [get(m, 1, ''), '', '', '']
+      marked[title] = 1
+      continue
+    elseif title ==# ''
+      # (its summary, for a test shown without a traceback: --tb=no)
+      m = matchlist(l, '^\%(FAILED\|ERROR\) \(\S.\{-}\.py\)::\(\S\+\)\%( - \(.*\)\)\?')
+      var name = empty(m) ? '' : substitute(m[2], '\[.*', '', '')
+      if name !=# '' && !has_key(marked, substitute(m[2], '::', '.', 'g')) && !has_key(marked, 'ERROR at setup of ' .. split(m[2], '::')[-1])
+          && !has_key(marked, 'ERROR at teardown of ' .. split(m[2], '::')[-1])
+        var at = Defined([Place(run, m[1])], '\<def\s\+' .. split(name, '::')[-1] .. '\>')
+        if !empty(at)
+          add(items, Item(at[0], at[1], split(m[2], '::')[-1] .. ': ' .. (m[3] ?? 'failed')))
+        endif
+      endif
+      continue
+    endif
+    m = matchlist(l, '^E\s\+File "\(.\{-}\)", line \(\d\+\)')
+    if !empty(m)
+      [file, lnum] = [Place(run, m[1]), m[2]]
+      continue
+    endif
+    m = matchlist(l, '^E\s\+\(\S.*\)')
+    if !empty(m) && (text ==# '' || text !~# '^\w*Error\>' && m[1] =~# '^SyntaxError: \|^IndentationError: ')
+      text = m[1]
+      continue
+    endif
+    # (the first of the project's own: the test, not what it called)
+    m = matchlist(l, '^\(\S.\{-}\.py\):\(\d\+\): ')
+    if !empty(m) && file ==# '' && m[1] !~ '\<\%(site-packages\|lib/python[0-9.]\+\)/'
+      [file, lnum] = [Place(run, m[1]), m[2]]
+    endif
+  endfor
+  Done()
+  var sums = copy(lines)->filter((_, l) => l =~ '^=\{3,} .*\<in [0-9.]\+s\|^\d\+ .*\<in [0-9.]\+s\|^FAILED (\|^Ran \d\+ test')
+  var failed = Sum(sums, '\d\+\ze failed\|failures=\zs\d\+') + Sum(sums, '\d\+\ze errors\?\>\|errors=\zs\d\+')
+  var passed = Sum(sums, '\d\+\ze passed')
+  var ran = Sum(sums, '^Ran \zs\d\+')
+  passed += ran > 0 ? max([0, ran - failed]) : 0
+  return {items: items, failed: failed, passed: passed, none: match(lines, '\<no tests ran\|^Ran 0 tests\|^NO TESTS RAN') >= 0}
+enddef
+
+def SaidRust(run: dict<any>, lines: list<string>): dict<any>
+  var items: list<any> = []
+  var told = {}
+  var name = ''
+  var at: list<any> = []
+  var errs = {}
+  for l in lines
+    if !empty(at)
+      # (the message is on the lines below the place)
+      if l =~ '^\%(note: \|stack backtrace\|thread \|----\)\|^$'
+        add(items, Item(at[0], at[1], at[3] .. ': ' .. (at[4] ?? 'failed'), at[2]))
+        at = []
+      else
+        at[4] ..= (at[4] ==# '' ? '' : ', ') .. trim(l)
+        continue
+      endif
+    endif
+    var m = matchlist(l, '^---- \(\S\+\)\%( - .*\)\? stdout ----$')
+    if !empty(m)
+      name = m[1]
+      continue
+    endif
+    m = matchlist(l, '^thread ''\(.\{-}\)'' \%((\d\+) \)\?panicked at \%(''\(.*\)'', \)\?\(\S.\{-}\):\(\d\+\):\(\d\+\):\?$')
+    if !empty(m)
+      # (--show-output has those of tests that pass by panicking too)
+      var test = name ?? m[1]
+      var file = Place(run, m[3])
+      if file !=# '' && !has_key(told, test)
+        told[test] = 1
+        at = [file, m[4], str2nr(m[5]), test, m[2]]
+      endif
+      continue
+    endif
+    m = matchlist(l, '^Error: \(.*\)')
+    if !empty(m) && name !=# ''
+      errs[name] = m[1]
+    endif
+  endfor
+  if !empty(at)
+    add(items, Item(at[0], at[1], at[3] .. ': ' .. (at[4] ?? 'failed'), at[2]))
+  endif
+  var fails = copy(lines)->map((_, l) => matchstr(l, '^test \zs\S\+\ze .*\.\.\. FAILED'))->filter((_, n) => n !=# '')
+  filter(items, (_, i) => index(fails, matchstr(i.text, '^\S\+\ze: ')) >= 0 || empty(fails))
+  # (one that returned an error, or should have panicked: at its name)
+  for n in fails
+    if !has_key(told, n)
+      var last = split(n, '::')[-1]
+      var files = [get(run, 'file', '')] + globpath(escape(run.top, ',\ *?[{`$'), 'src/**/*.rs', 1, 1) + globpath(escape(run.top, ',\ *?[{`$'), 'tests/**/*.rs', 1, 1)
+      var def = Defined(files, '\<fn\s\+' .. last .. '\>')
+      if !empty(def)
+        add(items, Item(def[0], def[1], n .. ': ' .. get(errs, n, 'failed')))
+      endif
+    endif
+  endfor
+  var passed = Sum(lines, '^test result: .\{-}\zs\d\+\ze passed')
+  var failed = Sum(lines, '^test result: .\{-}\zs\d\+\ze failed')
+  return {items: items, failed: failed, passed: passed, none: match(lines, '^test result: ') >= 0 && passed + failed == 0}
+enddef
+
+def SaidGo(run: dict<any>, lines: list<string>): dict<any>
+  var logs = {}  # test: [[file, line, text], ...]
+  var fails: list<string> = []
+  var name = ''
+  var last: list<any> = []
+  var panic = ''
+  var items: list<any> = []
+  var module = filereadable(run.top .. '/go.mod') ? matchstr(get(filter(readfile(run.top .. '/go.mod'), (_, l) => l =~ '^module\s'), 0, ''), '^module\s\+"\?\zs[^" ]\+') : ''
+  # the package's name comes after its tests
+  var Done = (pkg: string) => {
+    var dir = module !=# '' && stridx(pkg, module .. '/') == 0 ? strpart(pkg, len(module) + 1) .. '/' : ''
+    for n in fails
+      for [f, l, t] in get(logs, n, [])
+        add(items, Item(Place(run, dir .. f), l, n .. ': ' .. (t ?? 'failed')))
+      endfor
+      # (one that only failed, with no words, and is not there for one within it)
+      if empty(get(logs, n, [])) && indexof(fails, (_, o) => stridx(o, n .. '/') == 0) < 0
+        var def = Defined(globpath(escape(run.top .. '/' .. dir, ',\ *?[{`$'), '*_test.go', 1, 1), '^func ' .. split(n, '/')[0] .. '(')
+        if !empty(def) && indexof(items, (_, i) => stridx(i.text, n .. ': panic: ') == 0) < 0
+          add(items, Item(def[0], def[1], n .. ': failed'))
+        endif
+      endif
+    endfor
+    logs = {}
+    last = []
+  }
+  var failed = 0
+  var passed = 0
+  for l in lines
+    var m = matchlist(l, '^\s*\%(=== \%(RUN\|CONT\|NAME\|PAUSE\)\|--- \(FAIL\|PASS\|SKIP\):\)\s\+\(\S\+\)')
+    if !empty(m)
+      name = m[2]
+      last = []
+      if m[1] ==# 'FAIL'
+        add(fails, name)
+      elseif m[1] ==# 'PASS'
+        passed += name =~ '/' ? 0 : 1
+      endif
+      continue
+    endif
+    m = matchlist(l, '^\%(FAIL\|ok\)\s\+\(\S\+\)\s')
+    if !empty(m)
+      Done(m[1])
+      failed += len(filter(copy(fails), (_, n) => indexof(fails, (_, o) => stridx(o, n .. '/') == 0) < 0))
+      [fails, name, panic] = [[], '', '']
+      continue
+    endif
+    m = matchlist(l, '^panic: \(.*\)')
+    if !empty(m)
+      panic = panic ?? substitute(m[1], ' \[recovered.*', '', '')
+      continue
+    endif
+    # (the first of the project's own files in the stack)
+    m = matchlist(l, '^\s\+\(/\S.\{-}\.go\):\(\d\+\) +0x')
+    if !empty(m) && panic !=# '' && panic !=# "\n" && stridx(m[1], GitTop(run.top) ?? run.top) == 0
+      add(items, Item(m[1], m[2], (fails[-1 :]->get(0, name)) .. ': panic: ' .. panic))
+      panic = "\n"
+      continue
+    endif
+    m = matchlist(l, '^\s\+\(\S\+\.go\):\(\d\+\): \?\(.*\)')
+    if !empty(m) && name !=# ''
+      last = [m[1], m[2], trim(m[3])]
+      logs[name] = add(get(logs, name, []), last)
+      continue
+    endif
+    # (testify's words are below)
+    m = matchlist(l, '^\s\+Error:\s\+\(\S.*\)\|^\s\+\(\%(expected\|actual\)\s*: .*\)')
+    if !empty(m) && !empty(last)
+      last[2] ..= (last[2] ==# '' ? '' : ' ') .. trim(m[1] .. m[2])
+    endif
+  endfor
+  Done('')
+  failed += len(filter(copy(fails), (_, n) => indexof(fails, (_, o) => stridx(o, n .. '/') == 0) < 0))
+  filter(items, (_, i) => i.filename !=# '')
+  return {items: items, failed: failed, passed: passed,
+    none: match(lines, 'no tests to run\|\[no test files\]') >= 0 && match(lines, '^\s*--- \|^FAIL\|^ok\%(.*no tests to run\)\@!') < 0}
+enddef
+
+def SaidCtest(run: dict<any>, lines: list<string>): dict<any>
+  var items: list<any> = []
+  var at: list<any> = []
+  var name = ''
+  var Done = () => {
+    if !empty(at) && at[0] !=# ''
+      add(items, Item(at[0], at[1], (name ==# '' ? '' : name .. ': ') .. (at[2] ?? 'failed')))
+    endif
+    at = []
+  }
+  var prev = ''
+  for l in lines
+    var m = matchlist(l, '^\[ RUN      \] \(\S\+\)')
+    if !empty(m)
+      Done()
+      name = m[1]
+      continue
+    elseif prev =~ '^-\{70,}$' && l =~ '^\S' && l !~ ':\d\+$'
+      # (Catch2's headline)
+      Done()
+      name = l
+    endif
+    prev = l
+    # GoogleTest; Catch2; doctest; assert()
+    m = matchlist(l, '^\(\S.\{-}\):\(\d\+\): \%(Failure\|FAILED:\)$')
+    if !empty(m)
+      Done()
+      at = [Place(run, m[1]), m[2], '']
+      continue
+    endif
+    m = matchlist(l, '^\(\S.\{-}\):\(\d\+\): \%(FATAL \)\?ERROR: \(.*\)')
+    if !empty(m)
+      Done()
+      add(items, Item(Place(run, m[1]), m[2], m[3]))
+      continue
+    endif
+    m = matchlist(l, '^\%(Assertion failed: .*\|\S.\{-}: \(\S.\{-}\):\(\d\+\): .\{-}: \(Assertion .* failed\)\.\)$')
+    if !empty(m) && m[1] !=# ''
+      Done()
+      add(items, Item(Place(run, m[1]), m[2], m[3]))
+      continue
+    endif
+    if !empty(at)
+      if l =~ '^\[\|^\s*$\|^[=-]\{10,}'
+        Done()
+      else
+        at[2] ..= (at[2] ==# '' ? '' : ' ') .. trim(l)
+      endif
+    endif
+  endfor
+  Done()
+  filter(items, (_, i) => i.filename !=# '')
+  var total = Sum(lines, '^\d\+% tests passed.* out of \zs\d\+')
+  var failed = Sum(lines, '^\d\+% tests passed, \zs\d\+')
+  return {items: items, passed: total - failed, none: match(lines, '^No tests were found') >= 0,
+    failed: failed == 0 ? 0 : max([failed, len(filter(copy(lines), (_, l) => l =~ '^\[  FAILED  \] \S\+ (\d\+ ms)$'))])}
+enddef
+
+def SaidIt(run: dict<any>, lines: list<string>): dict<any>
+  var all = {python: SaidPython, rust: SaidRust, go: SaidGo, c: SaidCtest}
+  var none = {items: [], failed: 0, passed: 0, none: false}
+  for kind in run.kind ==# '' ? keys(all) : [run.kind]
+    var said = call(all[kind], [run, lines])
+    if run.kind !=# '' || !empty(said.items) || said.failed > 0 || said.passed > 0
+      for i in said.items
+        i.bufnr = bufadd(i.filename)
+        remove(i, 'filename')
+      endfor
+      return said
+    endif
+  endfor
+  return none
+enddef
+
+# (match(), search() and substitute() go by 'ignorecase')
+def Exactly(F: func): dict<any>
+  var kept = &ignorecase
+  noautocmd set noignorecase
+  try
+    return F()
+  finally
+    noautocmd &ignorecase = kept
+  endtry
+enddef
+# how: 'near' (the test at the cursor, or the file's where it is in none), 'file' or 'all'
+export def Find(how: string, root: string, jobs: number): dict<any>
+  return Exactly(() => FindIt(how, root, jobs))
+enddef
+# {items, failed, passed, none}: the problems, how many failed and passed (0: it does not say), whether none ran
+export def Said(run: dict<any>, lines: list<string>): dict<any>
+  return Exactly(() => SaidIt(run, lines))
+enddef

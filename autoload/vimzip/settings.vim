@@ -38,7 +38,9 @@ function! s:Table() abort
         \   ['Problem text beside the code', 'g:ale_virtualtext_cursor', 'choice', 'all', 'After each line with a problem, only the line the cursor is on, or nowhere.', {'of': [['disabled', 'off'], ['current', 'current line'], ['all', 'all lines']]}],
         \   ['Popup under the mouse', '&balloonevalterm', 'switch', 1, 'The mouse resting on code shows its problem or documentation.', {}],
         \   ['CMake include paths', 'g:vimzip_cmake', 'switch', 1, 'C/C++ projects are configured with CMake in the background, to find their headers.', {'later': 'for files opened from now on'}],
-        \   ['Build command', 'g:vimzip_build', 'text', '', 'What Space cb runs; empty, it is found from the project (CMake, make, cargo, npm...).', {'empty': 'automatic'}]]],
+        \   ['Build command', 'g:vimzip_build', 'text', '', 'What Space cb runs; empty, it is found from the project (CMake, make, cargo, npm...).', {'empty': 'automatic'}],
+        \   ['Test command', 'g:vimzip_test', 'text', '', 'What Space ct runs, as npx jest {file} -t {name} ({line} too); empty: pytest, cargo, go or ctest.', {'empty': 'automatic'}],
+        \   ['Show the problems when a test fails', 'g:vimzip_test_problems', 'switch', 0, 'The list of Space cp opens by itself, with each failure.', {}]]],
         \ ['Language servers', s:Servers()],
         \ ['Git and files', [
         \   ['Line blame', 'g:vimzip_blame', 'switch', 1, 'Who last changed the line, faintly after its end (Space gb).', {}],
