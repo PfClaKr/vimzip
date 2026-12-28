@@ -62,7 +62,9 @@ by `:wq` only, and `:q!` leaves it as it was.
   the tree, change marks at the window edge, merge conflicts colored with a key for each choice
   (`Space mc` / `mi` / `mb`), switch branch (`Space go`, or click it in the status bar), push and
   pull (`Space gP` / `Space gF`)
-- **Panels**: terminal (`F4`), outline (`F3`), an AI agent on the right (`Space a`)
+- **Panels**: terminal (`F4`), outline (`F3`), an AI agent on the right (`Space a`; on a
+  selection it puts that code, its place and its errors into the agent's prompt, and `Space ci` does so
+  for the line you are on)
 - **Links**: `Ctrl+click` (or `gx`) on a link opens it in the browser, on a file name
   (`src/main.c:12:5`, a Python traceback, a diff's `a/` `b/`) opens it at that line, in a file or
   in the terminal; on a name in the code it goes to its definition.

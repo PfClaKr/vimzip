@@ -49,8 +49,12 @@ function! s:Table() abort
         \   ['How pictures are drawn', 'g:vimzip_images', 'choice', 'auto', 'auto asks the terminal. sixel and kitty are real pixels, octants and blocks are characters.', {'of': s:Same(['auto', 'sixel', 'kitty', 'octants', 'blocks']), 'later': 'for pictures opened from now on'}],
         \   ['Cell size in pixels', 'g:vimzip_cell_pixels', 'text', [], 'Width x height of a character, such as 10x20, when pictures come out in the wrong size.', {'empty': 'automatic', 'like': '^\%(\d\+x\d\+\)\=$', 'hint': 'width x height: 10x20', 'later': 'for pictures opened from now on'}],
         \   ['Web pictures in the Markdown preview', 'g:vimzip_md_web_images', 'switch', 1, 'Off, the preview downloads nothing.', {'later': 'for previews opened from now on'}]]],
+        \ ['AI agent', [
+        \   ['Agent', 'g:vimzip_ai', 'choice', '', 'What Space a starts; auto takes the first one installed. e types another command.', {'of': [['', 'auto'], ['claude', 'claude'], ['codex', 'codex'], ['gemini', 'gemini'], ['aider', 'aider'], ['opencode', 'opencode']], 'free': 1, 'later': 'from the next agent started'}],
+        \   ['Send code to it', 'g:vimzip_ai_send', 'choice', 'code', 'Space a on a selection, Space ci on a line: into its prompt, with file and line. place: without the code.', {'of': [[0, 'off'], ['place', 'place only'], ['code', 'place and code']]}],
+        \   ['Problems sent along', 'g:vimzip_ai_problems', 'switch', 1, 'The errors and warnings on the lines sent.', {}],
+        \   ['Go to it after sending', 'g:vimzip_ai_focus', 'switch', 1, 'To type the question; off, the cursor stays in the code.', {}]]],
         \ ['vimzip', [
-        \   ['AI agent', 'g:vimzip_ai', 'choice', '', 'What Space a starts; auto takes the first one installed. e types another command.', {'of': [['', 'auto'], ['claude', 'claude'], ['codex', 'codex'], ['gemini', 'gemini'], ['aider', 'aider'], ['opencode', 'opencode']], 'free': 1, 'later': 'from the next agent started'}],
         \   ['Updates', 'g:vimzip_update', 'choice', 'ask', 'ask says when a newer vimzip is out, auto downloads it too, never sends nothing.', {'of': [[0, 'never'], ['ask', 'ask'], ['auto', 'auto']]}],
         \   ['Days between looks for an update', 'g:vimzip_update_days', 'number', 7, 'How often it looks on github.com.', {'min': 1, 'max': 365, 'step': 1}],
         \   ['Light mode', 'g:vimzip_lite', 'choice', 'auto', 'Less work in the background; auto: under 2 CPUs or 1 GB of free memory.', {'of': [[0, 'off'], ['auto', 'auto'], [1, 'on']], 'later': 'from the next start'}]]],

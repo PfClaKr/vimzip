@@ -4407,6 +4407,7 @@ function! s:ToggleAi() abort
     " say why: it went as soon as it came, with nothing said)
     let buf = -1  " (there before the lambda, which then sees it set)
     let buf = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup', 'term_name': 'AI: ' . cmd,
+          \ 'out_cb': {_, msg -> vimzip#ai#output(buf, msg)},
           \ 'exit_cb': {_, status -> timer_start(100, {-> s:AiDone(buf, status)})}})
     if bufexists(t) && t != buf
       execute 'silent! bwipeout!' t
@@ -4420,6 +4421,7 @@ function! s:ToggleAi() abort
   call s:Layout()
 endfunction
 function! s:AiDone(buf, status) abort
+  call vimzip#ai#gone(a:buf)
   if !bufexists(a:buf)
     return
   endif
@@ -4428,6 +4430,59 @@ function! s:AiDone(buf, status) abort
     call s:Layout()
   else
     call s:Say('The AI agent stopped (exit ' . a:status . '): see the panel on the right (Space a closes it)', 'WarningMsg')
+  endif
+endfunction
+" Space a on a selection, Space ci on the line: into the agent's prompt, with its place and problems
+" (autoload/vimzip/ai.vim); the panel is opened, and the agent started, where it is not yet
+function! s:AiSend(selected) abort
+  if get(g:, 'vimzip_ai_send', 'code') is 0
+    if a:selected
+      call s:ToggleAi()
+    else
+      call s:Say('Sending code to the AI agent is off (Space ,)', 'WarningMsg')
+    endif
+    return
+  endif
+  let b = bufnr('')
+  if b == get(s:, 'ai', -1)
+    call s:Say('This is the AI agent''s own panel: select in a file', 'WarningMsg')
+    return
+  endif
+  let [first, last] = a:selected ? [line("'<"), line("'>")] : [line('.'), line('.')]
+  let file = &buftype ==# '' && bufname(b) !=# '' && bufname(b) !~# '^\a\+://' ? fnamemodify(bufname(b), ':p') : ''
+  let from = {'file': file, 'first': first, 'last': last, 'filetype': &filetype, 'modified': &modified || !filereadable(file),
+        \ 'lines': a:selected ? getregion(getpos("'<"), getpos("'>"), {'type': visualmode()}) : [getline('.')],
+        \ 'problems': get(g:, 'vimzip_ai_problems', 1) && file !=# ''
+        \   ? filter(s:ProblemItems(), 'get(v:val, "bufnr", 0) == b && v:val.lnum >= first && v:val.lnum <= last') : []}
+  if match(from.lines, '\S') < 0
+    call s:Say('Nothing to send: ' . (a:selected ? 'the selection' : 'this line') . ' is empty')
+    return
+  endif
+  let here = win_getid()
+  let old = get(s:, 'ai', -1)
+  let running = bufexists(old) && term_getstatus(old) =~# 'running'
+  if bufwinnr(old) > 0 && running
+    call win_gotoid(bufwinid(old))
+    call s:TermResume()
+  else
+    " (one that failed is still shown: closed first, then a new one)
+    if bufwinnr(old) > 0
+      call s:ToggleAi()
+    endif
+    call s:ToggleAi()
+  endif
+  let t = get(s:, 'ai', -1)
+  if bufwinnr(t) < 0 || term_getstatus(t) !~# 'running'
+    return
+  endif
+  let [text, said] = vimzip#ai#text(from, s:TermCwd(t))
+  if text ==# '' || !get(g:, 'vimzip_ai_focus', 1)
+    call win_gotoid(here)
+  endif
+  if text ==# ''
+    call s:Say(said, 'WarningMsg')
+  else
+    call vimzip#ai#paste(t, text, said, !running)
   endif
 endfunction
 
@@ -6261,6 +6316,11 @@ nnoremap <silent> <leader>o :<C-u>call <SID>Outline()<CR>
 nnoremap <silent> <C-M-i> :<C-u>call <SID>ToggleAi()<CR>
 tnoremap <silent> <C-M-i> <C-w>:if <SID>NotInPopup() <Bar> call <SID>ToggleAi() <Bar> endif<CR>
 nnoremap <silent> <leader>a :<C-u>call <SID>ToggleAi()<CR>
+" with a selection: that code to the agent; Space ci: this line and its error
+xnoremap <silent> <leader>a :<C-u>call <SID>AiSend(1)<CR>
+xnoremap <silent> <C-M-i> :<C-u>call <SID>AiSend(1)<CR>
+nnoremap <silent> <leader>ci :<C-u>call <SID>AiSend(0)<CR>
+xnoremap <silent> <leader>ci :<C-u>call <SID>AiSend(1)<CR>
 
 " terminal: Space t; inside a terminal Ctrl+w s / v open another one below / beside (like windows)
 nnoremap <silent> <F4> :<C-u>call <SID>ToggleTerm()<CR>
