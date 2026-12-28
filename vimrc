@@ -8370,7 +8370,7 @@ command! -bar -nargs=? -complete=customlist,VimzipSnippetArgs Snippets if <q-arg
 function! VimzipSnippetArgs(...) abort
   return ['edit']
 endfunction
-nnoremap <silent> <leader>ci :<C-u>Snippets<CR>
+nnoremap <silent> <leader>cs :<C-u>Snippets<CR>
 
 for [s:o, s:c] in [['(', ')'], ['[', ']'], ['{', '}']]
   execute 'inoremap <expr> <silent>' s:o '<SID>PairOpen("' . s:o . '")'

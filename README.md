@@ -50,7 +50,7 @@ by `:wq` only, and `:q!` leaves it as it was.
   (VSCode's `Ctrl+d`), then `c` retypes them all; `Ctrl+/` comments, `Alt+Up` / `Alt+Down` move the
   line or the selection; brackets and quotes close themselves
 - **Snippets**: a name such as `for`, `main` or `iferr`, then `Tab`, puts its code in; `Tab` goes on to
-  the next blank, `Shift+Tab` back, and a name used twice is typed once. `Space ci` lists those of the
+  the next blank, `Shift+Tab` back, and a name used twice is typed once. `Space cs` lists those of the
   language. Your own go in `~/.config/vimzip/snippets` (`:Snippets edit`), in VSCode's format; a
   project's `.vscode/*.code-snippets` are read too
 - **File tree** (`Space e`): `m` on a file or folder: new, rename or move, delete, copy, copy its path

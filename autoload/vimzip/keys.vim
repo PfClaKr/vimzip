@@ -85,7 +85,7 @@ let s:vimzip = [
       \   ['Space cb  Ctrl+Shift+b', 'build the project'],
       \   ['Space cl', 'language servers on / off'],
       \   ['for Tab  main Tab', 'snippets; Tab: the next blank'],
-      \   ['Space ci', 'pick a snippet from the list'],
+      \   ['Space cs', 'pick a snippet from the list'],
       \   ['Space cv  Ctrl+Shift+v', 'Markdown preview beside'],
       \   ['click the right edge', 'jump to that change'],
       \   ['o', 'picture or PDF: system viewer'],
