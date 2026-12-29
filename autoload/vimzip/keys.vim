@@ -43,6 +43,8 @@ let s:vimzip = [
       \   ['Space o  F3', 'outline (functions)'],
       \   ['Space tt  F4', 'terminal at the bottom'],
       \   ['Space a  Ctrl+Alt+i', 'AI agent on the right'],
+      \   ['', 'with a selection: send it that code'],
+      \   ['Space ci', 'send it this line and its error'],
       \   ['Ctrl+w =', 'panels back to default sizes'],
       \   ['drag an edge', 'resize (the size is kept)'],
       \   ['>', 'in every list: search, tree, problems'],
