@@ -5,13 +5,19 @@ runtime pack/vimzip/start/ale/autoload/ale/completion.vim
 let s:items = []
 let s:Parse = funcref('ale#completion#ParseLSPCompletions')
 function! ale#completion#ParseLSPCompletions(response) abort
-  let conn = get(get(b:, 'ale_completion_info', {}), 'conn_id', '')
-  if !ale#lsp#Resolves(conn)
-    return s:Parse(a:response)
-  endif
+  let info = get(b:, 'ale_completion_info', {})
+  let conn = get(info, 'conn_id', '')
   let result = get(a:response, 'result')
+  let b:vimzip_incomplete = type(result) == v:t_dict && get(result, 'isIncomplete') is v:true
   let items = type(result) == v:t_dict ? get(result, 'items', []) : result
   let items = type(items) == v:t_list ? items : []
+  if has_key(info, 'prefix')
+    let word = info.prefix =~# '\k$' ? info.prefix : ''
+    let items = s:Pick(items, word, strpart(getline(info.line), 0, info.column - 1 - len(word)))
+  endif
+  if !ale#lsp#Resolves(conn)
+    return s:Parse({'result': items})
+  endif
   " (each item's number goes through as the end of its menu text)
   let marked = []
   for i in range(len(items))
@@ -30,8 +36,54 @@ function! ale#completion#ParseLSPCompletions(response) abort
   return found
 endfunction
 
+" the items for the word typed, in the server's order (ALE took the first 50 as they came), and as they
+" go in after the text before it: TypeScript's ?.name for a dot typed took the dot's place
+def s:Pick(all: list<any>, typed: string, lead: string): list<any>
+  const start = strutf16len(lead, true)
+  const n = strcharlen(typed)
+  var picked: list<list<any>> = []
+  for one in all
+    var text: string = one.label
+    const edit = get(one, 'textEdit')
+    if type(edit) == v:t_dict
+      const range = get(edit, 'range', get(edit, 'insert', {}))
+      text = edit.newText
+      const from: number = empty(range) ? start : range.start.character
+      if from < start
+        const covered = strpart(lead, byteidxcomp(lead, from, true))
+        if stridx(text, covered) != 0
+          continue
+        endif
+        text = strpart(text, len(covered))
+        one.textEdit = extendnew(edit, {newText: text})
+      endif
+    elseif type(get(one, 'insertText')) == v:t_string
+      text = one.insertText
+    endif
+    if n == 0 || strcharpart(text, 0, n) ==? typed
+      const key = get(one, 'sortText')
+      picked->add([(type(key) == v:t_string ? key : '') .. "\x01" .. one.label, len(picked), one])
+    endif
+  endfor
+  # (the label where the server's order leaves it open, as VSCode)
+  picked->sort((a, b) => a[0] ==# b[0] ? a[1] - b[1] : a[0] ># b[0] ? 1 : -1)
+  return picked[: 199]->mapnew((_, p) => p[2])
+enddef
+
+" (none found: said as well, and the words of the files can come in their place)
+let s:Show = funcref('ale#completion#Show')
+function! ale#completion#Show(result) abort
+  call s:Show(a:result)
+  if empty(a:result) && get(get(b:, 'ale_completion_info', {}), 'source', '') ==# 'ale-callback' && ale#util#Mode() ==# 'i'
+    call b:CompleteCallback([])
+  endif
+endfunction
+
 let s:User = funcref('ale#completion#HandleUserData')
 function! ale#completion#HandleUserData(completed_item) abort
+  if !vimzip#complete#Took(a:completed_item)
+    return
+  endif
   call s:User(a:completed_item)
   let data = get(a:completed_item, 'user_data', '')
   let data = type(data) == v:t_dict ? data : data =~# '"vimzip_item"' ? json_decode(data) : {}

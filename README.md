@@ -41,8 +41,9 @@ by `:wq` only, and `:q!` leaves it as it was.
 - **Find**: files (`Ctrl+p`), text in the project (`Ctrl+Shift+f` / `Space fs`), symbols; replace in
   the project with every change listed to check first (`Ctrl+Shift+h` / `Space fc`);
   `:UndoReplace` takes it back in every file
-- **Code**: errors as you save, go to definition (`gd`, system headers too), completion (`Ctrl+n`
-  while typing), rename everywhere (`Space cr`), format the file or the selection (`Space cf`), quick fixes (`Ctrl+.` / `Space
+- **Code**: errors as you save, go to definition (`gd`, system headers too), completion that
+  opens while typing (`Tab` or `Enter` takes it, `Ctrl+Space` opens it) and a call's parameters shown
+  above it (both off in light mode, or in `Space ,`), rename everywhere (`Space cr`), format the file or the selection (`Space cf`), quick fixes (`Ctrl+.` / `Space
   ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status bar),
   build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, npm, Maven, Gradle, .NET and
   more; errors join the problems)

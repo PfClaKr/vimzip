@@ -175,7 +175,9 @@ let s:vim = [
       \   ['gcc  gc', 'comment line / selection'],
       \   ['=', 'reindent the selection']]],
       \ ['While typing', [
-      \   ['Ctrl+n  Ctrl+p', 'complete the word'],
+      \   ['Ctrl+Space', 'open the completion list'],
+      \   ['Tab  Enter', 'take the completion chosen'],
+      \   ['Ctrl+n  Ctrl+p', 'complete the word / go through the list'],
       \   ['Ctrl+w  Ctrl+u', 'delete word / to line start'],
       \   ['Ctrl+r "', 'paste what you copied'],
       \   ['Ctrl+o', 'one normal-mode command']]],
