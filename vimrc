@@ -11,7 +11,14 @@ if $TMPDIR =~# '[^[:alnum:]/._+,@%=:-]' && !v:vim_did_enter
   call tempname()
   let $TMPDIR = s:tmpdir
 endif
-let s:cache = expand('~/.cache/vimzip')
+" where ~/.config/vimzip and ~/.cache/vimzip are: the home folder, or the temporary one of try.sh, which
+" keeps vim's own files too, and then nothing is written in the home folder
+let g:vimzip_home = $VIMZIP_HOME !=# '' ? $VIMZIP_HOME : expand('~')
+if $VIMZIP_HOME !=# ''
+  let &viminfofile = g:vimzip_home . '/viminfo'
+  let g:NERDTreeBookmarksFile = g:vimzip_home . '/bookmarks'
+endif
+let s:cache = g:vimzip_home . '/.cache/vimzip'
 function! s:CacheDirs() abort
   for d in ['undo', 'sessions', 'tags', 'systags', 'words', 'backup', 'cmake']
     silent! call mkdir(s:cache . '/' . d, 'p')
@@ -1309,7 +1316,7 @@ endfunction
 autocmd ColorScheme * call s:Highlights()
 " theme files: ~/.config/vimzip/themes/*.vim first, then the bundled ones
 function! VimzipThemes(...) abort
-  let files = globpath(expand('~/.config/vimzip/themes') . ',' . $VIMZIP . '/themes', '*.vim', 0, 1)
+  let files = globpath(g:vimzip_home . '/.config/vimzip/themes' . ',' . $VIMZIP . '/themes', '*.vim', 0, 1)
   if !a:0
     return files
   endif
@@ -2123,7 +2130,7 @@ let s:checkers = {'c': ['cc'], 'cpp': ['cc'], 'sh': ['shellcheck'], 'python': ['
 " (a file ESLint is set not to look at is no problem in it: a warning on the first line of each)
 let g:ale_javascript_eslint_suppress_eslintignore = get(g:, 'ale_javascript_eslint_suppress_eslintignore', 1)
 let s:also = {'python': ['ruff'], 'typescript': ['eslint'], 'javascript': ['eslint']}
-let s:lsp_file = expand('~/.config/vimzip/lsp.json')
+let s:lsp_file = g:vimzip_home . '/.config/vimzip/lsp.json'
 let s:lsp_on = {}  " filetype: the ALE linter of its server, while on
 function! s:LspSaved() abort
   try
@@ -5249,7 +5256,7 @@ endfunction
 " a folder tree, or by editing the file with Ctrl+e: one folder per line, in that order), then the
 " recent ones (folders with a saved session, newest first). Ctrl+d takes one off the list (out of the file, and hidden from the
 " recent ones until it is opened again).
-let s:projects_file = expand('~/.config/vimzip/projects')
+let s:projects_file = g:vimzip_home . '/.config/vimzip/projects'
 let s:projects_hidden = s:cache . '/projects-hidden'
 function! s:ReadList(file) abort
   return filereadable(a:file) ? map(filter(readfile(a:file), 'v:val !~# "^\\s*\\(#\\|$\\)"'), 'fnamemodify(s:Home(trim(v:val)), ":p:s?/$??")') : []
@@ -10567,7 +10574,7 @@ let s:blame_default = g:vimzip_blame
 set spelllang=en,cjk
 " words added to the dictionary (zg): vim keeps them in the first folder of 'runtimepath' it may write to,
 " vimzip's own, and an update took them away; in a shared install there was none (E764)
-let s:spell_dir = expand('~/.config/vimzip/spell')
+let s:spell_dir = g:vimzip_home . '/.config/vimzip/spell'
 function! s:SpellDir(key) abort
   if &spellfile ==# ''
     silent! call mkdir(s:spell_dir, 'p')
@@ -10602,8 +10609,8 @@ endfor
 if filereadable(s:spell_dir . '/words.utf-8.add')
   let &spellfile = s:spell_dir . '/words.utf-8.add'
 endif
-if filereadable(expand('~/.config/vimzip/vimrc'))
-  execute 'source' fnameescape(expand('~/.config/vimzip/vimrc'))
+if filereadable(g:vimzip_home . '/.config/vimzip/vimrc')
+  execute 'source' fnameescape(g:vimzip_home . '/.config/vimzip/vimrc')
 endif
 " what :Settings keeps, after the vimrc: chosen last, it wins. What each was before is remembered, to
 " go back to (when this file is read again in a running vim too)
@@ -10670,7 +10677,7 @@ function! s:SearchSize() abort
   let [w, h] = [get(g:, 'vimzip_search_width', 90), get(g:, 'vimzip_search_height', 80)]
   let g:fzf_layout = {'window': {'width': w / 100.0, 'height': h / 100.0}}
 endfunction
-call s:Settings(expand('~/.config/vimzip/settings.vim'))
+call s:Settings(g:vimzip_home . '/.config/vimzip/settings.vim')
 if get(g:, 'vimzip_set', '') !=# ''
   try
     call VimzipSetMore(g:vimzip_set)

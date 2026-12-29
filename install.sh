@@ -11,6 +11,7 @@
 #                          run again, those are what is set now
 #   install.sh --uninstall take the links and the rc lines away (~/vimzip and the settings stay)
 set -eu
+[ -z "${VIMZIP_HOME:-}" ] || { echo "vimzip: this is try.sh's temporary copy, deleted when it closes: close it and install" >&2; exit 2; }
 D=$(dirname "$(readlink -f "$0")")
 BIN=$HOME/.local/bin
 # (not $XDG_CONFIG_HOME's: vim reads ~/.config/vimzip, and the choices written there went unread)

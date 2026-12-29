@@ -40,6 +40,13 @@ jobs:
             apk add --no-cache build-base coreutils curl git go ncurses tar xz zip && ./build.sh'
         env:
           VIMZIP_VERSION: ${{ needs.tag.outputs.tag }}
+      # (try.sh with this archive: it starts, and leaves nothing in the home or temporary folder)
+      - run: |
+          mkdir /tmp/home /tmp/try
+          HOME=/tmp/home TMPDIR=/tmp/try VIMZIP_URL="file://$PWD/dist" TERM=xterm-256color timeout 120 \
+            script -qec "sh try.sh -c 'sleep 3 | call writefile([v:version], \"/tmp/ran\") | qa!' README.md" /dev/null
+          test -s /tmp/ran
+          test -z "$(find /tmp/home /tmp/try -mindepth 1 | tee /dev/stderr)"
       - uses: actions/upload-artifact@v7
         with:
           name: vimzip-linux-${{ matrix.arch }}
@@ -67,6 +74,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ needs.tag.outputs.tag }}
           body_path: notes.md
-          files: dist/vimzip-linux-*
+          files: |
+            dist/vimzip-linux-*
+            try.sh
           fail_on_unmatched_files: true
           make_latest: true
