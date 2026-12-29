@@ -341,7 +341,12 @@ function! s:Filter(id, key) abort
       call s:Move(s:first + m.winrow - 2)
     endif
   elseif a:key ==# 's'
-    let [s:mode, s:typed, s:caret] = ['message', '', 0]
+    " (asked for a message, and then told that there is nothing)
+    if system(s:Cmd('status --porcelain')) ==# '' && !v:shell_error && empty(getbufinfo({'bufmodified': 1}))
+      let s:said = 'No changes to put away'
+    else
+      let [s:mode, s:typed, s:caret] = ['message', '', 0]
+    endif
   elseif a:key ==# 'u'
     call s:Undelete()
   elseif empty(item)

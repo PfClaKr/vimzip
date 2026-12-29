@@ -586,7 +586,7 @@ function! s:Render() abort
 endfunction
 function! s:Title() abort
   if s:mode ==# 'value'
-    return ' Settings   Enter keep   Esc cancel   Ctrl+u clear '
+    return ' Settings   Enter keep   Ctrl+u clear   Esc cancel '
   elseif s:mode ==# 'keys'
     return ' Shortcut   press the keys   Enter keep   Backspace none   Esc cancel '
   elseif s:mode ==# 'search'
