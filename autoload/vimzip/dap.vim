@@ -664,7 +664,7 @@ function! s:Term(argv, cwd, env) abort
   call VimzipEditWin()
   let source = win_getid()
   let wide = winwidth(0) >= 90 || winwidth(0) >= 48 && winheight(0) < 16
-  let [width, height] = [max([40, min([90, winwidth(0) * 2 / 5])]), max([5, min([&lines / 3, winheight(0) / 2])])]
+  let [width, height] = [max([min([40, winwidth(0) / 2]), min([90, winwidth(0) * 2 / 5])]), max([5, min([&lines / 3, winheight(0) / 2])])]
   try
     execute wide ? 'rightbelow vertical ' . width . 'new' : 'rightbelow ' . height . 'new'
     let blank = bufnr('')

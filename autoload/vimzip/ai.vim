@@ -26,7 +26,11 @@ function! vimzip#ai#text(from, cwd) abort
   endif
   for p in a:from.problems[: 19]
     let kind = p.type ==? 'E' ? 'error' : p.type ==? 'I' ? 'info' : 'warning'
-    call add(text, printf('%s on line %d: %s', kind, p.lnum, s:Clean(substitute(p.text, '\_s\+', ' ', 'g'))))
+    let line = printf('%s on line %d: %s', kind, p.lnum, s:Clean(substitute(p.text, '\_s\+', ' ', 'g')))
+    " (a checker says the same of each column)
+    if index(text, line) < 0
+      call add(text, line)
+    endif
   endfor
   return [join(text, "\r") . "\r", place ==# '' ? 'the selection' : place]
 endfunction
