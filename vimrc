@@ -2838,7 +2838,7 @@ function! s:QuitIfOnlyPanels() abort
     let b = winbufnr(w)
     " (the Markdown preview, the replace list and a preview window, such as the list of places gd
     " found in ALE's, belong to the file, as panels do)
-    if index(['nerdtree', 'tagbar', 'vimziptimeline', 'vimzipmdpreview', 'vimzipreplace'], getbufvar(b, '&filetype')) < 0
+    if index(['nerdtree', 'tagbar', 'vimziptimeline', 'vimzipmdpreview', 'vimzipreplace', 'vimzipdebug'], getbufvar(b, '&filetype')) < 0
           \ && index(['terminal', 'quickfix'], getbufvar(b, '&buftype')) < 0 && b != s:tl.buf
           \ && !getwinvar(w, '&previewwindow')
       return
@@ -3526,6 +3526,9 @@ let g:termdebug_config = {'wide': 1, 'timeout': 1000, 'sign': '●'}
 function! s:TermdebugLoad(cmd) abort
   silent! delcommand Termdebug
   silent! delcommand TermdebugCommand
+  if exists('g:vimzip_dap')  " (its commands have the same names)
+    call vimzip#dap#quit()
+  endif
   packadd termdebug
   try
     execute a:cmd
@@ -3789,7 +3792,7 @@ endfunction
 function! s:Title(w) abort
   let b = winbufnr(a:w)
   let ft = getbufvar(b, '&filetype')
-  return ft ==# 'nerdtree' ? 'EXPLORER' : ft ==# 'vimziptimeline' ? 'TIMELINE' : ft ==# 'tagbar' ? 'OUTLINE'
+  return ft ==# 'nerdtree' ? 'EXPLORER' : ft ==# 'vimziptimeline' ? 'TIMELINE' : ft ==# 'tagbar' ? 'OUTLINE' : ft ==# 'vimzipdebug' ? 'DEBUG'
         \ : b == get(s:, 'build', -1) ? 'BUILD'
         \ : b == get(s:, 'git_panel', -1) ? (bufname(b) =~# 'git pull' ? 'GIT PULL' : 'GIT PUSH')
         \ : getbufvar(b, '&buftype') ==# 'terminal'
@@ -6646,7 +6649,10 @@ function! VimzipNoDocs() abort
   endif
   unlet! s:docs_at
 endfunction
-function! s:Docs() abort
+function! s:Docs(...) abort
+  if exists('g:vimzip_dap') && vimzip#dap#value(a:0)
+    return
+  endif
   if s:LspHere('hover')
     let s:docs_at = [bufnr(''), line('.'), col('.'), s:Word()]
     ALEHover
@@ -6669,7 +6675,7 @@ function! s:Docs() abort
 endfunction
 nnoremap <silent> gr :<C-u>call <SID>Refs()<CR>
 nnoremap <silent> K :<C-u>call <SID>Docs()<CR>
-xnoremap <silent> K <Esc>:call <SID>Docs()<CR>
+xnoremap <silent> K <Esc>:call <SID>Docs(1)<CR>
 nmap ]e <Plug>(ale_next_wrap)zv
 nmap [e <Plug>(ale_previous_wrap)zv
 " (on a line without one: a word saying so, not nothing at all)
@@ -10075,10 +10081,40 @@ for s:k in ['zc', 'zC', 'za', 'zA', 'zM', 'zm']
   execute 'nnoremap <silent>' s:k ':<C-u>call <SID>Fold("' . s:k . '")<CR>'
 endfor
 " ─── debugger ────────────────────────────────────────────────────────────────────────────────────
-" debugger (termdebug): F5 start/continue, F9 breakpoint, F10 over, F11 step
+" debugger: F5 start/continue, F9 breakpoint, F10 over, F11 step. Python and Go have one of their own
+" (autoload/vimzip/dap.vim), the rest gdb by termdebug
+let s:debug_lang = {}  " folder: the language debugged there last ('': gdb)
+" (a file of no program's, a README or a .json: what was debugged here last)
+function! s:DebugLang() abort
+  let e = s:EditorWin()
+  let ft = e ? getbufvar(winbufnr(e), '&filetype') : ''
+  if index(['python', 'go'], ft) >= 0
+    let s:debug_lang[getcwd()] = ft
+    return ft
+  endif
+  return ft =~# '^\%(\|text\|markdown\|json\|jsonc\|yaml\|toml\|gomod\|gosum\|gowork\|sql\|html\|css\|dosini\|conf\|requirements\)$' ? get(s:debug_lang, getcwd(), '') : ''
+endfunction
+function! VimzipEditWin() abort
+  call s:EditWin()
+endfunction
+" the debugger ended, and the program with it
+function! s:DebugQuit() abort
+  if exists('g:vimzip_dap')
+    call vimzip#dap#quit()
+  elseif exists(':Gdb') == 2
+    for b in filter(term_list(), 'bufname(v:val) ==# "gdb"')
+      call job_stop(term_getjob(b), 'kill')
+    endfor
+  endif
+endfunction
 function! s:Debug() abort
+  let lang = exists(':RunOrContinue') == 2 ? '' : s:DebugLang()
   if exists(':RunOrContinue') == 2
     RunOrContinue
+  elseif lang !=# ''
+    call s:QuietWrite('wall')
+    call s:EditWin()
+    call vimzip#dap#start(lang)
   else
     call s:EditWin()  " (termdebug splits the current window: not the tree's)
     if winheight(0) < 3 || winwidth(0) < 48 && (winwidth(0) < 30 || winheight(0) < 13)
@@ -10093,8 +10129,11 @@ function! s:Debug() abort
     " and Enter there was "E471: Argument required")
     let was = get(s:, 'debugged', {})
     let program = get(was, getcwd(), s:Built())
-    let run = trim(input('Debug (program and its arguments): ', program, 'file'))
-    redraw
+    let run = program
+    if program ==# '' || get(g:, 'vimzip_debug_ask', 1)
+      let run = trim(input('Debug (program and its arguments): ', program, 'file'))
+      redraw
+    endif
     if run ==# ''
       if program ==# ''
         call s:Say('No program to debug: build one first (Space cb), with debug info (-g)', 'WarningMsg')
@@ -10109,6 +10148,7 @@ function! s:Debug() abort
     endif
     let was[getcwd()] = run
     let s:debugged = was
+    let s:debug_lang[getcwd()] = ''
     " (Rust's own gdb, which comes with rustup, for a Rust program: K on a Vec or a String showed the
     " pointers it is made of, not what is in it)
     let rust = &filetype ==# 'rust' || name =~# '\<target/\%([^/]\+/\)\=\%(debug\|release\)/'
@@ -10171,6 +10211,9 @@ function! s:ToggleBreak() abort
     call sign_place(0, 'vimzip_break', 'vimzip_break', bufnr(''), {'lnum': line('.'), 'priority': 120})
   else
     call sign_unplace('vimzip_break', {'buffer': bufnr(''), 'id': placed[0].id})
+  endif
+  if exists('g:vimzip_dap')
+    call vimzip#dap#breaks(bufnr(''))
   endif
 endfunction
 " the breakpoints gdb took are its own now; those it did not (a program built without -g, a file not
@@ -10274,12 +10317,15 @@ inoremap <silent> <F9> <C-o>:call <SID>ToggleBreak()<CR>
 nnoremap <silent> <F10> :silent! Over<CR>
 nnoremap <silent> <F11> :silent! Step<CR>
 nnoremap <silent> <S-F11> :silent! Finish<CR>
+nnoremap <silent> <S-F5> :<C-u>call <SID>DebugQuit()<CR>
 " the same on Space d, for terminals that keep the F-keys for themselves
 nnoremap <silent> <leader>dd :<C-u>call <SID>Debug()<CR>
 nnoremap <silent> <leader>db :<C-u>call <SID>ToggleBreak()<CR>
 nnoremap <silent> <leader>dn :silent! Over<CR>
 nnoremap <silent> <leader>di :silent! Step<CR>
 nnoremap <silent> <leader>do :silent! Finish<CR>
+nnoremap <silent> <leader>dp :silent! Stop<CR>
+nnoremap <silent> <leader>dq :<C-u>call <SID>DebugQuit()<CR>
 
 " ─── personal overrides ──────────────────────────────────────────────────────────────────────────
 " personal overrides

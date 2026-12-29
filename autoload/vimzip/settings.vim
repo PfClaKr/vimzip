@@ -39,6 +39,14 @@ function! s:Table() abort
         \   ['Popup under the mouse', '&balloonevalterm', 'switch', 1, 'The mouse resting on code shows its problem or documentation.', {}],
         \   ['CMake include paths', 'g:vimzip_cmake', 'switch', 1, 'C/C++ projects are configured with CMake in the background, to find their headers.', {'later': 'for files opened from now on'}],
         \   ['Build command', 'g:vimzip_build', 'text', '', 'What Space cb runs; empty, it is found from the project (CMake, make, cargo, npm...).', {'empty': 'automatic'}]]],
+        \ ['Debugger', [
+        \   ['Ask what to run', 'g:vimzip_debug_ask', 'switch', 1, 'F5 asks for the program and its arguments; off, it starts what it would suggest.', {}],
+        \   ['Stop at the first line', 'g:vimzip_debug_stop_at_start', 'switch', 0, 'Python and Go: paused before anything ran, without a breakpoint.', {'later': 'from the next start'}],
+        \   ['Stop at uncaught exceptions', 'g:vimzip_debug_exceptions', 'switch', 1, 'Python and Go: paused where an exception or a panic that nothing catches was raised.', {'later': 'from the next start'}],
+        \   ['Step into libraries', 'g:vimzip_debug_libraries', 'switch', 0, "Python: F11 also goes into code that is not the project's.", {'later': 'from the next start'}],
+        \   ['Variables and call stack', 'g:vimzip_debug_panel', 'switch', 1, 'Python and Go: a panel with them beside the source (:Var opens it too).', {'later': 'from the next start'}],
+        \   ['Python to debug with', 'g:vimzip_debug_python', 'text', '', "A path; empty, the active environment, the project's .venv, or python3.", {'empty': 'automatic', 'later': 'from the next start'}],
+        \   ['Go build flags', 'g:vimzip_debug_go_flags', 'text', '', 'Given to go build for the debugger, such as -tags=integration.', {'empty': 'none', 'later': 'from the next start'}]]],
         \ ['Language servers', s:Servers()],
         \ ['Git and files', [
         \   ['Line blame', 'g:vimzip_blame', 'switch', 1, 'Who last changed the line, faintly after its end (Space gb).', {}],
