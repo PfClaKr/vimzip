@@ -1,14 +1,14 @@
 # vimzip
 
-A VSCode-like vim for any x86-64 Linux. One archive, no root, no dependencies: every binary is
-statically linked, so it runs regardless of the glibc version.
+A VSCode-like vim for any x86-64 or ARM64 Linux. One archive, no root, no dependencies: every
+binary is statically linked, so it runs regardless of the glibc version.
 
 ![vim .](docs/layout.png)
 
 ## Install
 
 ```sh
-curl -fsSL https://github.com/PfClaKr/vimzip/releases/latest/download/vimzip-linux-x86_64.tar.gz | tar -xz -C ~
+curl -fsSL https://github.com/PfClaKr/vimzip/releases/latest/download/vimzip-linux-$(uname -m).tar.gz | tar -xz -C ~
 ~/vimzip/install.sh
 source ~/.bashrc    # or ~/.zshrc
 ```
@@ -176,7 +176,7 @@ or a year (undo, sessions) are removed automatically; `:VimzipInfo` shows the si
 | Download | 22 MB | 357 MB |
 | Installed | 77 MB | 1,033 MB |
 | On an SSH server | the same 77 MB | VS Code Server 283 MB + extensions |
-| Server needs | any x86-64 Linux | glibc 2.28+ |
+| Server needs | any x86-64 or ARM64 Linux | glibc 2.28+ |
 
 `vim .` starts in about 0.15 s and uses about 18 MB of memory, about 0.23 s on LLVM (190,000 files).
 
@@ -193,6 +193,9 @@ git clone --recursive https://github.com/PfClaKr/vimzip && cd vimzip
 ./build.sh                # on Alpine
 CC=musl-gcc ./build.sh    # elsewhere (needs musl-tools)
 ```
+
+It builds for the machine it runs on: x86-64 or ARM64 (ARM servers, a Raspberry Pi 3 or later with
+a 64-bit system).
 
 Versions are pinned in `versions.env`. A weekly workflow opens a pull request with newer ones, and
 every push to main publishes a release. `patches/vim` holds fixes and speedups vim does not have yet.

@@ -8,38 +8,65 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
+  # one tag for every architecture's archive (update.sh compares the VERSION inside with it)
+  tag:
     runs-on: ubuntu-latest
-    container: alpine:3
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - run: apk add --no-cache build-base coreutils curl git go ncurses tar xz zip
+      - id: tag
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: echo "tag=$(date -u +%Y.%m.%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: tag
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-latest }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    steps:
       - uses: actions/checkout@v7
         with:
           submodules: true
-      - id: tag
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: |
-          echo "tag=$(date -u +%Y.%m.%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-          { echo '```'; cat versions.env; echo '```'; } > notes.md
-      - run: ./build.sh
+      # (docker run, not container: actions do not run in an Alpine container on ARM64)
+      - run: |
+          docker run --rm -v "$PWD:/vimzip" -w /vimzip -e VIMZIP_VERSION alpine:3 sh -c '
+            apk add --no-cache build-base coreutils curl git go ncurses tar xz zip && ./build.sh'
         env:
-          VIMZIP_VERSION: ${{ steps.tag.outputs.tag }}
+          VIMZIP_VERSION: ${{ needs.tag.outputs.tag }}
       - uses: actions/upload-artifact@v7
         with:
-          name: vimzip-linux-x86_64
-          path: dist/vimzip-linux-x86_64.*
-      - if: steps.tag.outputs.tag
-        uses: softprops/action-gh-release@v3
+          name: vimzip-linux-${{ matrix.arch }}
+          path: dist/vimzip-linux-${{ matrix.arch }}.*
+          if-no-files-found: error
+
+  # published once every architecture is built: update.sh never finds a release without its own
+  release:
+    needs: [tag, build]
+    if: needs.tag.outputs.tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
+          path: dist
+          merge-multiple: true
+      - run: |
+          { echo '```'; cat versions.env; echo '```'; } > notes.md
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.tag.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: ${{ steps.tag.outputs.tag }}
+          name: ${{ needs.tag.outputs.tag }}
           body_path: notes.md
-          files: |
-            dist/vimzip-linux-x86_64.zip
-            dist/vimzip-linux-x86_64.tar.gz
-            dist/vimzip-linux-x86_64.tar.gz.sha256
+          files: dist/vimzip-linux-*
+          fail_on_unmatched_files: true
           make_latest: true
