@@ -10,7 +10,8 @@ function! vimzip#stash#show() abort
   highlight default link VimzipStashFile Title
   highlight default link VimzipStashFaint VimzipBlame
   highlight default link VimzipStashSaid WarningMsg
-  for name in ['Row', 'Add', 'Del', 'Hunk', 'File', 'Faint', 'Said']
+  highlight default VimzipStashCaret cterm=reverse gui=reverse
+  for name in ['Row', 'Add', 'Del', 'Hunk', 'File', 'Faint', 'Said', 'Caret']
     if empty(prop_type_get('vimzip_stash_' . name))
       call prop_type_add('vimzip_stash_' . name, {'highlight': 'VimzipStash' . name, 'priority': name ==# 'Row' ? 5 : 10, 'combine': 1})
     endif
@@ -141,7 +142,16 @@ function! s:Apply(item, drop) abort
   let why = ok && a:drop ? s:Drop(a:item.sha) : ''
   call popup_close(s:id)
   if !ok
-    call VimzipSay('Put back with conflicts (]x goes to the next one); the stash is kept', 'WarningMsg')
+    " (the file that has them shown: ]x said there was none in another)
+    let files = map(split(system(s:Cmd('diff --name-only --diff-filter=U')), "\n"), 's:top . "/" . v:val')
+    if !empty(files) && index(map(copy(files), 'resolve(v:val)'), resolve(expand('%:p'))) < 0
+      try
+        call VimzipEditWin()
+        execute 'edit' fnameescape(files[0])
+      catch
+      endtry
+    endif
+    call VimzipSay('Put back with conflicts in ' . (len(files) == 1 ? fnamemodify(files[0], ':t') : len(files) . ' files') . ' (]x goes to the next one); the stash is kept', 'WarningMsg')
   elseif why !=# ''
     call VimzipSay('Put back, but still in the list: ' . why, 'WarningMsg')
   else
@@ -171,14 +181,18 @@ function! s:Undelete() abort
   let [s:at, s:said] = [0, 'Brought back, at the top']
   call s:Load()
 endfunction
-function! s:Push(message) abort
-  let new = get(g:, 'vimzip_stash_untracked', 0)
+function! s:Push(message, ...) abort
+  let new = a:0 || get(g:, 'vimzip_stash_untracked', 0)
   let had = len(s:List())
   let [ok, out] = s:Change(VimzipGitBefore(), 'stash push' . (new ? ' -u' : '') . (a:message ==# '' ? '' : ' -m ' . shellescape(a:message)))
   if !ok
     let s:said = 'Not put away: ' . s:Why(out)
   elseif len(s:List()) == had
-    let s:said = !new && system(s:Cmd('status --porcelain')) =~# '^??' ? 'Only new files here: "Stash new files too" in the settings (Space ,)' : 'No changes to put away'
+    if !new && system(s:Cmd('status --porcelain')) =~# '^??'
+      let s:mode = 'new'
+    else
+      let s:said = 'No changes to put away'
+    endif
   else
     let [s:at, s:said] = [0, 'Put away']
   endif
@@ -241,10 +255,16 @@ function! s:Render() abort
     call add(text, i < len(lines) ? s:Line(s:Cut(lines[i], width), kinds[i]) : {'text': ''})
   endfor
   let last = s:mode ==# 'delete' ? 'Delete "' . s:Cut(item.text, max([1, width - 24])) . '"?  y yes   n no'
-        \ : s:mode ==# 'message' ? 'Message (may be empty): ' . s:typed . '_' : s:said
-  call add(text, s:Line(s:Cut(last, width), last ==# '' ? '' : 'Said'))
+        \ : s:mode ==# 'new' ? 'Only files new to git here. Put them away too?  y yes   n no' : s:mode ==# 'message' ? 'Message (may be empty): ' : s:said
+  let line = s:Line(s:Cut(last, width), last ==# '' ? '' : 'Said')
+  if s:mode ==# 'message'
+    let [shown, at, len] = vimzip#field#Show(s:typed, s:caret, max([1, width - strlen(last)]))
+    let line = {'text': last . shown, 'props': [{'col': 1, 'length': strlen(last), 'type': 'vimzip_stash_Said'}]
+          \ + (s:caret < strchars(s:typed) ? [{'col': strlen(last) + at + 1, 'length': len, 'type': 'vimzip_stash_Caret'}] : [])}
+  endif
+  call add(text, line)
   call popup_settext(s:id, text)
-  call popup_setoptions(s:id, {'title': s:Cut(s:Title(), width), 'minwidth': width, 'maxwidth': width,
+  call popup_setoptions(s:id, {'title': s:Cut(vimzip#field#Title(s:Title(), width), width), 'minwidth': width, 'maxwidth': width,
         \ 'minheight': len(text), 'maxheight': len(text)})
 endfunction
 function! s:Title() abort
@@ -267,14 +287,8 @@ function! s:Typing(key) abort
     call s:Push(trim(s:typed))
   elseif a:key ==# "\<Esc>" || a:key ==# "\<C-c>"
     let s:mode = ''
-  elseif a:key ==# "\<BS>" || a:key ==# "\<C-h>"
-    let s:typed = strcharpart(s:typed, 0, strchars(s:typed) - 1)
-  elseif a:key ==# "\<C-u>"
-    let s:typed = ''
-  elseif a:key ==# "\<C-w>"
-    let s:typed = substitute(s:typed, '\S*\s*$', '', '')
-  elseif a:key[0] !=# "\x80" && a:key =~# '^\p\+$'
-    let s:typed .= a:key
+  else
+    let [s:typed, s:caret, _] = vimzip#field#Key(s:typed, s:caret, a:key)
   endif
 endfunction
 " (tmux and PuTTY send the number pad's Home and End for the plain ones)
@@ -293,6 +307,14 @@ function! s:Filter(id, key) abort
     let s:mode = ''
     if a:key ==? 'y'
       call s:Delete(item)
+    endif
+    call s:Render()
+    return 1
+  endif
+  if s:mode ==# 'new'
+    let s:mode = ''
+    if a:key ==? 'y'
+      call s:Push(trim(s:typed), 1)
     endif
     call s:Render()
     return 1
@@ -319,7 +341,12 @@ function! s:Filter(id, key) abort
       call s:Move(s:first + m.winrow - 2)
     endif
   elseif a:key ==# 's'
-    let [s:mode, s:typed] = ['message', '']
+    " (asked for a message, and then told that there is nothing)
+    if system(s:Cmd('status --porcelain')) ==# '' && !v:shell_error && empty(getbufinfo({'bufmodified': 1}))
+      let s:said = 'No changes to put away'
+    else
+      let [s:mode, s:typed, s:caret] = ['message', '', 0]
+    endif
   elseif a:key ==# 'u'
     call s:Undelete()
   elseif empty(item)

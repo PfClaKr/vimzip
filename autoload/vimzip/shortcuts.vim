@@ -41,6 +41,8 @@ let s:groups = [
       \   ['line_down', 'Move the lines down', ['<M-Down>'], ''],
       \   ['cursors', 'Select the word, again: the next', ['<C-n>'], 'multiple cursors'],
       \   ['error', 'Error on this line in full', ['<Space>ce'], 'problem diagnostics'],
+      \   ['error_next', 'Next problem in the file', [']e'], 'error diagnostics', 'n'],
+      \   ['error_prev', 'Previous problem in the file', ['[e'], 'error diagnostics', 'n'],
       \   ['problems', 'Problems', ['<Space>cp'], 'errors diagnostics'],
       \   ['quick_fix', 'Quick fix', ['<C-.>', '<Space>ca'], 'code action'],
       \   ['rename', 'Rename everywhere', ['<Space>cr'], 'symbol'],
@@ -60,6 +62,8 @@ let s:groups = [
       \   ['git_log', 'All commits', ['<Space>gl'], 'log graph'],
       \   ['git_timeline', 'Timeline', ['<Space>gt'], ''],
       \   ['git_diff', 'Compare with the last commit', ['<Space>gd'], 'diff'],
+      \   ['git_next', 'Next change', [']c'], 'hunk diff', 'n'],
+      \   ['git_prev', 'Previous change', ['[c'], 'hunk diff', 'n'],
       \   ['git_change', 'Preview this change', ['<Space>gp'], 'hunk diff'],
       \   ['git_stage', 'Stage this change', ['<Space>ga'], 'hunk add'],
       \   ['git_undo', 'Undo this change', ['<Space>gu'], 'hunk revert'],
@@ -271,7 +275,7 @@ function! s:Twins(keys) abort
 endfunction
 " the mappings as the g:vimzip_key_ variables have them; sid: the vimrc's, whose mappings count
 function! vimzip#shortcuts#Apply(sid) abort
-  let maps = s:Maps()
+  let [maps, s:told] = [s:Maps(), []]
   for [mode, key, old] in reverse(s:undo)
     call s:Put(maps, mode, key, old)
   endfor
@@ -331,6 +335,31 @@ function! vimzip#shortcuts#Moved() abort
     endfor
   endfor
   return moved
+endfunction
+" a message that names a key ("Space cp lists them"), with the key that does it now
+function! vimzip#shortcuts#Told(text) abort
+  if empty(getcompletion('g:vimzip_key_', 'var'))
+    return a:text
+  endif
+  if empty(s:told)
+    call s:Tell()
+  endif
+  let now = s:told[1]
+  return s:told[0] ==# '' ? a:text : substitute(a:text, s:told[0], '\=now[submatch(0)]', 'g')
+endfunction
+let s:told = []  " [pattern of the keys that are others now, {key: the one now}], until the next change
+function! s:Tell() abort
+  let [now, all] = [{}, vimzip#shortcuts#All()]
+  for id in s:order
+    let left = all[id]
+    for k in s:actions[id].keys
+      if !s:In(left, k)
+        let now[vimzip#shortcuts#Show(k)] = empty(left) ? 'no key' : vimzip#shortcuts#Show(left[0])
+      endif
+    endfor
+  endfor
+  let keys = map(sort(keys(now), {a, b -> strlen(b) - strlen(a)}), 'escape(v:val, "\\")')
+  let s:told = [empty(keys) ? '' : '\C\V\%(\[[:alnum:]+]\)\@<!\%(' . join(keys, '\|') . '\)\%(\[[:alnum:]]\)\@!', now]
 endfunction
 " {'x': name} for the keys under Space that are one's own
 function! vimzip#shortcuts#Leader() abort

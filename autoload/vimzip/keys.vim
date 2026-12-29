@@ -366,19 +366,21 @@ function! s:Now(topics) abort
   for [topic, rows] in a:topics
     " (not the keys inside a list, a terminal or while typing, which are other ones)
     let end = topic =~# '^\%(In \|While \|Windows \|Move$\|Scroll$\|Edit$\|Select$\)' ? 0 : topic =~# '^Several ' ? 1 : index(map(copy(rows), 'v:val[0]'), '>')
-    let now = map(copy(rows), {i, r -> [(end < 0 || i < end) && r[1][0] !=# '(' ? s:NowKeys(r[0]) : r[0], r[1], r[0]]})
+    let topic = vimzip#shortcuts#Told(topic)
+    let now = map(copy(rows), {i, r -> [(end < 0 || i < end) && r[1][0] !=# '(' ? s:NowKeys(r[0]) : r[0], vimzip#shortcuts#Told(r[1]), r[0]]})
     " (an entry none of whose keys are left: the action has another one)
     call add(topics, [topic, map(filter(now, {_, r -> r[0] !=# '' || r[2] ==# ''}), 'v:val[: 1]')])
   endfor
   return topics
 endfunction
 function! s:NowKeys(keys) abort
-  let [out, first] = [[], '']
+  let [out, first, some] = [[], '', 0]
   for k in split(a:keys, '\s\{2,}')
-    " (Space mc  mi  mb)
+    " (Space mc  mi  mb: written in full once one of them is another key)
     let full = first !=# '' && k =~# '^\l\{1,2}$' ? 'Space ' . k : k
     let first = first ==# '' && k =~# '^Space ' ? k : first
-    let out += has_key(s:moved, full) ? s:moved[full] : [has_key(s:moved, first) ? full : k]
+    let some = some || has_key(s:moved, full)
+    let out += has_key(s:moved, full) ? s:moved[full] : [some ? full : k]
   endfor
   return join(out, '  ')
 endfunction
@@ -631,6 +633,13 @@ function! s:Filter(id, key) abort
   endif
   if index(['q', 'x', "\<Esc>", '?', "\<CR>", "\<LeftMouse>"], a:key) >= 0
     call popup_close(a:id)
+    return 1
+  endif
+  " (another letter: a search with it, as in the settings; it closed the page and went on as a command,
+  " so that "test" typed here changed the file)
+  if a:key =~# '^\a$'
+    let [s:typing, s:query] = [1, a:key]
+    call s:Render()
     return 1
   endif
   " vim's own events (cursor hold, mouse moves) pass; any other key closes the page and does its

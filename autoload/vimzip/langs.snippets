@@ -2,7 +2,7 @@
 " = file types; then name and what it is, and its code below after a Tab, in VSCode's signs: $1, ${1:text},
 " ${1|a,b|}, $0 the last. A + before the name: also in the middle of a line. A plain $ before a name is \$.
 
-= c cpp cuda arduino
+= c cpp cuda arduino objc objcpp
 main	main function
 	int main(int argc, char *argv[])
 	{
@@ -101,7 +101,37 @@ mal	malloc with a check
 		$0
 	}
 
-= cpp cuda arduino
+= objc objcpp
+int	@interface
+	@interface ${1:${TM_FILENAME_BASE}} : ${2:NSObject}
+	$0
+	@end
+impl	@implementation
+	@implementation ${1:${TM_FILENAME_BASE}}
+	$0
+	@end
+meth	method
+	- (${1:void})${2:name} {
+		$0
+	}
+prop	@property
+	@property (nonatomic, ${1:strong}) ${2:NSString *}${3:name};$0
+imp	#import
+	#import ${1:<Foundation/Foundation.h>}$0
+forin	for ... in
+	for (${1:id} ${2:item} in ${3:items}) {
+		$0
+	}
+log	NSLog
+	NSLog(@"${1:%@}"${2:, value});$0
+try	@try ... @catch
+	@try {
+		$1
+	} @catch (NSException *${2:e}) {
+		$0
+	}
+
+= cpp cuda arduino objcpp
 fore	for each
 	for (${1:const auto &}${2:item} : ${3:items}) {
 		$0
@@ -634,7 +664,7 @@ try	try ... catch
 ns	namespace
 	namespace ${1:Name};$0
 
-= java cs
+= java
 for	for loop
 	for (int ${1:i} = 0; $1 < ${2:n}; $1++) {
 		$0
@@ -672,6 +702,57 @@ switch	switch
 	}
 enum	enum
 	public enum ${1:${TM_FILENAME_BASE}} {
+		$0
+	}
+
+= cs
+for	for loop
+	for (int ${1:i} = 0; $1 < ${2:n}; $1++)
+	{
+		$0
+	}
+while	while loop
+	while (${1:condition})
+	{
+		$0
+	}
+if	if
+	if (${1:condition})
+	{
+		$0
+	}
+ife	if ... else
+	if (${1:condition})
+	{
+		$2
+	}
+	else
+	{
+		$0
+	}
++else	else
+	else
+	{
+		$0
+	}
++elif	else if
+	else if (${1:condition})
+	{
+		$0
+	}
+switch	switch
+	switch (${1:value})
+	{
+		case ${2:0}:
+			$3
+			break;
+		default:
+			$0
+			break;
+	}
+enum	enum
+	public enum ${1:${TM_FILENAME_BASE}}
+	{
 		$0
 	}
 
@@ -970,18 +1051,28 @@ case	case
 	when ${2:0}
 		$0
 	end
-begin	begin ... rescue
-	begin
-		$1
-	rescue ${2:StandardError} => ${3:e}
-		$0
-	end
 +do	block
 	do |${1:item}|
 		$0
 	end
 +each	each
 	each do |${1:item}|
+		$0
+	end
+
+= ruby
+begin	begin ... rescue
+	begin
+		$1
+	rescue ${2:StandardError} => ${3:e}
+		$0
+	end
+
+= crystal
+begin	begin ... rescue
+	begin
+		$1
+	rescue ${2:ex} : ${3:Exception}
 		$0
 	end
 
@@ -1232,7 +1323,7 @@ test	test
 
 = vim
 fn	function
-	function! ${1:name}(${2}) abort
+	function! ${1:Name}(${2}) abort
 		$0
 	endfunction
 if	if

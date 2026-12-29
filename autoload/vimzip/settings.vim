@@ -55,7 +55,7 @@ function! s:Table() abort
         \   ['Popup under the mouse', '&balloonevalterm', 'switch', 1, 'The mouse resting on code shows its problem or documentation.', {}],
         \   ['CMake include paths', 'g:vimzip_cmake', 'switch', 1, 'C/C++ projects are configured with CMake in the background, to find their headers.', {'later': 'for files opened from now on'}],
         \   ['Build command', 'g:vimzip_build', 'text', '', 'What Space cb runs; empty, it is found from the project (CMake, make, cargo, npm...).', {'empty': 'automatic'}],
-        \   ['Test command', 'g:vimzip_test', 'text', '', 'What Space ct runs, as npx jest {file} -t {name} ({line} too); empty: pytest, cargo, go or ctest.', {'empty': 'automatic'}],
+        \   ['Test command', 'g:vimzip_test', 'text', '', 'What Space ct runs, as bun test {file} -t {name} ({line} too); empty: pytest, cargo, go, ctest, vitest, jest, mocha or node.', {'empty': 'automatic'}],
         \   ['Show the problems when a test fails', 'g:vimzip_test_problems', 'switch', 0, 'The list of Space cp opens by itself, with each failure.', {}]]],
         \ ['Formatters', s:Formatters()],
         \ ['Debugger', [
@@ -177,7 +177,7 @@ function! s:Read() abort
   return filereadable(s:file) ? readfile(s:file) : ['" written by :Settings, read after the vimrc (which it wins over)']
 endfunction
 function! s:LineOf(lines, var) abort
-  return match(a:lines, '\C^let ' . a:var . ' = ')
+  return match(a:lines, '\C^\s*let\s\+' . a:var . '\s*=')
 endfunction
 function! s:Kept(item) abort
   return a:item.var =~# '^lsp:' ? VimzipLspKept(a:item.var[4 :]) : s:LineOf(s:lines, a:item.var) >= 0
@@ -227,6 +227,9 @@ function! s:Shown(item) abort
   endif
   if has_key(a:item.x, 'auto') && !v
     return 'automatic (' . a:item.x.auto . ')'
+  endif
+  if has_key(a:item.x, 'auto') && a:item.x.auto < v
+    return v . ' (' . a:item.x.auto . ' fit here)'
   endif
   let v = type(v) == v:t_list ? join(v, 'x') : type(v) == v:t_string ? v : string(v)
   return v ==# '' ? get(a:item.x, 'empty', '') : v
@@ -397,11 +400,16 @@ function! s:Has(item, words) abort
   if a:item.kind ==# 'keys' && index(split(a:item.x.shown, '\s\{2,}'), join(a:words), 0, 1) >= 0
     return 3
   endif
+  " (those set here: @changed, or VSCode's @modified)
+  let words = filter(copy(a:words), 'v:val !~# "^@\\%(c\\%[hanged]\\|m\\%[odified]\\)$"')
+  if len(words) < len(a:words) && !s:Kept(a:item)
+    return 0
+  endif
   let name = tolower(a:item.name)
   let all = tolower(join([a:item.section, a:item.name, a:item.what, a:item.var, get(s:also, a:item.var, ''), get(a:item.x, 'also', '')]))
   let joined = substitute(name, '[^[:alnum:]]', '', 'g')
   let best = 2
-  for w in a:words
+  for w in words
     let bare = substitute(w, '[-_]', '', 'g')
     if stridx(name, w) >= 0 || strlen(bare) > 2 && stridx(joined, bare) >= 0
       continue
@@ -454,8 +462,9 @@ function! vimzip#settings#show(...) abort
   highlight default link VimzipSetValue Identifier
   highlight default link VimzipSetChanged Special
   highlight default link VimzipSetError WarningMsg
+  highlight default VimzipSetCaret cterm=reverse gui=reverse
   highlight default VimzipSetFound cterm=bold,underline gui=bold,underline
-  for name in ['Section', 'On', 'Off', 'Value', 'Changed', 'Error', 'Found', 'Row']
+  for name in ['Section', 'On', 'Off', 'Value', 'Changed', 'Error', 'Found', 'Row', 'Caret']
     if empty(prop_type_get('vimzip_set_' . name))
       call prop_type_add('vimzip_set_' . name, {'highlight': 'VimzipSet' . name, 'priority': name ==# 'Row' ? 5 : 10, 'combine': 1})
     endif
@@ -463,7 +472,7 @@ function! vimzip#settings#show(...) abort
   if get(s:, 'id', 0)
     call popup_close(s:id)
   endif
-  let [s:query, s:mode, s:typed, s:said, s:top] = [a:0 ? a:1 : '', 'search', '', '', 0]
+  let [s:query, s:mode, s:typed, s:caret, s:said, s:top] = [a:0 ? a:1 : '', 'search', '', 0, '', 0]
   let s:at = s:query ==# '' ? get(s:, 'at', 0) : 0
   call s:Load()
   if s:query !=# ''
@@ -519,7 +528,7 @@ function! s:Render() abort
   let words = s:Words()
   for i in range(s:top, s:top + s:height - 1)
     if i >= len(s:rows)
-      call add(text, {'text': !i ? s:Pad('No setting has "' . trim(s:query) . '" (Esc shows them all)', width) : ''})
+      call add(text, {'text': !i ? s:Pad((s:query =~# '^\s*@[cm]\a*\s*$' ? 'Nothing is changed here' : 'No setting has "' . trim(s:query) . '"') . ' (Esc shows them all)', width) : ''})
       continue
     endif
     let row = s:rows[i]
@@ -530,14 +539,20 @@ function! s:Render() abort
     let mark = s:Kept(row) ? '●' : ' '
     let name = mark . ' ' . s:Pad(row.name, s:namew - 2) . ' '
     let typing = i == s:at && (s:mode ==# 'value' || s:mode ==# 'keys')
-    let shown = !typing ? s:Shown(row) : s:mode ==# 'value' ? s:typed . '_' : s:typed ==# '' ? (s:none ? 'none' : 'press the keys') . '_' : vimzip#shortcuts#Show(s:typed) . '_'
+    let shown = !typing || s:mode ==# 'value' ? s:Shown(row) : s:typed ==# '' ? (s:none ? 'none' : 'press the keys') . '_' : vimzip#shortcuts#Show(s:typed) . '_'
     if i == s:at && !typing && index(['choice', 'number'], row.kind) >= 0
       let shown = '‹ ' . shown . ' ›'
     endif
-    let shown = s:Cut(shown, width - s:namew - 1)
+    let [shown, caret] = [s:Cut(shown, width - s:namew - 1), []]
+    if typing && s:mode ==# 'value'
+      let [shown; caret] = vimzip#field#Show(s:typed, s:caret, width - s:namew - 1)
+    endif
     let kind = typing ? 'Value' : row.kind ==# 'info' || s:Shown(row) =~# '^\%(off\|never\|none\)$' ? 'Off' : s:Shown(row) ==# 'on' ? 'On' : 'Value'
     let props = [{'col': 1, 'length': strlen(mark), 'type': 'vimzip_set_Changed'},
           \ {'col': strlen(name) + 1, 'length': strlen(shown), 'type': 'vimzip_set_' . kind}]
+    if !empty(caret) && s:caret < strchars(s:typed)
+      call add(props, {'col': strlen(name) + 1 + caret[0], 'length': caret[1], 'type': 'vimzip_set_Caret'})
+    endif
     for w in words
       let from = stridx(tolower(name), w, strlen(mark))
       if from >= 0
@@ -553,21 +568,25 @@ function! s:Render() abort
   " the one the cursor is on, in words
   let item = s:Item()
   let text += low ? [] : [between]
-  let about = empty(item) ? ['', ''] : s:Two(item.what . (has_key(item.x, 'later') ? ' Counts ' . item.x.later . '.' : ''), width)
-  let var = empty(item) || item.var =~# '^\%(lsp\|about\):' ? '' : item.var . (s:Kept(item) ? '  (changed here, ' . (s:mode ==# 'search' ? 'Ctrl+r' : 'r') . ' takes it back)' : '')
-  let last = s:said !=# '' ? s:said : var
+  let about = empty(item) ? ['', ''] : s:Two(vimzip#shortcuts#Told(item.what) . (has_key(item.x, 'later') ? ' Counts ' . item.x.later . '.' : ''), width)
+  let var = empty(item) || item.var =~# '^\%(lsp\|about\):' ? '' : item.var . (s:Kept(item) && s:mode !=# 'value' && s:mode !=# 'keys' ? '  (changed here, ' . (s:mode ==# 'search' ? 'Ctrl+r' : 'r') . ' takes it back)' : '')
+  " (a value longer than its column, in full)
+  if !empty(item) && s:mode !=# 'value' && strdisplaywidth(s:Shown(item)) > width - s:namew - 1
+    let var = 'Now: ' . s:Shown(item)
+  endif
+  let last = s:said !=# '' ? vimzip#shortcuts#Told(s:said) : var
   for l in low ? about[: 0] : about
     call add(text, {'text': l})
   endfor
   let last = s:Cut(last, width)
   call add(text, {'text': last, 'props': [{'col': 1, 'length': strlen(last), 'type': 'vimzip_set_' . (s:said !=# '' ? 'Error' : 'Off')}]})
   call popup_settext(s:id, text)
-  call popup_setoptions(s:id, {'title': s:Cut(s:Title(), width), 'minwidth': width, 'maxwidth': width,
+  call popup_setoptions(s:id, {'title': s:Cut(vimzip#field#Title(s:Title(), width), width), 'minwidth': width, 'maxwidth': width,
         \ 'minheight': len(text), 'maxheight': len(text)})
 endfunction
 function! s:Title() abort
   if s:mode ==# 'value'
-    return ' Settings   Enter keep   Esc cancel   Ctrl+u clear '
+    return ' Settings   Enter keep   Ctrl+u clear   Esc cancel '
   elseif s:mode ==# 'keys'
     return ' Shortcut   press the keys   Enter keep   Backspace none   Esc cancel '
   elseif s:mode ==# 'search'
@@ -586,7 +605,7 @@ function! s:Box(width) abort
     let query = strcharpart(query, 1)
   endwhile
   let typing = s:mode ==# 'search'
-  let shown = query . (typing ? '_' : '') . (query ==# '' ? typing ? ' type to find a setting' : '(/ to search)' : '')
+  let shown = query . (typing ? '_' : '') . (query ==# '' ? typing ? ' type to find a setting (@changed: yours)' : '(/ to search)' : '')
   let line = 'Search: ' . s:Pad(shown, max([1, room]))
   let faint = query ==# '' ? 9 + typing : strlen(line) + 1
   return {'text': line . found, 'props': [{'col': 1, 'length': 7, 'type': 'vimzip_set_' . (typing ? 'Section' : 'Off')},
@@ -689,6 +708,7 @@ function! s:Type(item) abort
   let [s:back, s:mode, s:said] = [s:mode, 'value', '']
   " (a command of one's own is typed from the start, not after the choice's name)
   let s:typed = a:item.kind ==# 'choice' && s:Index(a:item) >= 0 ? '' : type(v) == v:t_list ? join(v, 'x') : type(v) == v:t_string ? v : string(v)
+  let s:caret = strchars(s:typed)
 endfunction
 function! s:Typed(item) abort
   let text = trim(s:typed)
@@ -714,20 +734,6 @@ function! s:Typed(item) abort
   let s:mode = s:back
   call s:Change(a:item, text)
 endfunction
-" a key typed into the search or a value: [the text, whether the key was one of typing]
-function! s:Input(text, key) abort
-  if a:key ==# "\<BS>" || a:key ==# "\<C-h>"
-    return [strcharpart(a:text, 0, strchars(a:text) - 1), 1]
-  elseif a:key ==# "\<C-u>"
-    return ['', 1]
-  elseif a:key ==# "\<C-w>"
-    return [substitute(a:text, '\S*\s*$', '', ''), 1]
-  elseif a:key[0] !=# "\x80" && a:key =~# '^\p\+$'
-    return [a:text . a:key, 1]
-  endif
-  return [a:text, 0]
-endfunction
-
 " (tmux and PuTTY send the number pad's Home and End for the plain ones)
 let s:pad = {"\<kHome>": "\<Home>", "\<kEnd>": "\<End>", "\<kPageUp>": "\<PageUp>", "\<kPageDown>": "\<PageDown>", "\<kEnter>": "\<CR>"}
 function! s:Filter(id, key) abort
@@ -757,13 +763,14 @@ function! s:Filter(id, key) abort
     elseif a:key ==# "\<Esc>" || a:key ==# "\<C-c>"
       let [s:mode, s:said] = [s:back, '']
     else
-      let s:typed = s:Input(s:typed, a:key)[0]
+      let [s:typed, s:caret, _] = vimzip#field#Key(s:typed, s:caret, a:key)
     endif
     call s:Render()
     return 1
   elseif s:mode ==# 'search'
     " (the other keys, the arrows and Enter, are the list's)
-    let [query, typed] = s:Input(s:query, a:key)
+    " (Left and Right change the value, Home and End are the list's)
+    let [query, _, typed] = index(["\<Left>", "\<Right>", "\<Home>", "\<End>", "\<Del>"], a:key) >= 0 ? [s:query, 0, 0] : vimzip#field#Key(s:query, strchars(s:query), a:key)
     if typed || a:key ==# "\<Esc>" && s:query !=# ''
       let s:query = typed ? query : ''
       call s:Search()

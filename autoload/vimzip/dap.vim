@@ -45,15 +45,24 @@ function! s:Suggest(lang) abort
   let name = fnameescape(fnamemodify(file, ':.'))
   if a:lang ==# 'python'
     let main = search('^if\s\+(\=\s*__name__\s*==', 'nw') > 0
-    let test = !main && expand('%:t') =~# '^test_.*\.py$\|_test\.py$'
-    let own = test ? '-m pytest ' . name : name
+    let test = !main && expand('%:t') =~# '^tests\=\.py$\|^test_.*\.py$\|_test\.py$'
+    let own = name
+    if test
+      " (the test the cursor is in, as Space ct; by unittest where there is no pytest)
+      let at = vimzip#test#Find('near', '', 1)
+      let [names, pytest] = [get(at, 'names', []), get(at, 'pytest', 1)]
+      let last_one = get(names, -1, '') =~# '^test' ? '' : '.*'
+      let own = get(at, 'django', '') !=# '' ? fnameescape(fnamemodify(at.django . '/manage.py', ':.')) . ' test ' . matchstr(at.cmd, "test '\\zs[^']*") : pytest ? '-m pytest ' . join([name] + names, '::') : '-m unittest ' . (empty(names) ? '' : '-k *.' . join(names, '.') . last_one . ' ') . name
+    endif
     " (the arguments it was given last time come with it)
     return !main && !test && last !=# '' || last ==# own || stridx(last, own . ' ') == 0 ? last : own
   endif
   if file =~# '_test\.go$'
-    let at = search('^func\s\+Test\w*\s*(', 'bcnW')
-    let test = at ? matchstr(getline(at), '^func\s\+\zsTest\w*') : ''
-    return s:Package(expand('%:p:h')) . (test ==# '' ? ' -test.v' : ' -test.run ^' . test . '$')
+    " (the one the cursor is in, as Space ct: a subtest too)
+    let run = vimzip#test#Find('near', '', 1)
+    let test = get(run, 'regex', '')
+    let test = test =~# '[^[:alnum:]_^$/]' ? shellescape(test) : test
+    return s:Package(expand('%:p:h')) . (test ==# '' ? ' -test.v' : run.names[0] =~# '^Benchmark' ? ' -test.run ^$ -test.bench ' . test : ' -test.run ' . test)
   endif
   " (a file left out of the package, "go:build ignore", is run by itself)
   let own = search('^//go:build ignore', 'nw') ? name : s:Package(expand('%:p:h'))
@@ -187,7 +196,9 @@ function! s:Go(words) abort
         \ 'cwd': test ? dir : getcwd()}
   if !binary
     let set.output = tempname()
-    let set.buildFlags = s:Get('go_flags', '')
+    " (a test file left out without its tag)
+    let tags = test && expand('%:p') =~# '_test\.go$' ? get(vimzip#test#Find('near', '', 1), 'tags', '') : ''
+    let set.buildFlags = trim(s:Get('go_flags', '') . ' ' . (s:Get('go_flags', '') =~# '-tags' ? '' : tags))
   endif
   return {'adapter': [dlv, 'dap', '--listen=127.0.0.1:0'], 'cwd': dir, 'args': set}
 endfunction
@@ -545,15 +556,28 @@ function! s:Ended() abort
     let why = filter(split(join(s:s.out, ''), "\n"), 'v:val =~# "\\S"')
     call s:End('The debugger did not start' . (empty(why) ? '' : ': ' . why[-1]))
   else
-    call s:End('The program ended' . (code ? ' with exit code ' . code : ''), code ? 'WarningMsg' : 'None')
+    call s:End('The program ended' . (code ? ' with exit code ' . code : '') . s:Closes(), code ? 'WarningMsg' : 'None')
   endif
+endfunction
+" its window closed, once it is over
+function! vimzip#dap#close() abort
+  let w = bufwinid(get(s:, 'term', -1))
+  if w > 0
+    call s:DropTerm()
+  endif
+  return w > 0
+endfunction
+" the key that ends it closes the window then: q did, in it, which nothing said
+function! s:Closes() abort
+  let keys = vimzip#shortcuts#Of('debug_end')
+  return bufwinid(get(s:, 'term', -1)) > 0 && !empty(keys) ? ' (' . vimzip#shortcuts#Show(keys[0]) . ' closes its window)' : ''
 endfunction
 " ended by the user; the program too
 function! vimzip#dap#quit() abort
   if !empty(s:s)
     let term = get(s:s, 'term', -1)
     call s:Ask('disconnect', {'restart': v:false, 'terminateDebuggee': v:true})
-    call s:End('Debugging ended', 'None')
+    call s:End('Debugging ended' . s:Closes(), 'None')
     " (one that did not listen)
     call timer_start(1500, {-> bufexists(term) && term_getstatus(term) =~# 'running' ? job_stop(term_getjob(term), 'kill') : 0})
   endif
@@ -579,14 +603,15 @@ function! s:End(msg, ...) abort
   endif
   if has_key(old, 'ch')
     " (delve goes when it is told to; debugpy's adapter once its last message is out)
-    if s:Open(old.ch) && old.lang ==# 'go' && a:msg !=# 'Debugging ended'
+    if s:Open(old.ch) && old.lang ==# 'go' && a:msg !~# '^Debugging ended'
       call ch_sendexpr(old.ch, {'type': 'request', 'command': 'disconnect', 'arguments': {'terminateDebuggee': v:true}}, {'callback': {-> 0}})
     endif
     call timer_start(1000, {-> s:Close(old)})
   endif
   " (after the windows are drawn again, which wiped it)
   let how = a:0 ? a:1 : 'WarningMsg'
-  call timer_start(60, {-> s:Say(a:msg, how)})
+  let s:again = 0
+  call timer_start(60, {-> s:again ? 0 : s:Say(a:msg, how)})
 endfunction
 " vim left while debugging: the program is ended first (left to the hangup, a paused one sometimes stayed)
 function! s:Leave() abort
@@ -639,7 +664,7 @@ function! s:Term(argv, cwd, env) abort
   call VimzipEditWin()
   let source = win_getid()
   let wide = winwidth(0) >= 90 || winwidth(0) >= 48 && winheight(0) < 16
-  let [width, height] = [max([40, min([90, winwidth(0) * 2 / 5])]), max([5, min([&lines / 3, winheight(0) / 2])])]
+  let [width, height] = [max([min([40, winwidth(0) / 2]), min([90, winwidth(0) * 2 / 5])]), max([5, min([&lines / 3, winheight(0) / 2])])]
   try
     execute wide ? 'rightbelow vertical ' . width . 'new' : 'rightbelow ' . height . 'new'
     let blank = bufnr('')
@@ -648,6 +673,7 @@ function! s:Term(argv, cwd, env) abort
       throw 'the program''s terminal did not start'
     endif
     let s:s.term = s:term
+    call vimzip#dap#asks(s:term)
     if bufexists(blank) && blank != s:term
       execute 'silent! bwipeout' blank
     endif
@@ -666,6 +692,48 @@ function! s:Term(argv, cwd, env) abort
   call s:Buttons()
   if win_id2win(from) && getbufvar(winbufnr(from), '&buftype') ==# ''
     call win_gotoid(from)
+  endif
+  return 1
+endfunction
+" a program that wrote a question and waits for its answer: what was typed for it went into the code
+function! vimzip#dap#asks(buf) abort
+  let [s:asked, s:went] = ['', 0]
+  call timer_stop(get(s:, 'asks', -1))
+  let s:asks = timer_start(700, function('s:Asks', [a:buf, {}]), {'repeat': -1})
+endfunction
+function! s:Asks(buf, was, timer) abort
+  if !bufexists(a:buf) || term_getstatus(a:buf) !~# 'running'
+    return timer_stop(a:timer)
+  endif
+  let [row, col] = term_getcursor(a:buf)[0:1]
+  let line = trim(term_getline(a:buf, row))
+  let waits = col > 1 && line !=# '' && get(a:was, 'line', '') ==# line && s:asked !=# line
+  let a:was.line = line
+  if waits && bufnr('') != a:buf && mode() ==# 'n' && (empty(s:s) || s:s.state ==# 'running')
+    let s:asked = line
+    let keys = vimzip#shortcuts#Of('debug')
+    call s:Say('The program waits for an answer: ' . (empty(keys) ? 'a click' : vimzip#shortcuts#Show(keys[0])) . ' goes to its window')
+  endif
+  if line !=# s:asked
+    let s:asked = ''
+  endif
+  " (gdb stopped it: back to the code it stopped in, where the keys step on)
+  if s:went && bufnr('') == a:buf && exists(':Source') == 2 && indexof(getbufinfo({'bufloaded': 1}), {_, b ->
+        \ indexof(sign_getplaced(b.bufnr, {'group': 'TermDebug'})[0].signs, 'v:val.name ==# "debugPC"') >= 0}) >= 0
+    let s:went = 0
+    Source
+  endif
+endfunction
+" into its window, when it waits (F5)
+function! vimzip#dap#answer() abort
+  let w = get(s:, 'asked', '') ==# '' ? 0 : bufwinid('^debugged-program$')
+  if w <= 0 || w == win_getid() || term_getstatus(winbufnr(w)) !~# 'running'
+    return 0
+  endif
+  call win_gotoid(w)
+  let s:went = 1
+  if mode() ==# 'n'
+    normal! i
   endif
   return 1
 endfunction
@@ -904,6 +972,7 @@ endfunction
 function! s:Again() abort
   let [lang, run] = [s:s.lang, s:s.run]
   call vimzip#dap#quit()
+  let s:again = 1  " (not said "Debugging ended" over the new one's start)
   call s:Start(lang, run)
 endfunction
 function! s:Break(on) abort
