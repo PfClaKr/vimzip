@@ -50,6 +50,10 @@ by `:wq` only, and `:q!` leaves it as it was.
 - **Edit**: several places at once: `Ctrl+n` on a word picks it and each `Ctrl+n` more the next one
   (VSCode's `Ctrl+d`), then `c` retypes them all; `Ctrl+/` comments, `Alt+Up` / `Alt+Down` move the
   line or the selection; brackets and quotes close themselves
+- **Snippets**: a name such as `for`, `main` or `iferr`, then `Tab`, puts its code in; `Tab` goes on to
+  the next blank, `Shift+Tab` back, and a name used twice is typed once. `Space cs` lists those of the
+  language. Your own go in `~/.config/vimzip/snippets` (`:Snippets edit`), in VSCode's format; a
+  project's `.vscode/*.code-snippets` are read too
 - **File tree** (`Space e`): `m` on a file or folder: new, rename or move, delete, copy, copy its path
 - **Read**: the word under the cursor marked where else it is, indent guides, brackets colored by
   depth, the function or block you are in kept at the top while scrolling, the definition in a popup
@@ -133,7 +137,7 @@ Saving (`Ctrl+s`, `:w`; not the autosave while typing) formats the file when the
 formatter's settings (`.clang-format`, `.prettierrc`, `rustfmt.toml`, `[tool.ruff.format]` or
 `[tool.black]` in `pyproject.toml`...), and Go and Zig files always; `let g:vimzip_format_on_save = 0`
 (or `1`: whenever a formatter is installed) decides for it. `let g:vimzip_build = 'make debug'` sets the build
-command. Each of the reading and typing aids can be turned off: `g:vimzip_autopairs`,
+command. Each of the reading and typing aids can be turned off: `g:vimzip_autopairs`, `g:vimzip_snippets`,
 `g:vimzip_word_highlight`, `g:vimzip_indent_guides`, `g:vimzip_bracket_colors`, `g:vimzip_sticky`
 (`= 0`); so can saving by itself (`g:vimzip_autosave`), the git change marks (`g:vimzip_git_marks`) and
 opening the last files again (`g:vimzip_session`).

@@ -26,6 +26,7 @@ function! s:Table() abort
         \   ['Auto save', 'g:vimzip_autosave', 'switch', 1, 'Files save themselves; off, only Ctrl+s and :w save (and a terminal that is cut off, so that nothing is lost).', {}],
         \   ['Format on save', 'g:vimzip_format_on_save', 'choice', 'auto', "auto: when the project has its formatter's settings. always: whenever a formatter is installed.", {'of': [[0, 'never'], ['auto', 'auto'], [1, 'always']]}],
         \   ['Close brackets and quotes', 'g:vimzip_autopairs', 'switch', 1, 'The closing one is typed with the opening one.', {}],
+        \   ['Snippets', 'g:vimzip_snippets', 'switch', 1, 'A name such as for or main, then Tab, puts its code in; Tab goes to the next blank (Space cs lists them).', {}],
         \   ['Indent width', '&shiftwidth', 'number', 4, 'For files that show no indentation of their own; the others keep theirs.', {'min': 1, 'max': 16, 'step': 1, 'with': '&tabstop'}],
         \   ['Indent with spaces', '&expandtab', 'switch', 0, 'For files that show no indentation of their own; the others keep theirs.', {}],
         \   ['Spell check', '&spell', 'switch', 0, 'English words not in the dictionary are marked (zg adds one, z= corrects it).', {}],
