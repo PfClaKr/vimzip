@@ -3799,8 +3799,13 @@ function! VimzipProblems(...) abort
   let b = a:0 ? a:1 : bufnr('')
   if getbufvar(b, '&buftype') !=# '' || !exists('g:loaded_ale') && string(s:later) !~# 'ale\.vim' | return '' | endif
   let c = ale#statusline#Count(b)
-  let e = c.error + c.style_error
-  return printf('E %d  W %d', e, c.total - e)
+  let [e, w] = [c.error + c.style_error, c.total - c.error - c.style_error]
+  " (and the last build's or test's, as in the list a click opens: a failed test beside "E 0")
+  if !empty(s:build_problems)
+    let there = map(filter(copy(s:ProblemItems()), 'v:val.bufnr == b'), 'v:val.type ==? "E"')
+    let [e, w] = [count(there, 1), count(there, 0)]
+  endif
+  return printf('E %d  W %d', e, w)
 endfunction
 function! s:Title(w) abort
   let b = winbufnr(a:w)
@@ -5572,6 +5577,12 @@ function! s:UpdateRun(arg, asked) abort
 endfunction
 function! s:UpdateSay(out, status, arg, asked) abort
   if empty(a:out) || !(a:status == 0 || a:asked)
+    return
+  endif
+  " (it wrote over "3 tests failed" or a name being typed: once that was read)
+  let said = get(g:, 'vimzip_said', [])
+  if !a:asked && (mode() !=# 'n' || popup_findinfo() || !empty(said) && reltimefloat(reltime(said[4])) < 10)
+    call timer_start(5000, {-> s:UpdateSay(a:out, a:status, a:arg, a:asked)})
     return
   endif
   call s:Say(a:out[-1] . (a:status == 0 && a:arg ==# '--check' ? ': :VimzipUpdate gets it' : ''),
@@ -7418,6 +7429,7 @@ function! s:Problems(...) abort
   call s:Say(empty(items) ? 'No problems in the open files' : '')
 endfunction
 function! s:ProblemsUpdate() abort
+  call s:BarRefresh()
   if s:ProblemsShown() && getqflist({'winid': 0}).winid
     let view = getqflist({'idx': 0}).idx
     call setqflist([], 'r', {'items': s:ProblemItems(), 'title': 'Problems'})
@@ -7692,8 +7704,8 @@ function! s:Test(how) abort
     let run = get(s:, 'test_last', {})
   endif
   if empty(run)
-    call s:Say(a:how ==# 'all' ? 'No tests found here (pytest, cargo, go, ctest): or set g:vimzip_test'
-          \ : 'No test in this file (pytest, cargo, go, ctest); :Test all runs the project''s, g:vimzip_test sets the command')
+    call s:Say(a:how ==# 'all' ? 'No tests found here (pytest, cargo, go, ctest, jest, vitest, mocha): or set g:vimzip_test'
+          \ : 'No test in this file (pytest, cargo, go, ctest, jest, vitest, mocha); :Test all runs the project''s, g:vimzip_test sets the command')
     return
   endif
   let run.file = get(run, 'file', file)
