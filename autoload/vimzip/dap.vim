@@ -45,14 +45,14 @@ function! s:Suggest(lang) abort
   let name = fnameescape(fnamemodify(file, ':.'))
   if a:lang ==# 'python'
     let main = search('^if\s\+(\=\s*__name__\s*==', 'nw') > 0
-    let test = !main && expand('%:t') =~# '^test_.*\.py$\|_test\.py$'
+    let test = !main && expand('%:t') =~# '^tests\=\.py$\|^test_.*\.py$\|_test\.py$'
     let own = name
     if test
       " (the test the cursor is in, as Space ct; by unittest where there is no pytest)
       let at = vimzip#test#Find('near', '', 1)
       let [names, pytest] = [get(at, 'names', []), get(at, 'pytest', 1)]
       let last_one = get(names, -1, '') =~# '^test' ? '' : '.*'
-      let own = pytest ? '-m pytest ' . join([name] + names, '::') : '-m unittest ' . (empty(names) ? '' : '-k *.' . join(names, '.') . last_one . ' ') . name
+      let own = get(at, 'django', '') !=# '' ? fnameescape(fnamemodify(at.django . '/manage.py', ':.')) . ' test ' . matchstr(at.cmd, "test '\\zs[^']*") : pytest ? '-m pytest ' . join([name] + names, '::') : '-m unittest ' . (empty(names) ? '' : '-k *.' . join(names, '.') . last_one . ' ') . name
     endif
     " (the arguments it was given last time come with it)
     return !main && !test && last !=# '' || last ==# own || stridx(last, own . ' ') == 0 ? last : own

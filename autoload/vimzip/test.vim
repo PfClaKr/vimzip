@@ -136,10 +136,17 @@ def Python(how: string, file: string): dict<any>
   if !pytest
     test = py .. ' -m unittest'
   endif
+  # (Django's own runner, unless pytest-django is set up: pytest alone knows no settings and no database)
+  var site = Nearest(dir, ['manage.py'])
+  if site !=# '' && indexof([top, site], (_, d) => indexof(['pytest.ini', '.pytest.ini'] + PythonFiles, (_, f) =>
+      filereadable(d .. '/' .. f) && match(readfile(d .. '/' .. f), 'DJANGO_SETTINGS_MODULE\|django_settings') >= 0) >= 0) < 0
+    [top, pytest, test] = [site, false, py .. ' manage.py test']
+  endif
+  var django = test =~# 'manage\.py'
   var run: dict<any> = {top: top, kind: 'python', what: 'all tests', cmd: test}
   if how ==# 'all'
     # (unittest looks into packages only by itself)
-    run.cmd ..= !pytest && isdirectory(top .. '/tests') && !filereadable(top .. '/tests/__init__.py') ? ' discover -s tests' : ''
+    run.cmd ..= !pytest && !django && isdirectory(top .. '/tests') && !filereadable(top .. '/tests/__init__.py') ? ' discover -s tests' : ''
     return run
   endif
   if fnamemodify(file, ':t') !~? 'test' && search('^\s*\%(import\|from\)\s\+\%(pytest\|unittest\)\>', 'nw') == 0
@@ -162,9 +169,11 @@ def Python(how: string, file: string): dict<any>
     endfor
   endif
   run.what = names[-1 :]->get(0, fnamemodify(file, ':t'))
-  extend(run, {names: names, pytest: pytest})  # (for the debugger, see s:Suggest in dap.vim)
+  extend(run, {names: names, pytest: pytest, django: django ? site : ''})  # (for the debugger, see s:Suggest in dap.vim)
   var path = Under(file, top)
-  if pytest
+  if django
+    run.cmd = test .. ' ' .. shellescape(join([substitute(fnamemodify(path, ':r'), '/', '.', 'g')] + names, '.'))
+  elseif pytest
     run.cmd = test .. ' ' .. shellescape(join([path] + names, '::'))
   else
     var last = names[-1 :]->get(0, '') =~# '^test' ? '' : '.*'
