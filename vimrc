@@ -239,7 +239,7 @@ augroup filetypedetect
   autocmd BufNewFile,BufRead authorized_keys call s:FileType('sshauthorizedkeys')
   autocmd BufNewFile,BufRead known_hosts call s:FileType('sshknownhosts')
   autocmd BufNewFile,BufRead *.ndjson call s:FileType('jsonl')
-  autocmd BufNewFile,BufRead *.code-workspace,*.code-snippets,devcontainer.json call s:FileType('jsonc')
+  autocmd BufNewFile,BufRead *.code-workspace,*.code-snippets,*/vimzip/snippets/*.json,devcontainer.json call s:FileType('jsonc')
   autocmd BufNewFile,BufRead poetry.lock call s:FileType('toml')
   autocmd BufNewFile,BufRead .gemrc call s:FileType('yaml')
   autocmd BufNewFile,BufRead .flake8,my.cnf,.my.cnf call s:FileType('dosini')
@@ -435,6 +435,7 @@ augroup vimzip_indent
   autocmd FileType,BufReadPost,BufNewFile * call s:KeepIndent()
   " (Enter after "/// text" put "//" there, without a space)
   autocmd FileType * if &l:comments =~# '\%(^\|,\)://\%(,\|$\)' && &l:comments !~# ':///' | let &l:comments = ':///,' . &l:comments | endif
+  autocmd FileType make if &l:indentexpr ==# 'GetMakeIndent()' | setlocal indentexpr=vimzip#make#Indent() indentkeys=!^F,o,O,<:>,0=else,0=endif | endif
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
   autocmd BufReadPost * call s:DetectIndent()
   autocmd BufReadPre * unlet! b:vimzip_indented
@@ -526,7 +527,7 @@ set incsearch hlsearch ignorecase smartcase
 set tagcase=match
 set backspace=indent,eol,start wildmenu wildoptions=pum display=lastline
 set ttimeout ttimeoutlen=50 updatetime=300
-set completeopt=menuone,popup noautocomplete
+set completeopt=menuone,popup noautocomplete shortmess+=c
 " (a long list went down over the status bar and hid the code around the cursor)
 set pumheight=12
 " (what a completion is, beside the list: as the other popups, not in a blue double frame)
@@ -1242,6 +1243,7 @@ function! s:Highlights() abort
   highlight! link VimzipBarBranch VimzipBar
   " the word under the cursor elsewhere, brackets by depth, sticky lines, peek, Markdown preview
   highlight VimzipWord ctermbg=237 guibg=#343a40 cterm=NONE gui=NONE
+  highlight VimzipSnippet ctermbg=238 guibg=#3a3d41 cterm=NONE gui=NONE
   highlight VimzipBracket1 ctermfg=220 guifg=#ffd700
   highlight VimzipBracket2 ctermfg=170 guifg=#da70d6
   highlight VimzipBracket3 ctermfg=39 guifg=#179fff
@@ -2222,6 +2224,10 @@ function! s:LspHere(...) abort
   endfor
   return 1
 endfunction
+" (for autoload/vimzip/complete.vim)
+function! VimzipLspOn() abort
+  return s:lsp_on
+endfunction
 " the server's completion on Ctrl+x Ctrl+o
 function! s:LspOmni(buf) abort
   if has_key(s:lsp_on, getbufvar(a:buf, '&filetype'))
@@ -2838,7 +2844,7 @@ function! s:QuitIfOnlyPanels() abort
     let b = winbufnr(w)
     " (the Markdown preview, the replace list and a preview window, such as the list of places gd
     " found in ALE's, belong to the file, as panels do)
-    if index(['nerdtree', 'tagbar', 'vimziptimeline', 'vimzipmdpreview', 'vimzipreplace'], getbufvar(b, '&filetype')) < 0
+    if index(['nerdtree', 'tagbar', 'vimziptimeline', 'vimzipmdpreview', 'vimzipreplace', 'vimzipdebug'], getbufvar(b, '&filetype')) < 0
           \ && index(['terminal', 'quickfix'], getbufvar(b, '&buftype')) < 0 && b != s:tl.buf
           \ && !getwinvar(w, '&previewwindow')
       return
@@ -3526,6 +3532,9 @@ let g:termdebug_config = {'wide': 1, 'timeout': 1000, 'sign': '●'}
 function! s:TermdebugLoad(cmd) abort
   silent! delcommand Termdebug
   silent! delcommand TermdebugCommand
+  if exists('g:vimzip_dap')  " (its commands have the same names)
+    call vimzip#dap#quit()
+  endif
   packadd termdebug
   try
     execute a:cmd
@@ -3789,7 +3798,7 @@ endfunction
 function! s:Title(w) abort
   let b = winbufnr(a:w)
   let ft = getbufvar(b, '&filetype')
-  return ft ==# 'nerdtree' ? 'EXPLORER' : ft ==# 'vimziptimeline' ? 'TIMELINE' : ft ==# 'tagbar' ? 'OUTLINE'
+  return ft ==# 'nerdtree' ? 'EXPLORER' : ft ==# 'vimziptimeline' ? 'TIMELINE' : ft ==# 'tagbar' ? 'OUTLINE' : ft ==# 'vimzipdebug' ? 'DEBUG'
         \ : b == get(s:, 'build', -1) ? (bufname(b) =~# '^Test: ' ? 'TEST' : 'BUILD')
         \ : b == get(s:, 'git_panel', -1) ? (bufname(b) =~# 'git pull' ? 'GIT PULL' : 'GIT PUSH')
         \ : getbufvar(b, '&buftype') ==# 'terminal'
@@ -4407,6 +4416,7 @@ function! s:ToggleAi() abort
     " say why: it went as soon as it came, with nothing said)
     let buf = -1  " (there before the lambda, which then sees it set)
     let buf = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup', 'term_name': 'AI: ' . cmd,
+          \ 'out_cb': {_, msg -> vimzip#ai#output(buf, msg)},
           \ 'exit_cb': {_, status -> timer_start(100, {-> s:AiDone(buf, status)})}})
     if bufexists(t) && t != buf
       execute 'silent! bwipeout!' t
@@ -4420,6 +4430,7 @@ function! s:ToggleAi() abort
   call s:Layout()
 endfunction
 function! s:AiDone(buf, status) abort
+  call vimzip#ai#gone(a:buf)
   if !bufexists(a:buf)
     return
   endif
@@ -4428,6 +4439,59 @@ function! s:AiDone(buf, status) abort
     call s:Layout()
   else
     call s:Say('The AI agent stopped (exit ' . a:status . '): see the panel on the right (Space a closes it)', 'WarningMsg')
+  endif
+endfunction
+" Space a on a selection, Space ci on the line: into the agent's prompt, with its place and problems
+" (autoload/vimzip/ai.vim); the panel is opened, and the agent started, where it is not yet
+function! s:AiSend(selected) abort
+  if get(g:, 'vimzip_ai_send', 'code') is 0
+    if a:selected
+      call s:ToggleAi()
+    else
+      call s:Say('Sending code to the AI agent is off (Space ,)', 'WarningMsg')
+    endif
+    return
+  endif
+  let b = bufnr('')
+  if b == get(s:, 'ai', -1)
+    call s:Say('This is the AI agent''s own panel: select in a file', 'WarningMsg')
+    return
+  endif
+  let [first, last] = a:selected ? [line("'<"), line("'>")] : [line('.'), line('.')]
+  let file = &buftype ==# '' && bufname(b) !=# '' && bufname(b) !~# '^\a\+://' ? fnamemodify(bufname(b), ':p') : ''
+  let from = {'file': file, 'first': first, 'last': last, 'filetype': &filetype, 'modified': &modified || !filereadable(file),
+        \ 'lines': a:selected ? getregion(getpos("'<"), getpos("'>"), {'type': visualmode()}) : [getline('.')],
+        \ 'problems': get(g:, 'vimzip_ai_problems', 1) && file !=# ''
+        \   ? filter(s:ProblemItems(), 'get(v:val, "bufnr", 0) == b && v:val.lnum >= first && v:val.lnum <= last') : []}
+  if match(from.lines, '\S') < 0
+    call s:Say('Nothing to send: ' . (a:selected ? 'the selection' : 'this line') . ' is empty')
+    return
+  endif
+  let here = win_getid()
+  let old = get(s:, 'ai', -1)
+  let running = bufexists(old) && term_getstatus(old) =~# 'running'
+  if bufwinnr(old) > 0 && running
+    call win_gotoid(bufwinid(old))
+    call s:TermResume()
+  else
+    " (one that failed is still shown: closed first, then a new one)
+    if bufwinnr(old) > 0
+      call s:ToggleAi()
+    endif
+    call s:ToggleAi()
+  endif
+  let t = get(s:, 'ai', -1)
+  if bufwinnr(t) < 0 || term_getstatus(t) !~# 'running'
+    return
+  endif
+  let [text, said] = vimzip#ai#text(from, s:TermCwd(t))
+  if text ==# '' || !get(g:, 'vimzip_ai_focus', 1)
+    call win_gotoid(here)
+  endif
+  if text ==# ''
+    call s:Say(said, 'WarningMsg')
+  else
+    call vimzip#ai#paste(t, text, said, !running)
   endif
 endfunction
 
@@ -6261,6 +6325,11 @@ nnoremap <silent> <leader>o :<C-u>call <SID>Outline()<CR>
 nnoremap <silent> <C-M-i> :<C-u>call <SID>ToggleAi()<CR>
 tnoremap <silent> <C-M-i> <C-w>:if <SID>NotInPopup() <Bar> call <SID>ToggleAi() <Bar> endif<CR>
 nnoremap <silent> <leader>a :<C-u>call <SID>ToggleAi()<CR>
+" with a selection: that code to the agent; Space ci: this line and its error
+xnoremap <silent> <leader>a :<C-u>call <SID>AiSend(1)<CR>
+xnoremap <silent> <C-M-i> :<C-u>call <SID>AiSend(1)<CR>
+nnoremap <silent> <leader>ci :<C-u>call <SID>AiSend(0)<CR>
+xnoremap <silent> <leader>ci :<C-u>call <SID>AiSend(1)<CR>
 
 " terminal: Space t; inside a terminal Ctrl+w s / v open another one below / beside (like windows)
 nnoremap <silent> <F4> :<C-u>call <SID>ToggleTerm()<CR>
@@ -6586,7 +6655,10 @@ function! VimzipNoDocs() abort
   endif
   unlet! s:docs_at
 endfunction
-function! s:Docs() abort
+function! s:Docs(...) abort
+  if exists('g:vimzip_dap') && vimzip#dap#value(a:0)
+    return
+  endif
   if s:LspHere('hover')
     let s:docs_at = [bufnr(''), line('.'), col('.'), s:Word()]
     ALEHover
@@ -6609,7 +6681,7 @@ function! s:Docs() abort
 endfunction
 nnoremap <silent> gr :<C-u>call <SID>Refs()<CR>
 nnoremap <silent> K :<C-u>call <SID>Docs()<CR>
-xnoremap <silent> K <Esc>:call <SID>Docs()<CR>
+xnoremap <silent> K <Esc>:call <SID>Docs(1)<CR>
 nmap ]e <Plug>(ale_next_wrap)zv
 nmap [e <Plug>(ale_previous_wrap)zv
 " (on a line without one: a word saying so, not nothing at all)
@@ -8216,6 +8288,9 @@ function! s:PairQuote(ch) abort
   return s:PairsOn() && s:PairAt(a:ch) ? "\<C-g>U\<Right>" : s:PairOpen(a:ch)
 endfunction
 function! s:PairBS() abort
+  if pumvisible()
+    call vimzip#complete#Typed()
+  endif
   let line = getline('.')
   let c = col('.')
   return s:PairsOn() && c > 1 && get(s:pairs, line[c - 2], '-') ==# line[c - 1] && s:PairAt(line[c - 1])
@@ -8223,7 +8298,8 @@ function! s:PairBS() abort
 endfunction
 function! s:PairCR() abort
   if pumvisible()
-    return "\<CR>"
+    let key = vimzip#complete#Enter()
+    return key ==# '' ? "\<CR>" : key
   endif
   let line = getline('.')
   let c = col('.')
@@ -8419,6 +8495,33 @@ function! s:Indent(l, text, inner) abort
   endif
   call setline(a:l, (&expandtab ? repeat(' ', n) : repeat("\t", n / &tabstop) . repeat(' ', n % &tabstop)) . a:text)
 endfunction
+" snippets: for, Tab gives the loop and Tab goes on to the next blank (autoload/vimzip/snippets.vim);
+" g:vimzip_snippets = 0 turns them off
+function! s:TypeTab(dir) abort
+  let keys = vimzip#snippets#Tab(a:dir)
+  return keys !=# '' ? keys : a:dir > 0 ? "\<Tab>" : "\<S-Tab>"
+endfunction
+inoremap <expr> <silent> <Tab> <SID>TypeTab(1)
+inoremap <expr> <silent> <S-Tab> <SID>TypeTab(-1)
+for s:k in ['Tab', 'S-Tab', 'BS', 'Del']
+  execute 'snoremap <expr> <silent> <' . s:k . '> vimzip#snippets#Selected("\<lt>' . s:k . '>")'
+endfor
+snoremap <expr> <silent> <C-h> vimzip#snippets#Selected("\<lt>BS>")
+" (their names in Ctrl+n's list as well, Tab puts the code in)
+function! VimzipSnippets(findstart, base) abort
+  return a:findstart ? VimzipWords(1, '') : vimzip#snippets#Items(a:base)
+endfunction
+set complete+=FVimzipSnippets
+augroup vimzip_snippet_done
+  autocmd!
+  autocmd CompleteDone * if get(v:completed_item, 'user_data', '') is# 'vimzip_snippet' | call vimzip#snippets#Done(v:completed_item) | endif
+augroup END
+command! -bar -nargs=? -complete=customlist,VimzipSnippetArgs Snippets if <q-args> ==# 'edit' | call vimzip#snippets#Edit() | else | call vimzip#snippets#Pick() | endif
+function! VimzipSnippetArgs(...) abort
+  return ['edit']
+endfunction
+nnoremap <silent> <leader>cs :<C-u>Snippets<CR>
+
 for [s:o, s:c] in [['(', ')'], ['[', ']'], ['{', '}']]
   execute 'inoremap <expr> <silent>' s:o '<SID>PairOpen("' . s:o . '")'
   execute 'inoremap <expr> <silent>' s:c '<SID>PairClose("' . s:c . '")'
@@ -8438,6 +8541,22 @@ inoremap <expr> <silent> <BS> <SID>PairBS()
 inoremap <expr> <silent> <C-h> <SID>PairBS()
 inoremap <expr> <silent> <CR> <SID>PairCR()
 inoremap <expr> <silent> / <SID>StarSlash()
+
+" completion while typing, as VSCode's: the list opens by itself, Tab or Enter takes the one chosen, the
+" arrows (Ctrl+n, Ctrl+p) go through it, Ctrl+Space opens it anywhere; in a call's brackets its
+" parameters are shown above. g:vimzip_complete = 0 and g:vimzip_signature = 0 turn them off
+autocmd InsertEnter * ++once call vimzip#complete#Start()
+function! s:TypeTab(dir) abort
+  let key = vimzip#complete#Tab(a:dir)
+  if key ==# '' && !empty(globpath(&runtimepath, 'autoload/vimzip/snippets.vim'))
+    let key = vimzip#snippets#Tab(a:dir)
+  endif
+  return key !=# '' ? key : a:dir > 0 ? "\<Tab>" : "\<S-Tab>"
+endfunction
+inoremap <expr> <silent> <Tab> <SID>TypeTab(1)
+inoremap <expr> <silent> <S-Tab> <SID>TypeTab(-1)
+inoremap <silent> <C-Space> <Cmd>call vimzip#complete#Now()<CR>
+inoremap <silent> <C-@> <Cmd>call vimzip#complete#Now()<CR>
 
 " the word under the cursor marked where else it is in view (VSCode's occurrence highlight), once
 " the cursor rests on it; g:vimzip_word_highlight = 0 turns it off
@@ -10090,10 +10209,40 @@ for s:k in ['zc', 'zC', 'za', 'zA', 'zM', 'zm']
   execute 'nnoremap <silent>' s:k ':<C-u>call <SID>Fold("' . s:k . '")<CR>'
 endfor
 " ─── debugger ────────────────────────────────────────────────────────────────────────────────────
-" debugger (termdebug): F5 start/continue, F9 breakpoint, F10 over, F11 step
+" debugger: F5 start/continue, F9 breakpoint, F10 over, F11 step. Python and Go have one of their own
+" (autoload/vimzip/dap.vim), the rest gdb by termdebug
+let s:debug_lang = {}  " folder: the language debugged there last ('': gdb)
+" (a file of no program's, a README or a .json: what was debugged here last)
+function! s:DebugLang() abort
+  let e = s:EditorWin()
+  let ft = e ? getbufvar(winbufnr(e), '&filetype') : ''
+  if index(['python', 'go'], ft) >= 0
+    let s:debug_lang[getcwd()] = ft
+    return ft
+  endif
+  return ft =~# '^\%(\|text\|markdown\|json\|jsonc\|yaml\|toml\|gomod\|gosum\|gowork\|sql\|html\|css\|dosini\|conf\|requirements\)$' ? get(s:debug_lang, getcwd(), '') : ''
+endfunction
+function! VimzipEditWin() abort
+  call s:EditWin()
+endfunction
+" the debugger ended, and the program with it
+function! s:DebugQuit() abort
+  if exists('g:vimzip_dap')
+    call vimzip#dap#quit()
+  elseif exists(':Gdb') == 2
+    for b in filter(term_list(), 'bufname(v:val) ==# "gdb"')
+      call job_stop(term_getjob(b), 'kill')
+    endfor
+  endif
+endfunction
 function! s:Debug() abort
+  let lang = exists(':RunOrContinue') == 2 ? '' : s:DebugLang()
   if exists(':RunOrContinue') == 2
     RunOrContinue
+  elseif lang !=# ''
+    call s:QuietWrite('wall')
+    call s:EditWin()
+    call vimzip#dap#start(lang)
   else
     call s:EditWin()  " (termdebug splits the current window: not the tree's)
     if winheight(0) < 3 || winwidth(0) < 48 && (winwidth(0) < 30 || winheight(0) < 13)
@@ -10108,8 +10257,11 @@ function! s:Debug() abort
     " and Enter there was "E471: Argument required")
     let was = get(s:, 'debugged', {})
     let program = get(was, getcwd(), s:Built())
-    let run = trim(input('Debug (program and its arguments): ', program, 'file'))
-    redraw
+    let run = program
+    if program ==# '' || get(g:, 'vimzip_debug_ask', 1)
+      let run = trim(input('Debug (program and its arguments): ', program, 'file'))
+      redraw
+    endif
     if run ==# ''
       if program ==# ''
         call s:Say('No program to debug: build one first (Space cb), with debug info (-g)', 'WarningMsg')
@@ -10124,6 +10276,7 @@ function! s:Debug() abort
     endif
     let was[getcwd()] = run
     let s:debugged = was
+    let s:debug_lang[getcwd()] = ''
     " (Rust's own gdb, which comes with rustup, for a Rust program: K on a Vec or a String showed the
     " pointers it is made of, not what is in it)
     let rust = &filetype ==# 'rust' || name =~# '\<target/\%([^/]\+/\)\=\%(debug\|release\)/'
@@ -10186,6 +10339,9 @@ function! s:ToggleBreak() abort
     call sign_place(0, 'vimzip_break', 'vimzip_break', bufnr(''), {'lnum': line('.'), 'priority': 120})
   else
     call sign_unplace('vimzip_break', {'buffer': bufnr(''), 'id': placed[0].id})
+  endif
+  if exists('g:vimzip_dap')
+    call vimzip#dap#breaks(bufnr(''))
   endif
 endfunction
 " the breakpoints gdb took are its own now; those it did not (a program built without -g, a file not
@@ -10289,12 +10445,15 @@ inoremap <silent> <F9> <C-o>:call <SID>ToggleBreak()<CR>
 nnoremap <silent> <F10> :silent! Over<CR>
 nnoremap <silent> <F11> :silent! Step<CR>
 nnoremap <silent> <S-F11> :silent! Finish<CR>
+nnoremap <silent> <S-F5> :<C-u>call <SID>DebugQuit()<CR>
 " the same on Space d, for terminals that keep the F-keys for themselves
 nnoremap <silent> <leader>dd :<C-u>call <SID>Debug()<CR>
 nnoremap <silent> <leader>db :<C-u>call <SID>ToggleBreak()<CR>
 nnoremap <silent> <leader>dn :silent! Over<CR>
 nnoremap <silent> <leader>di :silent! Step<CR>
 nnoremap <silent> <leader>do :silent! Finish<CR>
+nnoremap <silent> <leader>dp :silent! Stop<CR>
+nnoremap <silent> <leader>dq :<C-u>call <SID>DebugQuit()<CR>
 
 " ─── personal overrides ──────────────────────────────────────────────────────────────────────────
 " personal overrides
@@ -10378,6 +10537,8 @@ function! VimzipSettingChanged(var) abort
     execute 'colorscheme' get(g:, 'vimzip_colors', s:colors_before)
   elseif a:var ==# 'g:vimzip_blame'
     call s:Blame()
+  elseif a:var =~# '^g:vimzip_\%(complete\|signature\)$'
+    call vimzip#complete#Close()
   elseif a:var ==# 'g:vimzip_indent_guides'
     for w in wins
       call win_execute(w, 'call s:Guides()')
@@ -10393,6 +10554,8 @@ function! VimzipSettingChanged(var) abort
     for w in wins
       call win_execute(w, 'call s:IndentAgain() | call s:Guides()')
     endfor
+  elseif a:var ==# 'g:vimzip_snippets'
+    call vimzip#snippets#Stop()
   elseif a:var ==# 'g:vimzip_autosave' && get(g:, 'vimzip_autosave', 1)
     call s:SaveSoon()
   elseif a:var ==# 'g:vimzip_git_marks' && exists('g:loaded_gitgutter')
@@ -10430,12 +10593,14 @@ endif
 " On a small machine (s:res, under 2 CPUs or 1 GB free) do less in the background: line blame
 " starts off (Space gb), files are checked when saved rather than also when opened, the change
 " marks refresh less often, the completion word list is built when
-" first used, clangd runs without its background index, and under 1 GB free language servers
+" first used, the completion list and the parameter hints do not open by themselves (Ctrl+Space
+" opens the list), clangd runs without its background index, and under 1 GB free language servers
 " start off (:Lsp turns one on).
 " :VimzipInfo shows what was found and chosen.
 function! s:Light() abort
   let auto = s:res.cpus < 2 || s:res.mem < 1024
   let s:lite = exists('g:vimzip_lite') ? g:vimzip_lite : $VIMZIP_LITE !=# '' ? str2nr($VIMZIP_LITE) : auto
+  let g:vimzip_light = !empty(s:lite)
   if !s:lite
     return
   endif

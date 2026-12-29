@@ -8,7 +8,8 @@ NEW=$D.new OLD=$D.old
 C=$HOME/.cache/vimzip
 L=$C/update.lock
 URL=https://github.com/PfClaKr/vimzip/releases
-F=vimzip-linux-x86_64.tar.gz
+# (armv8l: a 32-bit shell on a 64-bit ARM machine)
+case $(uname -m) in aarch64|arm64|armv8l) F=vimzip-linux-aarch64.tar.gz ;; *) F=vimzip-linux-x86_64.tar.gz ;; esac
 
 usage() {
   echo "usage: update.sh [--check | --get | --apply | --rollback]

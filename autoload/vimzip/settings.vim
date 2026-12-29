@@ -26,6 +26,7 @@ function! s:Table() abort
         \   ['Auto save', 'g:vimzip_autosave', 'switch', 1, 'Files save themselves; off, only Ctrl+s and :w save (and a terminal that is cut off, so that nothing is lost).', {}],
         \   ['Format on save', 'g:vimzip_format_on_save', 'choice', 'auto', "auto: when the project has its formatter's settings. always: whenever a formatter is installed.", {'of': [[0, 'never'], ['auto', 'auto'], [1, 'always']]}],
         \   ['Close brackets and quotes', 'g:vimzip_autopairs', 'switch', 1, 'The closing one is typed with the opening one.', {}],
+        \   ['Snippets', 'g:vimzip_snippets', 'switch', 1, 'A name such as for or main, then Tab, puts its code in; Tab goes to the next blank (Space cs lists them).', {}],
         \   ['Indent width', '&shiftwidth', 'number', 4, 'For files that show no indentation of their own; the others keep theirs.', {'min': 1, 'max': 16, 'step': 1, 'with': '&tabstop'}],
         \   ['Indent with spaces', '&expandtab', 'switch', 0, 'For files that show no indentation of their own; the others keep theirs.', {}],
         \   ['Spell check', '&spell', 'switch', 0, 'English words not in the dictionary are marked (zg adds one, z= corrects it).', {}],
@@ -34,6 +35,10 @@ function! s:Table() abort
         \   ['Mouse', '&mouse', 'switch', 'a', "Off, the terminal's own selection works without Shift.", {'vals': ['', 'a']}],
         \   ['Space menu after (ms)', '&timeoutlen', 'number', 800, 'How long Space is held before the menu of its keys comes up.', {'min': 200, 'max': 5000, 'step': 100}]]],
         \ ['Code', [
+        \   ['Completion while typing', 'g:vimzip_complete', 'switch', !get(g:, 'vimzip_light', 0), 'The list opens by itself; off, Ctrl+Space opens it. (Off by itself in light mode.)', {}],
+        \   ['Letters before the list opens', 'g:vimzip_complete_chars', 'number', 1, 'Without a language server, the words of the open files come from 3 letters on.', {'min': 1, 'max': 10, 'step': 1}],
+        \   ['Enter takes the completion', 'g:vimzip_complete_enter', 'switch', 1, 'Off, Enter is a new line until one is chosen with the arrows; Tab takes the first in any case.', {}],
+        \   ['Parameter hints', 'g:vimzip_signature', 'switch', !get(g:, 'vimzip_light', 0), "A function's parameters above its call, the one being typed marked. (Off by itself in light mode.)", {}],
         \   ['Check for problems', 'g:ale_enabled', 'switch', 1, 'Errors and warnings from the language servers and checkers.', {}],
         \   ['Problem text beside the code', 'g:ale_virtualtext_cursor', 'choice', 'all', 'After each line with a problem, only the line the cursor is on, or nowhere.', {'of': [['disabled', 'off'], ['current', 'current line'], ['all', 'all lines']]}],
         \   ['Popup under the mouse', '&balloonevalterm', 'switch', 1, 'The mouse resting on code shows its problem or documentation.', {}],
@@ -41,6 +46,14 @@ function! s:Table() abort
         \   ['Build command', 'g:vimzip_build', 'text', '', 'What Space cb runs; empty, it is found from the project (CMake, make, cargo, npm...).', {'empty': 'automatic'}],
         \   ['Test command', 'g:vimzip_test', 'text', '', 'What Space ct runs, as npx jest {file} -t {name} ({line} too); empty: pytest, cargo, go or ctest.', {'empty': 'automatic'}],
         \   ['Show the problems when a test fails', 'g:vimzip_test_problems', 'switch', 0, 'The list of Space cp opens by itself, with each failure.', {}]]],
+        \ ['Debugger', [
+        \   ['Ask what to run', 'g:vimzip_debug_ask', 'switch', 1, 'F5 asks for the program and its arguments; off, it starts what it would suggest.', {}],
+        \   ['Stop at the first line', 'g:vimzip_debug_stop_at_start', 'switch', 0, 'Python and Go: paused before anything ran, without a breakpoint.', {'later': 'from the next start'}],
+        \   ['Stop at uncaught exceptions', 'g:vimzip_debug_exceptions', 'switch', 1, 'Python and Go: paused where an exception or a panic that nothing catches was raised.', {'later': 'from the next start'}],
+        \   ['Step into libraries', 'g:vimzip_debug_libraries', 'switch', 0, "Python: F11 also goes into code that is not the project's.", {'later': 'from the next start'}],
+        \   ['Variables and call stack', 'g:vimzip_debug_panel', 'switch', 1, 'Python and Go: a panel with them beside the source (:Var opens it too).', {'later': 'from the next start'}],
+        \   ['Python to debug with', 'g:vimzip_debug_python', 'text', '', "A path; empty, the active environment, the project's .venv, or python3.", {'empty': 'automatic', 'later': 'from the next start'}],
+        \   ['Go build flags', 'g:vimzip_debug_go_flags', 'text', '', 'Given to go build for the debugger, such as -tags=integration.', {'empty': 'none', 'later': 'from the next start'}]]],
         \ ['Language servers', s:Servers()],
         \ ['Git and files', [
         \   ['Line blame', 'g:vimzip_blame', 'switch', 1, 'Who last changed the line, faintly after its end (Space gb).', {}],
@@ -51,8 +64,12 @@ function! s:Table() abort
         \   ['How pictures are drawn', 'g:vimzip_images', 'choice', 'auto', 'auto asks the terminal. sixel and kitty are real pixels, octants and blocks are characters.', {'of': s:Same(['auto', 'sixel', 'kitty', 'octants', 'blocks']), 'later': 'for pictures opened from now on'}],
         \   ['Cell size in pixels', 'g:vimzip_cell_pixels', 'text', [], 'Width x height of a character, such as 10x20, when pictures come out in the wrong size.', {'empty': 'automatic', 'like': '^\%(\d\+x\d\+\)\=$', 'hint': 'width x height: 10x20', 'later': 'for pictures opened from now on'}],
         \   ['Web pictures in the Markdown preview', 'g:vimzip_md_web_images', 'switch', 1, 'Off, the preview downloads nothing.', {'later': 'for previews opened from now on'}]]],
+        \ ['AI agent', [
+        \   ['Agent', 'g:vimzip_ai', 'choice', '', 'What Space a starts; auto takes the first one installed. e types another command.', {'of': [['', 'auto'], ['claude', 'claude'], ['codex', 'codex'], ['gemini', 'gemini'], ['aider', 'aider'], ['opencode', 'opencode']], 'free': 1, 'later': 'from the next agent started'}],
+        \   ['Send code to it', 'g:vimzip_ai_send', 'choice', 'code', 'Space a on a selection, Space ci on a line: into its prompt, with file and line. place: without the code.', {'of': [[0, 'off'], ['place', 'place only'], ['code', 'place and code']]}],
+        \   ['Problems sent along', 'g:vimzip_ai_problems', 'switch', 1, 'The errors and warnings on the lines sent.', {}],
+        \   ['Go to it after sending', 'g:vimzip_ai_focus', 'switch', 1, 'To type the question; off, the cursor stays in the code.', {}]]],
         \ ['vimzip', [
-        \   ['AI agent', 'g:vimzip_ai', 'choice', '', 'What Space a starts; auto takes the first one installed. e types another command.', {'of': [['', 'auto'], ['claude', 'claude'], ['codex', 'codex'], ['gemini', 'gemini'], ['aider', 'aider'], ['opencode', 'opencode']], 'free': 1, 'later': 'from the next agent started'}],
         \   ['Updates', 'g:vimzip_update', 'choice', 'ask', 'ask says when a newer vimzip is out, auto downloads it too, never sends nothing.', {'of': [[0, 'never'], ['ask', 'ask'], ['auto', 'auto']]}],
         \   ['Days between looks for an update', 'g:vimzip_update_days', 'number', 7, 'How often it looks on github.com.', {'min': 1, 'max': 365, 'step': 1}],
         \   ['Light mode', 'g:vimzip_lite', 'choice', 'auto', 'Less work in the background; auto: under 2 CPUs or 1 GB of free memory.', {'of': [[0, 'off'], ['auto', 'auto'], [1, 'on']], 'later': 'from the next start'}]]],

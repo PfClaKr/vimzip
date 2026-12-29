@@ -1,14 +1,14 @@
 # vimzip
 
-A VSCode-like vim for any x86-64 Linux. One archive, no root, no dependencies: every binary is
-statically linked, so it runs regardless of the glibc version.
+A VSCode-like vim for any x86-64 or ARM64 Linux. One archive, no root, no dependencies: every
+binary is statically linked, so it runs regardless of the glibc version.
 
 ![vim .](docs/layout.png)
 
 ## Install
 
 ```sh
-curl -fsSL https://github.com/PfClaKr/vimzip/releases/latest/download/vimzip-linux-x86_64.tar.gz | tar -xz -C ~
+curl -fsSL https://github.com/PfClaKr/vimzip/releases/latest/download/vimzip-linux-$(uname -m).tar.gz | tar -xz -C ~
 ~/vimzip/install.sh
 source ~/.bashrc    # or ~/.zshrc
 ```
@@ -41,8 +41,9 @@ by `:wq` only, and `:q!` leaves it as it was.
 - **Find**: files (`Ctrl+p`), text in the project (`Ctrl+Shift+f` / `Space fs`), symbols; replace in
   the project with every change listed to check first (`Ctrl+Shift+h` / `Space fc`);
   `:UndoReplace` takes it back in every file
-- **Code**: errors as you save, go to definition (`gd`, system headers too), completion (`Ctrl+n`
-  while typing), rename everywhere (`Space cr`), format the file or the selection (`Space cf`), quick fixes (`Ctrl+.` / `Space
+- **Code**: errors as you save, go to definition (`gd`, system headers too), completion that
+  opens while typing (`Tab` or `Enter` takes it, `Ctrl+Space` opens it) and a call's parameters shown
+  above it (both off in light mode, or in `Space ,`), rename everywhere (`Space cr`), format the file or the selection (`Space cf`), quick fixes (`Ctrl+.` / `Space
   ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status bar),
   build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, npm, Maven, Gradle, .NET and
   more; errors join the problems), run the test at the cursor or the whole file (`Space ct` / `Space cT`:
@@ -51,6 +52,10 @@ by `:wq` only, and `:q!` leaves it as it was.
 - **Edit**: several places at once: `Ctrl+n` on a word picks it and each `Ctrl+n` more the next one
   (VSCode's `Ctrl+d`), then `c` retypes them all; `Ctrl+/` comments, `Alt+Up` / `Alt+Down` move the
   line or the selection; brackets and quotes close themselves
+- **Snippets**: a name such as `for`, `main` or `iferr`, then `Tab`, puts its code in; `Tab` goes on to
+  the next blank, `Shift+Tab` back, and a name used twice is typed once. `Space cs` lists those of the
+  language. Your own go in `~/.config/vimzip/snippets` (`:Snippets edit`), in VSCode's format; a
+  project's `.vscode/*.code-snippets` are read too
 - **File tree** (`Space e`): `m` on a file or folder: new, rename or move, delete, copy, copy its path
 - **Read**: the word under the cursor marked where else it is, indent guides, brackets colored by
   depth, the function or block you are in kept at the top while scrolling, the definition in a popup
@@ -64,7 +69,9 @@ by `:wq` only, and `:q!` leaves it as it was.
   the tree, change marks at the window edge, merge conflicts colored with a key for each choice
   (`Space mc` / `mi` / `mb`), switch branch (`Space go`, or click it in the status bar), push and
   pull (`Space gP` / `Space gF`)
-- **Panels**: terminal (`F4`), outline (`F3`), an AI agent on the right (`Space a`)
+- **Panels**: terminal (`F4`), outline (`F3`), an AI agent on the right (`Space a`; on a
+  selection it puts that code, its place and its errors into the agent's prompt, and `Space ci` does so
+  for the line you are on)
 - **Links**: `Ctrl+click` (or `gx`) on a link opens it in the browser, on a file name
   (`src/main.c:12:5`, a Python traceback, a diff's `a/` `b/`) opens it at that line, in a file or
   in the terminal; on a name in the code it goes to its definition.
@@ -72,7 +79,11 @@ by `:wq` only, and `:q!` leaves it as it was.
 - **Clipboard**: what is copied (`y`, or `Ctrl+c` on a selection, in the terminal panel too after
   `Ctrl+w N`) also goes to the system's clipboard, over SSH too: by the terminal (OSC 52), and by
   `wl-copy`, `xclip`, `xsel`, `pbcopy`, `clip.exe` (WSL) or tmux where there is one
-- **Debug**: gdb with breakpoints (`F5`, `F9`, `F10`, `F11`)
+- **Debug**: breakpoints and stepping (`F5`, `F9`, `F10`, `F11`; `Shift+F5` ends it) with gdb, and for
+  Python with [debugpy](https://github.com/microsoft/debugpy) (`pip install debugpy`) and Go with
+  [delve](https://github.com/go-delve/delve) (`go install github.com/go-delve/delve/cmd/dlv@latest`):
+  `F5` starts the open file, package or test, a panel shows the call stack and the variables
+  (`Enter` opens one), `K` the value under the cursor. The project's `.venv` is used by itself
 - **Images and PDFs**: open like any file. Pictures are drawn in real pixels in terminals that can
   (sixel: Windows Terminal, Konsole, WezTerm, foot, xterm, GNOME Terminal and Terminator when their
   VTE has it; kitty and Ghostty); else GNOME Terminal and Terminator draw them with octants (2 x 4
@@ -128,7 +139,7 @@ Saving (`Ctrl+s`, `:w`; not the autosave while typing) formats the file when the
 formatter's settings (`.clang-format`, `.prettierrc`, `rustfmt.toml`, `[tool.ruff.format]` or
 `[tool.black]` in `pyproject.toml`...), and Go and Zig files always; `let g:vimzip_format_on_save = 0`
 (or `1`: whenever a formatter is installed) decides for it. `let g:vimzip_build = 'make debug'` sets the build
-command, `let g:vimzip_test = 'npx jest {file} -t {name}'` the test command. Each of the reading and typing aids can be turned off: `g:vimzip_autopairs`,
+command, `let g:vimzip_test = 'npx jest {file} -t {name}'` the test command. Each of the reading and typing aids can be turned off: `g:vimzip_autopairs`, `g:vimzip_snippets`,
 `g:vimzip_word_highlight`, `g:vimzip_indent_guides`, `g:vimzip_bracket_colors`, `g:vimzip_sticky`
 (`= 0`); so can saving by itself (`g:vimzip_autosave`), the git change marks (`g:vimzip_git_marks`) and
 opening the last files again (`g:vimzip_session`).
@@ -167,7 +178,7 @@ or a year (undo, sessions) are removed automatically; `:VimzipInfo` shows the si
 | Download | 22 MB | 357 MB |
 | Installed | 77 MB | 1,033 MB |
 | On an SSH server | the same 77 MB | VS Code Server 283 MB + extensions |
-| Server needs | any x86-64 Linux | glibc 2.28+ |
+| Server needs | any x86-64 or ARM64 Linux | glibc 2.28+ |
 
 `vim .` starts in about 0.15 s and uses about 18 MB of memory, about 0.23 s on LLVM (190,000 files).
 
@@ -184,6 +195,9 @@ git clone --recursive https://github.com/PfClaKr/vimzip && cd vimzip
 ./build.sh                # on Alpine
 CC=musl-gcc ./build.sh    # elsewhere (needs musl-tools)
 ```
+
+It builds for the machine it runs on: x86-64 or ARM64 (ARM servers, a Raspberry Pi 3 or later with
+a 64-bit system).
 
 Versions are pinned in `versions.env`. A weekly workflow opens a pull request with newer ones, and
 every push to main publishes a release. `patches/vim` holds fixes and speedups vim does not have yet.
