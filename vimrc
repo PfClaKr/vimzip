@@ -1,4 +1,4 @@
-" vimzip: a portable, VSCode-like vim. Sections: basics, theme, code, git, timeline, search,
+" vimzip: a ready-to-use vim for any Linux server. Sections: basics, theme, code, git, timeline, search,
 " tree, status bar, windows, panels, terminals, projects, git marks, keys, debugger.
 set nocompatible
 let &packpath = $VIMZIP . ',' . $VIMRUNTIME
@@ -10199,7 +10199,7 @@ function! s:Welcome() abort
         \ ['Space e', 'the file tree'], ['F4', 'a terminal'], ['Ctrl+s', 'save (files save themselves too)'],
         \ [':q', 'close the tab (the last one: quit)'], ['', ''],
         \ ['Space ?  F1', 'every key and command'], ['Space, wait', 'a menu of the keys that follow it']]
-  let lines = ['Welcome to vimzip, a VSCode-like vim', ''] + map(copy(rows), 'v:val[0] ==# "" ? "" : printf("  %-13s %s", v:val[0], v:val[1])')
+  let lines = ['Welcome to vimzip, a ready-to-use vim', ''] + map(copy(rows), 'v:val[0] ==# "" ? "" : printf("  %-13s %s", v:val[0], v:val[1])')
   let id = popup_create(lines + ['', 'any key to start'], {'border': [], 'padding': [1, 3, 1, 3], 'zindex': 250,
         \ 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'highlight': 'Normal', 'mapping': 0,
         \ 'filter': {id, key -> [popup_close(id), 0][1]}})
