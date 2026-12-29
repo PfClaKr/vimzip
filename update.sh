@@ -5,7 +5,7 @@
 set -u
 D=$(dirname "$(readlink -f "$0")")
 NEW=$D.new OLD=$D.old
-C=$HOME/.cache/vimzip
+C=${VIMZIP_HOME:-$HOME}/.cache/vimzip
 L=$C/update.lock
 URL=https://github.com/PfClaKr/vimzip/releases
 # (armv8l: a 32-bit shell on a 64-bit ARM machine)

@@ -2,7 +2,7 @@
 " blank, Shift+Tab back. Ours are in langs.snippets, one's own in ~/.config/vimzip/snippets and the
 " project's .vscode/*.code-snippets, both in VSCode's format. g:vimzip_snippets = 0 turns them off
 let s:dir = expand('<sfile>:p:h')
-let s:own = expand('~/.config/vimzip/snippets')
+let s:own = g:vimzip_home . '/.config/vimzip/snippets'
 
 " ─── which there are ─────────────────────────────────────────────────────────────────────────────
 " {file type: [{name, what, body, ours, line}, ...]}; line: only as the first thing in a line

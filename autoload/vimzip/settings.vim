@@ -172,7 +172,7 @@ function! s:Servers() abort
 endfunction
 
 " ─── values ──────────────────────────────────────────────────────────────────────────────────────
-let s:file = expand('~/.config/vimzip/settings.vim')
+let s:file = g:vimzip_home . '/.config/vimzip/settings.vim'
 function! s:Read() abort
   return filereadable(s:file) ? readfile(s:file) : ['" written by :Settings, read after the vimrc (which it wins over)']
 endfunction
