@@ -36,3 +36,13 @@ function! vimzip#field#Show(text, caret, room) abort
   endwhile
   return [shown, strlen(lead . strcharpart(text, from, a:caret - from)), strlen(strcharpart(text, a:caret, 1))]
 endfunction
+
+" a window's title with its keys, three blanks apart: on a narrow one those in the middle go, not the
+" last, which says how to close it
+function! vimzip#field#Title(title, room) abort
+  let parts = split(a:title, '   ')
+  while len(parts) > 2 && strwidth(join(parts, '   ')) > a:room
+    call remove(parts, -2)
+  endwhile
+  return join(parts, '   ')
+endfunction

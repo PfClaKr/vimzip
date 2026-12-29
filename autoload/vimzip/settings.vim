@@ -581,7 +581,7 @@ function! s:Render() abort
   let last = s:Cut(last, width)
   call add(text, {'text': last, 'props': [{'col': 1, 'length': strlen(last), 'type': 'vimzip_set_' . (s:said !=# '' ? 'Error' : 'Off')}]})
   call popup_settext(s:id, text)
-  call popup_setoptions(s:id, {'title': s:Cut(s:Title(), width), 'minwidth': width, 'maxwidth': width,
+  call popup_setoptions(s:id, {'title': s:Cut(vimzip#field#Title(s:Title(), width), width), 'minwidth': width, 'maxwidth': width,
         \ 'minheight': len(text), 'maxheight': len(text)})
 endfunction
 function! s:Title() abort
