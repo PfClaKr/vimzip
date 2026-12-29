@@ -597,6 +597,8 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
     endif
   }
   var marked = {}
+  var native = false
+  var places: list<list<any>> = []
   if match(lines, '^Ran \d\+ test') >= 0
     return SaidUnittest(run, lines)
   endif
@@ -606,6 +608,7 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
       Done()
       [title, file, lnum, text] = [get(m, 1, ''), '', '', '']
       marked[title] = 1
+      native = false
       continue
     elseif title ==# ''
       # (its summary, for a test shown without a traceback: --tb=no)
@@ -614,10 +617,29 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
       if name !=# '' && !has_key(marked, substitute(m[2], '::', '.', 'g')) && !has_key(marked, 'ERROR at setup of ' .. split(m[2], '::')[-1])
           && !has_key(marked, 'ERROR at teardown of ' .. split(m[2], '::')[-1])
         var at = Defined([Place(run, m[1])], '\<def\s\+' .. split(name, '::')[-1] .. '\>')
+        # (--tb=line: "file:line: text", without the name)
+        var i = m[3] ==# '' ? -1 : indexof(places, (_, p) => p[0] ==# Place(run, m[1]) && stridx(p[2], substitute(m[3], '\.\.\.$', '', '')) == 0)
+        at = i >= 0 ? remove(places, i) : at
         if !empty(at)
-          add(items, Item(at[0], at[1], split(m[2], '::')[-1] .. ': ' .. (m[3] ?? 'failed')))
+          add(items, Item(at[0], at[1], substitute(m[2], '::', '.', 'g') .. ': ' .. (m[3] ?? 'failed')))
         endif
       endif
+      m = matchlist(l, '^\(\S.\{-}\.py\):\(\d\+\): \(\S.*\)')
+      if !empty(m)
+        add(places, [Place(run, m[1]), str2nr(m[2]), m[3]])
+      endif
+      continue
+    endif
+    # (--tb=native: Python's own traceback)
+    m = matchlist(l, '^  File "\(.\{-}\)", line \(\d\+\), in ')
+    if !empty(m)
+      if file ==# '' && m[1] !~ '\<\%(site-packages\|lib/python[0-9.]\+\)/'
+        [file, lnum] = [Place(run, m[1]), m[2]]
+      endif
+      native = true
+      continue
+    elseif native && l =~ '^\h[[:alnum:]_.]*\%(: \|$\)' && text ==# ''
+      text = l
       continue
     endif
     m = matchlist(l, '^E\s\+File "\(.\{-}\)", line \(\d\+\)')
@@ -640,6 +662,8 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
   var sums = copy(lines)->filter((_, l) => l =~ '^=\{3,} .*\<in [0-9.]\+s\|^\d\+ .*\<in [0-9.]\+s')
   var failed = Sum(sums, '\d\+\ze failed') + Sum(sums, '\d\+\ze errors\?\>')
   var passed = Sum(sums, '\d\+\ze passed')
+  # (-qq says no numbers)
+  failed = empty(sums) ? len(items) : failed
   return {items: items, failed: failed, passed: passed, none: match(lines, '\<no tests ran') >= 0}
 enddef
 
