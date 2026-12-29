@@ -109,6 +109,7 @@ let s:vimzip = [
       \   ['Space ga  Space gu', 'stage / undo this change'],
       \   ['Space go', 'switch branch (or click it)'],
       \   ['Space gP  Space gF', 'push / pull'],
+      \   ['Space gz', 'stashes: put back, delete'],
       \   ['Space mc  mi  mb', 'conflict: current/incoming/both'],
       \   [']x  [x', 'next / previous conflict']]],
       \ ['Several places at once', [
@@ -124,6 +125,11 @@ let s:vimzip = [
       \   ['cc  ca', 'commit / amend the last commit'],
       \   ['Enter', 'open the file'],
       \   ['q', 'close']]],
+      \ ['In the stashes (Space gz)', [
+      \   ['Enter  p', 'put back / and take off the list'],
+      \   ['d  u', 'delete / bring the deleted back'],
+      \   ['s', 'put the changes away (stash)'],
+      \   ['Ctrl+d  Ctrl+u', 'scroll what it holds']]],
       \ ['In history, blame, timeline', [
       \   ['Enter  o', 'show that commit'],
       \   ['q', 'close (timeline: back to file)']]],
@@ -255,6 +261,7 @@ let s:plugin_cmds = [
       \   [':Git commit  :Git push', 'commit / push'],
       \   [':Git pull  :Git log', 'pull / log'],
       \   [':Git any-command', 'any git command'],
+      \   [':Stash', 'stashes (Space gz)'],
       \   [':Gwrite  :Gread', 'stage the file / discard changes'],
       \   [':Gdiffsplit [rev]', 'compare (:Gvdiffsplit beside)'],
       \   [':GMove  :GRename', 'move / rename the file in git'],
