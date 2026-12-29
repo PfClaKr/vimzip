@@ -356,6 +356,32 @@ endfunction
 
 let s:pages = [['Keys vimzip adds', 's:vimzip'], ["Vim's own keys", 's:vim'], [':commands', 's:cmds']]
 let s:cmds = []
+" the keys of one's own (Space , "Shortcuts") in place of vimzip's
+let s:moved = {}
+function! s:Now(topics) abort
+  if empty(s:moved)
+    return a:topics
+  endif
+  let topics = []
+  for [topic, rows] in a:topics
+    " (not the keys inside a list, a terminal or while typing, which are other ones)
+    let end = topic =~# '^\%(In \|While \|Windows \|Move$\|Scroll$\|Edit$\|Select$\)' ? 0 : topic =~# '^Several ' ? 1 : index(map(copy(rows), 'v:val[0]'), '>')
+    let now = map(copy(rows), {i, r -> [(end < 0 || i < end) && r[1][0] !=# '(' ? s:NowKeys(r[0]) : r[0], r[1], r[0]]})
+    " (an entry none of whose keys are left: the action has another one)
+    call add(topics, [topic, map(filter(now, {_, r -> r[0] !=# '' || r[2] ==# ''}), 'v:val[: 1]')])
+  endfor
+  return topics
+endfunction
+function! s:NowKeys(keys) abort
+  let [out, first] = [[], '']
+  for k in split(a:keys, '\s\{2,}')
+    " (Space mc  mi  mb)
+    let full = first !=# '' && k =~# '^\l\{1,2}$' ? 'Space ' . k : k
+    let first = first ==# '' && k =~# '^Space ' ? k : first
+    let out += has_key(s:moved, full) ? s:moved[full] : [has_key(s:moved, first) ? full : k]
+  endfor
+  return join(out, '  ')
+endfunction
 
 " the keys of an entry as separate chips ('Ctrl+p  Space ff': two alternatives); [text, props]
 function! s:Chips(keys) abort
@@ -487,7 +513,7 @@ endfunction
 function! s:Matching(query) abort
   let found = []
   for [title, var] in s:pages
-    for [topic, rows] in eval(var)
+    for [topic, rows] in s:Now(eval(var))
       " a topic whose name matches comes whole, else just its matching entries
       let hits = stridx(tolower(topic), tolower(a:query)) >= 0 ? rows
             \ : filter(copy(rows), 'v:val[0] !~# "^>\\=$" && stridx(tolower(v:val[0] . " " . v:val[1]), tolower(a:query)) >= 0')
@@ -507,7 +533,7 @@ function! s:Render() abort
       let rows = [['No key or command contains "' . s:query . '"', [[0, 0, 'Note']]]]
     endif
   else
-    let [rows, w] = s:Layout(eval(s:pages[s:page][1]), width)
+    let [rows, w] = s:Layout(s:Now(eval(s:pages[s:page][1])), width)
   endif
   " the query highlighted where it appears
   if s:query !=# ''
@@ -525,7 +551,7 @@ function! s:Render() abort
   if !exists('s:size')
     let s:size = [0, 0]
     for [_, var] in s:pages
-      let [r, pw] = s:Layout(eval(var), width)
+      let [r, pw] = s:Layout(s:Now(eval(var)), width)
       let s:size = [max([s:size[0], min([pw, width])]), max([s:size[1], min([len(r), &lines - 4])])]
     endfor
   endif
@@ -547,6 +573,7 @@ function! s:Title() abort
 endfunction
 
 function! vimzip#keys#show() abort
+  let s:moved = empty(getcompletion('g:vimzip_key_', 'var')) ? {} : vimzip#shortcuts#Moved()
   call s:Highlights()
   let s:cmds = map(copy(s:plugin_cmds), '[v:val[0], v:val[1]]') + s:vim_cmds
   let [s:page, s:query, s:typing] = [get(s:, 'page', 0), '', 0]
@@ -639,11 +666,12 @@ function! s:LeaderWords() abort
   endfor
   " (vim's man page plugin adds Space K)
   " (one key each: an entry of two keys, 'stage / undo this change', said the same of both)
-  return extend(words, {'K': 'manual page of the word', '?': 'every key and command', ',': 'settings', 'e': 'file tree',
+  call extend(words, {'K': 'manual page of the word', '?': 'every key and command', ',': 'settings', 'e': 'file tree',
         \ 'fb': 'open files', 'fr': 'recent files', 'ga': 'stage this change', 'gu': 'undo this change',
         \ 'gP': 'push', 'gF': 'pull', 'gd': 'compare with last commit', 'ts': 'new terminal below',
         \ 'tv': 'new terminal beside', 'mc': 'keep the current change', 'mi': 'keep the incoming change',
         \ 'mb': 'keep both', 'fS': 'symbol in the project'})
+  return empty(getcompletion('g:vimzip_key_', 'var')) ? words : extend(words, vimzip#shortcuts#Leader())
 endfunction
 
 " the Space keys of normal mode that start with prefix: {rest: what it does}
@@ -658,7 +686,7 @@ function! s:LeaderKeys(prefix) abort
     let next = rest[0]
     if len(rest) > 1 && a:prefix ==# ''
       " (a group: shown as one entry)
-      let keys[next] = get(s:groups, next, next) . ' …'
+      let keys[next] = get(s:groups, next, 'more') . ' …'
     elseif len(rest) == 1
       let name = matchstr(m.rhs, '\c<SID>\zs\w\+\|\%(:\|^\)\zs\u\w\+')
       let keys[rest] = get(words, a:prefix . rest, name ==# '' ? m.rhs : name)

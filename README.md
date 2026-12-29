@@ -109,6 +109,14 @@ pick, `Enter` or a click turns it on or off or takes the next choice, `Ctrl+r` t
 goes to the list, with the keys `j` `k` `h` `l` `r`, and `/` back to the search. A change counts at once and is
 kept in `~/.config/vimzip/settings.vim`. `:Settings git` opens it with a search.
 
+- **Shortcuts:** find one by its name or its key (`ctrl+p`), `Enter`, press the new keys, `Enter`. `a` in
+  the list gives an action one more key, `Backspace` leaves it none. `Space ?` and the `Space` menu follow.
+- **Formatters:** which program formats each language, or a command of your own (`e`) that reads the text
+  and prints it formatted, `{file}` being its path.
+- **Window sizes:** the tree, outline, AI agent, terminal, timeline and search window.
+- **More vim options:** the less common ones, and a line for any other, as after `:set`.
+- **About:** the author, the source code and the version.
+
 The same can be written by hand in `~/.config/vimzip/vimrc`, with anything else vim knows (what the
 window keeps is read after it, and wins). For example:
 

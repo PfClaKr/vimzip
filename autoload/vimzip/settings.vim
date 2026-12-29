@@ -5,7 +5,8 @@
 
 " [section, [[name, variable, kind, default, what it does, extra], ...]]
 " kind: 'switch', 'choice' (extra.of: [[value, shown], ...]), 'number' (extra.min, max, step), 'text';
-" extra.free: a value of one's own can be typed too; extra.later: when it counts, if not at once
+" and 'keys' (a shortcut), 'link' (extra.url), 'info'. extra.free: a value of one's own can be typed too;
+" extra.auto: 0 is automatic, this what it comes to; extra.later: when it counts, if not at once
 function! s:Table() abort
   return [
         \ ['Look', [
@@ -23,6 +24,15 @@ function! s:Table() abort
         \   ['Mark the word under the cursor', 'g:vimzip_word_highlight', 'switch', 1, 'Wherever else it is in view.', {}],
         \   ['Smooth scrolling', 'g:vimzip_smooth_scroll', 'switch', 1, 'The mouse wheel and the touchpad scroll in small steps.', {}],
         \   ['Lines kept around the cursor', '&scrolloff', 'number', 5, 'Scrolling begins this many lines before the edge of the window.', {'min': 0, 'max': 99, 'step': 1}]]],
+        \ ['Window sizes', [
+        \   ['File tree width', 'g:vimzip_tree_width', 'number', 0, 'In columns; 0 follows the screen, as does each below. An edge dragged counts until vim closes.', s:Size('tree', 100)],
+        \   ['Outline width', 'g:vimzip_outline_width', 'number', 0, 'In columns; 0 follows the screen.', s:Size('tagbar', 100)],
+        \   ['AI agent width', 'g:vimzip_ai_width', 'number', 0, 'In columns, up to three fifths of the screen; 0 follows the screen.', s:Size('ai', 200)],
+        \   ['Terminal height', 'g:vimzip_terminal_height', 'number', 0, 'In lines, up to two thirds of the screen; 0 follows the screen.', s:Size('term', 100)],
+        \   ['Timeline height', 'g:vimzip_timeline_height', 'number', 0, 'In lines, at most half of the column it is in; 0 follows the screen.', s:Size('timeline', 100)],
+        \   ['Search window width (%)', 'g:vimzip_search_width', 'number', 90, 'Of the screen, for files, text and the other searches.', {'min': 40, 'max': 100, 'step': 5}],
+        \   ['Search window height (%)', 'g:vimzip_search_height', 'number', 80, 'Of the screen, for files, text and the other searches.', {'min': 30, 'max': 100, 'step': 5}],
+        \   ['Completion list height', '&pumheight', 'number', 12, 'The most lines it shows at once.', {'min': 3, 'max': 50, 'step': 1}]]],
         \ ['Editing', [
         \   ['Auto save', 'g:vimzip_autosave', 'switch', 1, 'Files save themselves; off, only Ctrl+s and :w save (and a terminal that is cut off, so that nothing is lost).', {}],
         \   ['Format on save', 'g:vimzip_format_on_save', 'choice', 'auto', "auto: when the project has its formatter's settings. always: whenever a formatter is installed.", {'of': [[0, 'never'], ['auto', 'auto'], [1, 'always']]}],
@@ -47,6 +57,7 @@ function! s:Table() abort
         \   ['Build command', 'g:vimzip_build', 'text', '', 'What Space cb runs; empty, it is found from the project (CMake, make, cargo, npm...).', {'empty': 'automatic'}],
         \   ['Test command', 'g:vimzip_test', 'text', '', 'What Space ct runs, as npx jest {file} -t {name} ({line} too); empty: pytest, cargo, go or ctest.', {'empty': 'automatic'}],
         \   ['Show the problems when a test fails', 'g:vimzip_test_problems', 'switch', 0, 'The list of Space cp opens by itself, with each failure.', {}]]],
+        \ ['Formatters', s:Formatters()],
         \ ['Debugger', [
         \   ['Ask what to run', 'g:vimzip_debug_ask', 'switch', 1, 'F5 asks for the program and its arguments; off, it starts what it would suggest.', {}],
         \   ['Stop at the first line', 'g:vimzip_debug_stop_at_start', 'switch', 0, 'Python and Go: paused before anything ran, without a breakpoint.', {'later': 'from the next start'}],
@@ -72,11 +83,75 @@ function! s:Table() abort
         \   ['Send code to it', 'g:vimzip_ai_send', 'choice', 'code', 'Space a on a selection, Space ci on a line: into its prompt, with file and line. place: without the code.', {'of': [[0, 'off'], ['place', 'place only'], ['code', 'place and code']]}],
         \   ['Problems sent along', 'g:vimzip_ai_problems', 'switch', 1, 'The errors and warnings on the lines sent.', {}],
         \   ['Go to it after sending', 'g:vimzip_ai_focus', 'switch', 1, 'To type the question; off, the cursor stays in the code.', {}]]],
+        \ ['More vim options', [
+        \   ['Show spaces and tabs', 'g:vimzip_whitespace', 'switch', 0, 'Spaces as dots, tabs as arrows.', {}],
+        \   ['Highlight the current column', '&cursorcolumn', 'switch', 0, 'The column the cursor is in stands out.', {}],
+        \   ['Wrap at words', '&linebreak', 'switch', 1, 'A long line goes on below from a whole word.', {}],
+        \   ['Wrapped lines keep their indent', '&breakindent', 'switch', 1, 'What goes on below starts under the line it belongs to.', {}],
+        \   ['Break lines while typing at', '&textwidth', 'number', 0, 'A line longer than this is broken as you type; 0 never. Some kinds of files have their own.', {'min': 0, 'max': 500, 'step': 10}],
+        \   ['Columns kept beside the cursor', '&sidescrolloff', 'number', 0, 'Without word wrap: scrolling sideways begins this many columns before the edge.', {'min': 0, 'max': 99, 'step': 1}],
+        \   ['Fold marks', '&foldcolumn', 'number', 0, 'Columns at the left that show what is folded (zc, zo).', {'min': 0, 'max': 12, 'step': 1}],
+        \   ['Mark column', '&signcolumn', 'choice', 'yes', 'Where errors and changes are marked: always there, only when there is one, or never.', {'of': [['yes', 'always'], ['auto', 'when needed'], ['no', 'never']]}],
+        \   ['Show the matching bracket', '&showmatch', 'switch', 1, 'The cursor goes to it for a moment when the closing one is typed.', {}],
+        \   ['Cursor past the end of a line', '&virtualedit', 'choice', '', 'Where there is no text: nowhere, in a block selection, one past the end, or anywhere.', {'of': [['', 'no'], ['block', 'in blocks'], ['onemore', 'one past'], ['all', 'anywhere']]}],
+        \   ['Keys that go on to the next line', '&whichwrap', 'text', 'b,s', "b,s: Backspace and Space; with <,>,[,] the arrows too, with h,l those.", {'empty': 'none', 'like': '^\%([][bshl<>~]\%(,[][bshl<>~]\)*\)\=$', 'hint': 'some of b,s,h,l,<,>,[,]'}],
+        \   ['Search as you type', '&incsearch', 'switch', 1, '/ goes to the first match before Enter.', {}],
+        \   ['Highlight all matches', '&hlsearch', 'switch', 1, 'What was searched for, wherever it is (:noh until the next search).', {}],
+        \   ['Search goes round', '&wrapscan', 'switch', 1, 'After the last match n goes to the first.', {}],
+        \   ['Replace every match in a line', '&gdefault', 'switch', 0, ':s/a/b/ replaces all in the line without g (g then means one).', {}],
+        \   ['New windows on the right', '&splitright', 'switch', 1, 'Off, :vs opens on the left.', {}],
+        \   ['New windows below', '&splitbelow', 'switch', 1, 'Off, :sp opens above.', {}],
+        \   ['Undo after closing', '&undofile', 'switch', 1, 'The undo history is kept when a file or vim is closed.', {}],
+        \   ['Undo steps', '&undolevels', 'number', 1000, 'How many changes can be undone.', {'min': 0, 'max': 100000, 'step': 100}],
+        \   ['Backup of the file before', '&backup', 'switch', 0, 'The version before the last save is kept in ~/.cache/vimzip/backup.', {}],
+        \   ['Swap files', '&swapfile', 'switch', 0, "vim's own copies while editing, to recover after a crash.", {}],
+        \   ['Newline at the end of the file', '&fixendofline', 'switch', 0, 'Added on saving where it is missing.', {}],
+        \   ['Encodings tried', '&fileencodings', 'text', 'ucs-bom,utf-8,cp949,latin1', 'For a file being opened, the first that fits.', {'like': '^[[:alnum:]_,-]\+$', 'hint': 'names with commas: utf-8,cp949'}],
+        \   ['Spell check languages', '&spelllang', 'text', 'en,cjk', 'cjk leaves Korean, Chinese and Japanese alone.', {'like': '^[[:alnum:]_,-]\+$', 'hint': 'names with commas: en,cjk'}],
+        \   ['Settings inside files', '&modeline', 'switch', 1, 'A line such as vim: set ts=2: in a file counts for it.', {}],
+        \   ['Commands remembered', '&history', 'number', 200, 'How many : commands and searches are kept.', {'min': 0, 'max': 10000, 'step': 100}],
+        \   ['No beep', '&belloff', 'switch', 'all', "Off, the terminal's bell rings on a mistake.", {'vals': ['', 'all']}],
+        \   ['Terminal title', '&title', 'switch', 0, "The file's name as the title of the terminal window.", {}],
+        \   ['Rest before things update (ms)', '&updatetime', 'number', 300, 'How long the keys rest before change marks, blame and the outline follow.', {'min': 50, 'max': 10000, 'step': 100}],
+        \   ['Any other options', 'g:vimzip_set', 'text', '', 'As after :set, several with blanks between: nojoinspaces matchtime=2 (:h options has them all).', {'empty': 'none'}]]],
+        \ ] + s:Shortcuts() + [
         \ ['vimzip', [
         \   ['Updates', 'g:vimzip_update', 'choice', 'ask', 'ask says when a newer vimzip is out, auto downloads it too, never sends nothing.', {'of': [[0, 'never'], ['ask', 'ask'], ['auto', 'auto']]}],
         \   ['Days between looks for an update', 'g:vimzip_update_days', 'number', 7, 'How often it looks on github.com.', {'min': 1, 'max': 365, 'step': 1}],
         \   ['Light mode', 'g:vimzip_lite', 'choice', 'auto', 'Less work in the background; auto: under 2 CPUs or 1 GB of free memory.', {'of': [[0, 'off'], ['auto', 'auto'], [1, 'on']], 'later': 'from the next start'}]]],
+        \ ['About', [
+        \   ['Author', 'about:maker', 'link', '', 'Who makes vimzip. Enter opens the page: github.com/PfClaKr', {'shown': 'PfClaKr', 'url': 'https://github.com/PfClaKr'}],
+        \   ['Source code', 'about:source', 'link', '', 'Enter opens the page: github.com/PfClaKr/vimzip', {'shown': 'github.com/PfClaKr/vimzip', 'url': 'https://github.com/PfClaKr/vimzip'}],
+        \   ['Report a problem', 'about:issues', 'link', '', 'Enter opens the page: github.com/PfClaKr/vimzip/issues', {'shown': 'GitHub issues', 'url': 'https://github.com/PfClaKr/vimzip/issues'}],
+        \   ['Version', 'about:version', 'info', '', 'The release of vimzip in use (:VimzipUpdate looks for a newer one).', {'shown': VimzipVersion()}],
+        \   ['Vim', 'about:vim', 'info', '', 'The vim it comes with.', {'shown': printf('%d.%d.%d', v:version / 100, v:version % 100, v:versionlong % 10000)}]]],
         \ ]
+endfunction
+function! s:Size(kind, max) abort
+  return {'min': 0, 'max': a:max, 'step': 1, 'auto': VimzipPanelSize(a:kind)}
+endfunction
+function! s:Formatters() abort
+  let rows = []
+  for [name, id, progs] in VimzipFormatters()
+    let of = [['auto', 'auto']] + map(copy(progs), {_, p -> [p[0], p[0] . (p[1] ? '' : ' (not installed)')]}) + [['off', 'off']]
+    let what = 'For Space cf and on save. e types a command that reads the text and prints it formatted, {file} its path; that one runs on save only with Format on save: always.'
+    call add(rows, [name, 'g:vimzip_formatter_' . id, 'choice', 'auto', what, {'of': of, 'free': 1, 'also': 'formatter ' . join(map(copy(progs), 'v:val[0]'))}])
+  endfor
+  return rows
+endfunction
+" a section for each group of shortcuts
+function! s:Shortcuts() abort
+  let [sections, all] = [[], vimzip#shortcuts#All()]
+  for [group, rows] in vimzip#shortcuts#Groups()
+    let out = []
+    for r in rows
+      let keys = map(copy(all[r[0]]), 'vimzip#shortcuts#Show(v:val)')
+      call add(out, [r[1], 'g:vimzip_key_' . r[0], 'keys', join(r[2]), 'Enter, then the new keys. In the list, a gives it one more.',
+            \ {'shown': empty(keys) ? 'none' : join(keys, '  '), 'also': 'shortcut keyboard keybinding ' . r[3] . ' ' . join(keys)}])
+    endfor
+    call add(sections, ['Shortcuts: ' . group, out])
+  endfor
+  return sections
 endfunction
 function! s:Same(values) abort
   return map(copy(a:values), '[v:val, v:val]')
@@ -150,6 +225,9 @@ function! s:Shown(item) abort
     let i = s:Index(a:item)
     return i >= 0 ? a:item.x.of[i][1] : type(v) == v:t_string ? v : string(v)
   endif
+  if has_key(a:item.x, 'auto') && !v
+    return 'automatic (' . a:item.x.auto . ')'
+  endif
   let v = type(v) == v:t_list ? join(v, 'x') : type(v) == v:t_string ? v : string(v)
   return v ==# '' ? get(a:item.x, 'empty', '') : v
 endfunction
@@ -171,17 +249,19 @@ function! s:EditWins() abort
 endfunction
 function! s:SetOption(var, value) abort
   let name = a:var[1 :]
-  if index(['number', 'relativenumber', 'cursorline', 'wrap', 'colorcolumn', 'spell'], name) >= 0
+  if index(['number', 'relativenumber', 'cursorline', 'wrap', 'colorcolumn', 'spell', 'cursorcolumn', 'linebreak',
+        \ 'breakindent', 'foldcolumn', 'signcolumn'], name) >= 0
     execute 'let &g:' . name '= a:value'
     for w in s:EditWins()
       call setwinvar(w, '&' . name, a:value)
     endfor
-  elseif index(['shiftwidth', 'tabstop', 'expandtab'], name) >= 0
+  elseif index(['shiftwidth', 'tabstop', 'expandtab', 'textwidth', 'fixendofline', 'undofile', 'swapfile', 'modeline', 'spelllang'], name) >= 0
     " (only where the file did not decide otherwise: looked at again after)
     let old = eval('&g:' . name)
     execute 'let &g:' . name '= a:value'
     for b in getbufinfo({'bufloaded': 1})
-      if getbufvar(b.bufnr, '&buftype') ==# '' && getbufvar(b.bufnr, '&' . name) == old && !getbufvar(b.bufnr, '&softtabstop')
+      if getbufvar(b.bufnr, '&buftype') ==# '' && getbufvar(b.bufnr, '&' . name) == old
+            \ && (index(['shiftwidth', 'tabstop', 'expandtab'], name) < 0 || !getbufvar(b.bufnr, '&softtabstop'))
         call setbufvar(b.bufnr, '&' . name, a:value)
       endif
     endfor
@@ -226,6 +306,10 @@ function! s:Change(item, value) abort
     if a:item.var =~# '^lsp:'
       call VimzipLspKeep(a:item.var[4 :], a:value)
     else
+      if a:item.var ==# 'g:vimzip_set'
+        " (not kept when vim does not take it)
+        call VimzipSetMore(a:value)
+      endif
       for var in [a:item.var] + (has_key(a:item.x, 'with') ? [a:item.x.with] : [])
         " (what r goes back to: the vimrc's, or none)
         if !has_key(g:vimzip_before, var)
@@ -269,6 +353,9 @@ function! s:Reset(item) abort
           " (a plugin reads its own without asking whether it is set)
           call call('s:Set', var =~# '^g:vimzip_' ? [var] : [var, a:item.default])
         endif
+        if var ==# 'g:vimzip_set'
+          call VimzipSetMore(old isnot v:null ? old : '')
+        endif
         if !s:Keep(var)
           let s:said = fnamemodify(s:file, ':~') . ' cannot be written'
         endif
@@ -293,7 +380,9 @@ function! s:Load() abort
   call s:Match()
 endfunction
 " other words the settings are looked for by
-let s:also = {'g:vimzip_theme': 'statusline appearance', 'g:vimzip_colors': 'theme syntax highlight dark appearance', '&showtabline': 'buffers editors',
+let s:also = {'g:vimzip_tree_width': 'explorer sidebar panel', 'g:vimzip_ai_width': 'panel', '&textwidth': 'column', '&belloff': 'bell sound',
+      \ 'g:vimzip_whitespace': 'render whitespace invisible list', 'g:vimzip_set': 'custom', 'about:maker': 'made by maker creator developer credits',
+      \ 'about:issues': 'bug feedback', 'about:source': 'repository github', 'g:vimzip_theme': 'statusline appearance', 'g:vimzip_colors': 'theme syntax highlight dark appearance', '&showtabline': 'buffers editors',
       \ '&number': 'gutter', '&colorcolumn': 'margin', '&wrap': 'soft', '&scrolloff': 'padding', '&shiftwidth': 'tab size', '&expandtab': 'tab size',
       \ 'g:vimzip_format_on_save': 'formatter prettier', 'g:vimzip_autopairs': 'auto pairs parentheses', '&spell': 'dictionary',
       \ '&timeoutlen': 'leader delay timeout', 'g:vimzip_complete': 'autocomplete suggest intellisense popup',
@@ -302,10 +391,14 @@ let s:also = {'g:vimzip_theme': 'statusline appearance', 'g:vimzip_colors': 'the
       \ 'g:vimzip_blame': 'author annotate', 'g:vimzip_git_marks': 'gutter diff', 'g:NERDTreeShowHidden': 'explorer dotfiles',
       \ 'g:vimzip_session': 'restore workspace', 'g:vimzip_images': 'image preview', 'g:vimzip_lite': 'performance slow'}
 " a setting has every word typed somewhere, in any order: 0 not, 2 all of them in its name; auto-save
-" and wordwrap find Auto save and Word wrap
+" and wordwrap find Auto save and Word wrap; 3 it is the shortcut with that key
 function! s:Has(item, words) abort
+  " (a shortcut by its key: ctrl+p, space ff)
+  if a:item.kind ==# 'keys' && index(split(a:item.x.shown, '\s\{2,}'), join(a:words), 0, 1) >= 0
+    return 3
+  endif
   let name = tolower(a:item.name)
-  let all = tolower(join([a:item.section, a:item.name, a:item.what, a:item.var, get(s:also, a:item.var, '')]))
+  let all = tolower(join([a:item.section, a:item.name, a:item.what, a:item.var, get(s:also, a:item.var, ''), get(a:item.x, 'also', '')]))
   let joined = substitute(name, '[^[:alnum:]]', '', 'g')
   let best = 2
   for w in a:words
@@ -327,7 +420,8 @@ function! s:Search() abort
   let [s:at, s:top, s:said] = [0, 0, '']
   call s:Match()
   let words = s:Words()
-  let i = empty(words) ? -1 : indexof(s:rows, {_, r -> type(r) == v:t_dict && s:Has(r, words) == 2})
+  let has = map(empty(words) ? [] : copy(s:rows), {_, r -> type(r) == v:t_dict ? s:Has(r, words) : 0})
+  let i = index(has, 3) >= 0 ? index(has, 3) : index(has, 2)
   let s:at = i < 0 ? s:at : i
 endfunction
 " the rows shown: a section's name (a string), or a setting
@@ -435,8 +529,8 @@ function! s:Render() abort
     endif
     let mark = s:Kept(row) ? '●' : ' '
     let name = mark . ' ' . s:Pad(row.name, s:namew - 2) . ' '
-    let typing = i == s:at && s:mode ==# 'value'
-    let shown = typing ? s:typed . '_' : s:Shown(row)
+    let typing = i == s:at && (s:mode ==# 'value' || s:mode ==# 'keys')
+    let shown = !typing ? s:Shown(row) : s:mode ==# 'value' ? s:typed . '_' : s:typed ==# '' ? (s:none ? 'none' : 'press the keys') . '_' : vimzip#shortcuts#Show(s:typed) . '_'
     if i == s:at && !typing && index(['choice', 'number'], row.kind) >= 0
       let shown = '‹ ' . shown . ' ›'
     endif
@@ -460,7 +554,7 @@ function! s:Render() abort
   let item = s:Item()
   let text += low ? [] : [between]
   let about = empty(item) ? ['', ''] : s:Two(item.what . (has_key(item.x, 'later') ? ' Counts ' . item.x.later . '.' : ''), width)
-  let var = empty(item) || item.var =~# '^lsp:' ? '' : item.var . (s:Kept(item) ? '  (changed here, ' . (s:mode ==# 'search' ? 'Ctrl+r' : 'r') . ' takes it back)' : '')
+  let var = empty(item) || item.var =~# '^\%(lsp\|about\):' ? '' : item.var . (s:Kept(item) ? '  (changed here, ' . (s:mode ==# 'search' ? 'Ctrl+r' : 'r') . ' takes it back)' : '')
   let last = s:said !=# '' ? s:said : var
   for l in low ? about[: 0] : about
     call add(text, {'text': l})
@@ -474,6 +568,8 @@ endfunction
 function! s:Title() abort
   if s:mode ==# 'value'
     return ' Settings   Enter keep   Esc cancel   Ctrl+u clear '
+  elseif s:mode ==# 'keys'
+    return ' Shortcut   press the keys   Enter keep   Backspace none   Esc cancel '
   elseif s:mode ==# 'search'
     return ' Settings   ↑ ↓ pick   Enter change   Tab to the list   Esc ' . (s:query ==# '' ? 'close ' : 'clear ')
   endif
@@ -527,23 +623,82 @@ function! s:Step(item, by) abort
     let i = s:Index(a:item)
     call s:Change(a:item, a:item.x.of[i < 0 ? 0 : (i + a:by + n) % n][0])
   elseif a:item.kind ==# 'number'
-    let v = s:Value(a:item) + a:by * a:item.x.step
+    let v = s:Value(a:item)
+    " (from the automatic size on; back to it is r, or 0 typed)
+    let v = (has_key(a:item.x, 'auto') && !v ? a:item.x.auto : v) + a:by * a:item.x.step
     call s:Change(a:item, max([a:item.x.min, min([a:item.x.max, v])]))
-  elseif a:item.kind ==# 'info'
+  elseif a:item.kind ==# 'keys'
+    call s:Press(a:item, 0)
+  elseif a:item.kind ==# 'link'
+    let s:said = VimzipOpen(a:item.x.url) ? 'Opened in the browser' : 'No browser here (over ssh?): ' . a:item.x.url
+  elseif a:item.var =~# '^lsp:'
     let s:said = 'No language server installed for it'
   endif
 endfunction
+" a shortcut's new keys pressed; add: beside those it has
+function! s:Press(item, add) abort
+  let [s:back, s:mode, s:said, s:typed, s:adding, s:none] = [s:mode, 'keys', '', '', a:add, 0]
+endfunction
+function! s:Pressed(item) abort
+  let id = a:item.var[strlen('g:vimzip_key_') :]
+  let s:mode = s:back
+  if s:typed ==# ''
+    if s:none
+      call s:Change(a:item, '')
+    endif
+    return
+  elseif s:typed ==# '<Space>'
+    let s:said = 'Space alone opens the menu of its keys: press one more after it'
+    return
+  endif
+  let keep = s:adding ? vimzip#shortcuts#Without(id, s:typed) : ''
+  let value = trim(keep . ' ' . s:typed)
+  let note = vimzip#shortcuts#Note(s:typed, id)
+  " (taken from the one that had it: vimzip's give way by themselves, one's own are changed)
+  let whose = vimzip#shortcuts#Whose(s:typed, id)
+  if whose !=# ''
+    let note = vimzip#shortcuts#Show(s:typed) . ' is taken from: ' . vimzip#shortcuts#Name(whose)
+    if exists('g:vimzip_key_' . whose)
+      let [left, theirs] = [vimzip#shortcuts#Without(whose, s:typed), s:items[indexof(s:items, {_, i -> i.var ==# 'g:vimzip_key_' . whose})]]
+      " (its only one: back to vimzip's)
+      if left ==# ''
+        call s:Reset(theirs)
+      else
+        call s:Change(theirs, left)
+      endif
+    endif
+  endif
+  if vimzip#shortcuts#IsDefault(id, value)
+    if s:Kept(a:item)
+      call s:Reset(a:item)
+    endif
+  else
+    call s:Change(a:item, value)
+  endif
+  let s:said = s:said ==# '' ? note : s:said
+endfunction
 function! s:Type(item) abort
-  if index(['text', 'number'], a:item.kind) < 0 && !get(a:item.x, 'free', 0)
+  if a:item.kind ==# 'keys'
+    call s:Press(a:item, 0)
+    return
+  elseif index(['text', 'number'], a:item.kind) < 0 && !get(a:item.x, 'free', 0)
     let s:said = 'Nothing to type here: Enter changes it'
     return
   endif
   let v = s:Value(a:item)
   let [s:back, s:mode, s:said] = [s:mode, 'value', '']
-  let s:typed = type(v) == v:t_list ? join(v, 'x') : type(v) == v:t_string ? v : string(v)
+  " (a command of one's own is typed from the start, not after the choice's name)
+  let s:typed = a:item.kind ==# 'choice' && s:Index(a:item) >= 0 ? '' : type(v) == v:t_list ? join(v, 'x') : type(v) == v:t_string ? v : string(v)
 endfunction
 function! s:Typed(item) abort
   let text = trim(s:typed)
+  if text ==# '' && a:item.kind ==# 'choice'
+    let s:mode = s:back
+    if s:Kept(a:item)
+      call s:Reset(a:item)
+    endif
+    return
+  endif
   if a:item.kind ==# 'number'
     if text !~# '^\d\{1,6}$' || text < a:item.x.min || text > a:item.x.max
       let s:said = 'A number from ' . a:item.x.min . ' to ' . a:item.x.max
@@ -581,10 +736,22 @@ function! s:Filter(id, key) abort
     return 0
   endif
   let item = s:Item()
-  if a:key ==# "\<LeftMouse>" && s:mode ==# 'value'
+  if a:key ==# "\<LeftMouse>" && (s:mode ==# 'value' || s:mode ==# 'keys')
     let s:mode = s:back  " (a click elsewhere drops the value being typed)
   endif
-  if s:mode ==# 'value'
+  if s:mode ==# 'keys'
+    if a:key ==# "\<CR>"
+      call s:Pressed(item)
+    elseif a:key ==# "\<Esc>" || a:key ==# "\<C-c>"
+      let s:mode = s:back
+    elseif a:key ==# "\<BS>"
+      let [s:typed, s:none] = ['', 1]
+    else
+      let [s:typed, s:none] = [s:typed . vimzip#shortcuts#Key(a:key), 0]
+    endif
+    call s:Render()
+    return 1
+  elseif s:mode ==# 'value'
     if a:key ==# "\<CR>"
       call s:Typed(item)
     elseif a:key ==# "\<Esc>" || a:key ==# "\<C-c>"
@@ -654,6 +821,8 @@ function! s:Filter(id, key) abort
     endif
   elseif a:key ==# 'e'
     call s:Type(item)
+  elseif a:key ==# 'a' && item.kind ==# 'keys'
+    call s:Press(item, 1)
   elseif a:key ==# 'r' || a:key ==# "\<C-r>"
     call s:Reset(item)
   endif
