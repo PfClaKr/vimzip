@@ -275,7 +275,7 @@ function! s:Twins(keys) abort
 endfunction
 " the mappings as the g:vimzip_key_ variables have them; sid: the vimrc's, whose mappings count
 function! vimzip#shortcuts#Apply(sid) abort
-  let maps = s:Maps()
+  let [maps, s:told] = [s:Maps(), []]
   for [mode, key, old] in reverse(s:undo)
     call s:Put(maps, mode, key, old)
   endfor
@@ -341,6 +341,14 @@ function! vimzip#shortcuts#Told(text) abort
   if empty(getcompletion('g:vimzip_key_', 'var'))
     return a:text
   endif
+  if empty(s:told)
+    call s:Tell()
+  endif
+  let now = s:told[1]
+  return s:told[0] ==# '' ? a:text : substitute(a:text, s:told[0], '\=now[submatch(0)]', 'g')
+endfunction
+let s:told = []  " [pattern of the keys that are others now, {key: the one now}], until the next change
+function! s:Tell() abort
   let [now, all] = [{}, vimzip#shortcuts#All()]
   for id in s:order
     let left = all[id]
@@ -351,7 +359,7 @@ function! vimzip#shortcuts#Told(text) abort
     endfor
   endfor
   let keys = map(sort(keys(now), {a, b -> strlen(b) - strlen(a)}), 'escape(v:val, "\\")')
-  return empty(keys) ? a:text : substitute(a:text, '\C\V\%(\[[:alnum:]+]\)\@<!\%(' . join(keys, '\|') . '\)\%(\[[:alnum:]]\)\@!', '\=now[submatch(0)]', 'g')
+  let s:told = [empty(keys) ? '' : '\C\V\%(\[[:alnum:]+]\)\@<!\%(' . join(keys, '\|') . '\)\%(\[[:alnum:]]\)\@!', now]
 endfunction
 " {'x': name} for the keys under Space that are one's own
 function! vimzip#shortcuts#Leader() abort
