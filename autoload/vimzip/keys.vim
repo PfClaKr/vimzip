@@ -633,6 +633,13 @@ function! s:Filter(id, key) abort
     call popup_close(a:id)
     return 1
   endif
+  " (another letter: a search with it, as in the settings; it closed the page and went on as a command,
+  " so that "test" typed here changed the file)
+  if a:key =~# '^\a$'
+    let [s:typing, s:query] = [1, a:key]
+    call s:Render()
+    return 1
+  endif
   " vim's own events (cursor hold, mouse moves) pass; any other key closes the page and does its
   " usual job (':' starts a command), instead of being swallowed with the page left on the screen
   if a:key[0] !=# "\x80"

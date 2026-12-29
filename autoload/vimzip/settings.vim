@@ -228,6 +228,9 @@ function! s:Shown(item) abort
   if has_key(a:item.x, 'auto') && !v
     return 'automatic (' . a:item.x.auto . ')'
   endif
+  if has_key(a:item.x, 'auto') && a:item.x.auto < v
+    return v . ' (' . a:item.x.auto . ' fit here)'
+  endif
   let v = type(v) == v:t_list ? join(v, 'x') : type(v) == v:t_string ? v : string(v)
   return v ==# '' ? get(a:item.x, 'empty', '') : v
 endfunction
@@ -397,11 +400,16 @@ function! s:Has(item, words) abort
   if a:item.kind ==# 'keys' && index(split(a:item.x.shown, '\s\{2,}'), join(a:words), 0, 1) >= 0
     return 3
   endif
+  " (those set here: @changed, or VSCode's @modified)
+  let words = filter(copy(a:words), 'v:val !~# "^@\\%(c\\%[hanged]\\|m\\%[odified]\\)$"')
+  if len(words) < len(a:words) && !s:Kept(a:item)
+    return 0
+  endif
   let name = tolower(a:item.name)
   let all = tolower(join([a:item.section, a:item.name, a:item.what, a:item.var, get(s:also, a:item.var, ''), get(a:item.x, 'also', '')]))
   let joined = substitute(name, '[^[:alnum:]]', '', 'g')
   let best = 2
-  for w in a:words
+  for w in words
     let bare = substitute(w, '[-_]', '', 'g')
     if stridx(name, w) >= 0 || strlen(bare) > 2 && stridx(joined, bare) >= 0
       continue
@@ -520,7 +528,7 @@ function! s:Render() abort
   let words = s:Words()
   for i in range(s:top, s:top + s:height - 1)
     if i >= len(s:rows)
-      call add(text, {'text': !i ? s:Pad('No setting has "' . trim(s:query) . '" (Esc shows them all)', width) : ''})
+      call add(text, {'text': !i ? s:Pad((s:query =~# '^\s*@[cm]\a*\s*$' ? 'Nothing is changed here' : 'No setting has "' . trim(s:query) . '"') . ' (Esc shows them all)', width) : ''})
       continue
     endif
     let row = s:rows[i]
@@ -597,7 +605,7 @@ function! s:Box(width) abort
     let query = strcharpart(query, 1)
   endwhile
   let typing = s:mode ==# 'search'
-  let shown = query . (typing ? '_' : '') . (query ==# '' ? typing ? ' type to find a setting' : '(/ to search)' : '')
+  let shown = query . (typing ? '_' : '') . (query ==# '' ? typing ? ' type to find a setting (@changed: yours)' : '(/ to search)' : '')
   let line = 'Search: ' . s:Pad(shown, max([1, room]))
   let faint = query ==# '' ? 9 + typing : strlen(line) + 1
   return {'text': line . found, 'props': [{'col': 1, 'length': 7, 'type': 'vimzip_set_' . (typing ? 'Section' : 'Off')},
