@@ -61,7 +61,7 @@ by `:wq` only, and `:q!` leaves it as it was.
 - **Git**: status (`Space gs`: `s` stages, `cc` commits), line blame, file history, a timeline under
   the tree, change marks at the window edge, merge conflicts colored with a key for each choice
   (`Space mc` / `mi` / `mb`), switch branch (`Space go`, or click it in the status bar), push and
-  pull (`Space gP` / `Space gF`)
+  pull (`Space gP` / `Space gF`), stashes with a preview to put back or delete (`Space gz`)
 - **Panels**: terminal (`F4`), outline (`F3`), an AI agent on the right (`Space a`)
 - **Links**: `Ctrl+click` (or `gx`) on a link opens it in the browser, on a file name
   (`src/main.c:12:5`, a Python traceback, a diff's `a/` `b/`) opens it at that line, in a file or
