@@ -272,6 +272,19 @@ def Tags(): string
     ->filter((_, t) => t !~# '^!\|^go\d\|^\%(ignore\|cgo\|race\|unix\|linux\|darwin\|windows\|\w*bsd\|js\|wasm\w*\|android\|ios\|amd64\|arm64\|arm\|386\|gc\|gccgo\)$')
   return empty(tags) ? '' : '-tags=' .. join(line =~ '&&' ? tags : tags[: 0], ',') .. ' '
 enddef
+# (the function that runs a testify suite, in another file of the package)
+def SuiteIn(dir: string, suite: string, Func: string): string
+  for f in globpath(escape(dir, ',\ *?[{`$'), '*_test.go', 1, 1)
+    var name = ''
+    for l in readfile(f)
+      name = l =~# Func ? matchstr(l, ' \zs\w\+') : name
+      if name !=# '' && l =~# '\<suite\.Run(.*\<' .. suite .. '\>'
+        return name
+      endif
+    endfor
+  endfor
+  return ''
+enddef
 def Go(how: string, file: string): dict<any>
   var dir = fnamemodify(file, ':h')
   var top = Nearest(dir, ['go.mod']) ?? dir
@@ -293,10 +306,11 @@ def Go(how: string, file: string): dict<any>
         while ran >= 0 && getline(ran + 1) !~# Func
           ran -= 1
         endwhile
-        if ran < 0
+        var runner = ran < 0 ? SuiteIn(dir, method[1], Func) : matchstr(getline(ran + 1), ' \zs\w\+')
+        if runner ==# ''
           break
         endif
-        names = [matchstr(getline(ran + 1), ' \zs\w\+'), method[2]]
+        names = [runner, method[2]]
       elseif name !=# ''
         names = [name]
       elseif sub !=# '' && !empty(names)
@@ -676,7 +690,10 @@ def SaidRust(run: dict<any>, lines: list<string>): dict<any>
   for l in lines
     if !empty(at)
       # (the message is on the lines below the place)
-      if l =~ '^\%(note: \|stack backtrace\|thread \|----\)\|^$'
+      # (pretty_assertions': the two values below a blank line, the lines that differ marked)
+      if at[4] =~# '^assertion failed: `(' && l =~ '^\s*$\|^ \|^Diff <'
+        continue
+      elseif l =~ '^\%(note: \|stack backtrace\|thread \|----\)\|^$'
         add(items, Item(at[0], at[1], at[3] .. ': ' .. (at[4] ?? 'failed'), at[2]))
         at = []
       else
@@ -815,6 +832,11 @@ def SaidGo(run: dict<any>, lines: list<string>): dict<any>
     m = matchlist(l, '^\s\+Error:\s\+\(\S.*\)\|^\s\+\(\%(expected\|actual\)\s*: .*\)')
     if !empty(m) && !empty(last)
       last[2] ..= (last[2] ==# '' ? '' : ' ') .. trim(m[1] .. m[2])
+    elseif !empty(last) && last[2] =~ ':$' && l =~ '^\s\{8,}\S' && l !~ '^\s\+\%(Error Trace\|Test\):'
+      # ("Received unexpected error:", the error below it)
+      last[2] ..= ' ' .. trim(l)
+    elseif !empty(last) && l =~ '^\s\+Messages:\s\+\S'
+      last[2] ..= ' (' .. matchstr(l, 'Messages:\s\+\zs.*\S') .. ')'
     endif
   endfor
   Done('')
