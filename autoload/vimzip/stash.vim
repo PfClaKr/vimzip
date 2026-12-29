@@ -142,7 +142,16 @@ function! s:Apply(item, drop) abort
   let why = ok && a:drop ? s:Drop(a:item.sha) : ''
   call popup_close(s:id)
   if !ok
-    call VimzipSay('Put back with conflicts (]x goes to the next one); the stash is kept', 'WarningMsg')
+    " (the file that has them shown: ]x said there was none in another)
+    let files = map(split(system(s:Cmd('diff --name-only --diff-filter=U')), "\n"), 's:top . "/" . v:val')
+    if !empty(files) && index(map(copy(files), 'resolve(v:val)'), resolve(expand('%:p'))) < 0
+      try
+        call VimzipEditWin()
+        execute 'edit' fnameescape(files[0])
+      catch
+      endtry
+    endif
+    call VimzipSay('Put back with conflicts in ' . (len(files) == 1 ? fnamemodify(files[0], ':t') : len(files) . ' files') . ' (]x goes to the next one); the stash is kept', 'WarningMsg')
   elseif why !=# ''
     call VimzipSay('Put back, but still in the list: ' . why, 'WarningMsg')
   else
@@ -172,14 +181,18 @@ function! s:Undelete() abort
   let [s:at, s:said] = [0, 'Brought back, at the top']
   call s:Load()
 endfunction
-function! s:Push(message) abort
-  let new = get(g:, 'vimzip_stash_untracked', 0)
+function! s:Push(message, ...) abort
+  let new = a:0 || get(g:, 'vimzip_stash_untracked', 0)
   let had = len(s:List())
   let [ok, out] = s:Change(VimzipGitBefore(), 'stash push' . (new ? ' -u' : '') . (a:message ==# '' ? '' : ' -m ' . shellescape(a:message)))
   if !ok
     let s:said = 'Not put away: ' . s:Why(out)
   elseif len(s:List()) == had
-    let s:said = !new && system(s:Cmd('status --porcelain')) =~# '^??' ? 'Only new files here: "Stash new files too" in the settings (Space ,)' : 'No changes to put away'
+    if !new && system(s:Cmd('status --porcelain')) =~# '^??'
+      let s:mode = 'new'
+    else
+      let s:said = 'No changes to put away'
+    endif
   else
     let [s:at, s:said] = [0, 'Put away']
   endif
@@ -242,7 +255,7 @@ function! s:Render() abort
     call add(text, i < len(lines) ? s:Line(s:Cut(lines[i], width), kinds[i]) : {'text': ''})
   endfor
   let last = s:mode ==# 'delete' ? 'Delete "' . s:Cut(item.text, max([1, width - 24])) . '"?  y yes   n no'
-        \ : s:mode ==# 'message' ? 'Message (may be empty): ' : s:said
+        \ : s:mode ==# 'new' ? 'Only files new to git here. Put them away too?  y yes   n no' : s:mode ==# 'message' ? 'Message (may be empty): ' : s:said
   let line = s:Line(s:Cut(last, width), last ==# '' ? '' : 'Said')
   if s:mode ==# 'message'
     let [shown, at, len] = vimzip#field#Show(s:typed, s:caret, max([1, width - strlen(last)]))
@@ -294,6 +307,14 @@ function! s:Filter(id, key) abort
     let s:mode = ''
     if a:key ==? 'y'
       call s:Delete(item)
+    endif
+    call s:Render()
+    return 1
+  endif
+  if s:mode ==# 'new'
+    let s:mode = ''
+    if a:key ==? 'y'
+      call s:Push(trim(s:typed), 1)
     endif
     call s:Render()
     return 1
