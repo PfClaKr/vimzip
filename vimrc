@@ -435,6 +435,7 @@ augroup vimzip_indent
   autocmd FileType,BufReadPost,BufNewFile * call s:KeepIndent()
   " (Enter after "/// text" put "//" there, without a space)
   autocmd FileType * if &l:comments =~# '\%(^\|,\)://\%(,\|$\)' && &l:comments !~# ':///' | let &l:comments = ':///,' . &l:comments | endif
+  autocmd FileType make if &l:indentexpr ==# 'GetMakeIndent()' | setlocal indentexpr=vimzip#make#Indent() indentkeys=!^F,o,O,<:>,0=else,0=endif | endif
   autocmd FileType cmake if &l:indentexpr =~# '^CMakeGetIndent(' | setlocal indentexpr=vimzip#indent#Cmake() | endif
   autocmd BufReadPost * call s:DetectIndent()
   autocmd BufReadPre * unlet! b:vimzip_indented
