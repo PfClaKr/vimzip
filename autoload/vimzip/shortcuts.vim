@@ -332,6 +332,23 @@ function! vimzip#shortcuts#Moved() abort
   endfor
   return moved
 endfunction
+" a message that names a key ("Space cp lists them"), with the key that does it now
+function! vimzip#shortcuts#Told(text) abort
+  if empty(getcompletion('g:vimzip_key_', 'var'))
+    return a:text
+  endif
+  let [now, all] = [{}, vimzip#shortcuts#All()]
+  for id in s:order
+    let left = all[id]
+    for k in s:actions[id].keys
+      if !s:In(left, k)
+        let now[vimzip#shortcuts#Show(k)] = empty(left) ? 'no key' : vimzip#shortcuts#Show(left[0])
+      endif
+    endfor
+  endfor
+  let keys = map(sort(keys(now), {a, b -> strlen(b) - strlen(a)}), 'escape(v:val, "\\")')
+  return empty(keys) ? a:text : substitute(a:text, '\C\V\%(\[[:alnum:]+]\)\@<!\%(' . join(keys, '\|') . '\)\%(\[[:alnum:]]\)\@!', '\=now[submatch(0)]', 'g')
+endfunction
 " {'x': name} for the keys under Space that are one's own
 function! vimzip#shortcuts#Leader() abort
   let words = {}

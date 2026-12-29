@@ -10,7 +10,8 @@ function! vimzip#stash#show() abort
   highlight default link VimzipStashFile Title
   highlight default link VimzipStashFaint VimzipBlame
   highlight default link VimzipStashSaid WarningMsg
-  for name in ['Row', 'Add', 'Del', 'Hunk', 'File', 'Faint', 'Said']
+  highlight default VimzipStashCaret cterm=reverse gui=reverse
+  for name in ['Row', 'Add', 'Del', 'Hunk', 'File', 'Faint', 'Said', 'Caret']
     if empty(prop_type_get('vimzip_stash_' . name))
       call prop_type_add('vimzip_stash_' . name, {'highlight': 'VimzipStash' . name, 'priority': name ==# 'Row' ? 5 : 10, 'combine': 1})
     endif
@@ -241,8 +242,14 @@ function! s:Render() abort
     call add(text, i < len(lines) ? s:Line(s:Cut(lines[i], width), kinds[i]) : {'text': ''})
   endfor
   let last = s:mode ==# 'delete' ? 'Delete "' . s:Cut(item.text, max([1, width - 24])) . '"?  y yes   n no'
-        \ : s:mode ==# 'message' ? 'Message (may be empty): ' . s:typed . '_' : s:said
-  call add(text, s:Line(s:Cut(last, width), last ==# '' ? '' : 'Said'))
+        \ : s:mode ==# 'message' ? 'Message (may be empty): ' : s:said
+  let line = s:Line(s:Cut(last, width), last ==# '' ? '' : 'Said')
+  if s:mode ==# 'message'
+    let [shown, at, len] = vimzip#field#Show(s:typed, s:caret, max([1, width - strlen(last)]))
+    let line = {'text': last . shown, 'props': [{'col': 1, 'length': strlen(last), 'type': 'vimzip_stash_Said'}]
+          \ + (s:caret < strchars(s:typed) ? [{'col': strlen(last) + at + 1, 'length': len, 'type': 'vimzip_stash_Caret'}] : [])}
+  endif
+  call add(text, line)
   call popup_settext(s:id, text)
   call popup_setoptions(s:id, {'title': s:Cut(s:Title(), width), 'minwidth': width, 'maxwidth': width,
         \ 'minheight': len(text), 'maxheight': len(text)})
@@ -267,14 +274,8 @@ function! s:Typing(key) abort
     call s:Push(trim(s:typed))
   elseif a:key ==# "\<Esc>" || a:key ==# "\<C-c>"
     let s:mode = ''
-  elseif a:key ==# "\<BS>" || a:key ==# "\<C-h>"
-    let s:typed = strcharpart(s:typed, 0, strchars(s:typed) - 1)
-  elseif a:key ==# "\<C-u>"
-    let s:typed = ''
-  elseif a:key ==# "\<C-w>"
-    let s:typed = substitute(s:typed, '\S*\s*$', '', '')
-  elseif a:key[0] !=# "\x80" && a:key =~# '^\p\+$'
-    let s:typed .= a:key
+  else
+    let [s:typed, s:caret, _] = vimzip#field#Key(s:typed, s:caret, a:key)
   endif
 endfunction
 " (tmux and PuTTY send the number pad's Home and End for the plain ones)
@@ -319,7 +320,7 @@ function! s:Filter(id, key) abort
       call s:Move(s:first + m.winrow - 2)
     endif
   elseif a:key ==# 's'
-    let [s:mode, s:typed] = ['message', '']
+    let [s:mode, s:typed, s:caret] = ['message', '', 0]
   elseif a:key ==# 'u'
     call s:Undelete()
   elseif empty(item)

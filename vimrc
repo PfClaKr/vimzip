@@ -4404,7 +4404,7 @@ function! s:ToggleAi() abort
     let cmd = get(filter(['claude', 'codex', 'gemini', 'aider', 'opencode'], 'executable(v:val)'), 0, '')
   endif
   if cmd ==# '' && !bufexists(t)
-    call s:Say('No AI agent found. Set one, e.g.: export VIMZIP_AI=claude', 'WarningMsg')
+    call s:Say('No AI agent found. Type its command at "Agent" in the settings (Space ,)', 'WarningMsg')
     return
   endif
   call s:EditWin()
@@ -6732,7 +6732,7 @@ endfunction
 function! s:Say(msg, ...) abort
   " (at least one cell: in a terminal 12 wide or less the cutting never ended)
   let room = max([1, &columns - 12])
-  let msg = a:msg
+  let msg = a:msg =~# 'Space \|Ctrl+\|\<F\d' ? vimzip#shortcuts#Told(a:msg) : a:msg
   if strdisplaywidth(msg) > room
     " (by screen cells: a Hangul letter takes two)
     let msg = strcharpart(msg, 0, room)
@@ -6888,7 +6888,7 @@ endfunction
 " settings file (.clang-format, .prettierrc, rustfmt.toml, [tool.ruff.format] or [tool.black] in
 " pyproject.toml...), and Go and Zig files always (gofmt / zig fmt being their own style).
 " g:vimzip_format_on_save = 0 never, 1 whenever installed.
-let s:formatters = {'c': ['clang-format'], 'cpp': ['clang-format'], 'objc': ['clang-format'],
+let s:formatters = {'c': ['clang-format'], 'cpp': ['clang-format'], 'objc': ['clang-format'], 'objcpp': ['clang-format'],
       \ 'cuda': ['clang-format'], 'java': ['google-java-format'], 'python': ['ruff', 'black'],
       \ 'go': ['gofmt'], 'rust': ['rustfmt'], 'sh': ['shfmt'], 'bash': ['shfmt'], 'lua': ['stylua'],
       \ 'zig': ['zig'], 'cmake': ['cmake-format'], 'json': ['prettier', 'jq'], 'proto': ['clang-format'],
@@ -6899,7 +6899,7 @@ for s:ft in ['javascript', 'typescript', 'javascriptreact', 'typescriptreact', '
 endfor
 " the choice of one in Space , (g:vimzip_formatter_ID: one of these, 'off', or a command of one's own
 " that reads the text and prints it formatted, {file} being its path): [name, ID, file types, programs]
-let s:format_groups = [['C / C++', 'c', ['c', 'cpp', 'objc', 'cuda'], ['clang-format']], ['CMake', 'cmake', ['cmake'], ['cmake-format', 'gersemi']],
+let s:format_groups = [['C / C++', 'c', ['c', 'cpp', 'objc', 'objcpp', 'cuda'], ['clang-format']], ['CMake', 'cmake', ['cmake'], ['cmake-format', 'gersemi']],
       \ ['CSS', 'css', ['css', 'scss', 'less'], ['prettier', 'biome']], ['Dart', 'dart', ['dart'], ['dart']],
       \ ['Go', 'go', ['go'], ['gofmt', 'goimports', 'gofumpt']], ['GraphQL', 'graphql', ['graphql'], ['prettier', 'biome']],
       \ ['HTML', 'html', ['html', 'handlebars'], ['prettier']], ['Java', 'java', ['java'], ['google-java-format', 'clang-format']],
@@ -6959,7 +6959,7 @@ function! s:Formatter() abort
   elseif choice !=# 'auto' && index(s:FormatGroup(&filetype)[3], choice) < 0
     " (a command of one's own)
     let cmd = substitute(choice, '{file}', '\=shellescape(file)', 'g')
-    return [matchstr(choice, '^\S\+'), ['/bin/sh', '-c', s:FormatCd(dir) . cmd]]
+    return [matchstr(choice, '^\S\+'), ['/bin/sh', '-c', s:FormatCd(dir) . cmd], 1]
   elseif choice !=# 'auto'
     let progs = [choice]
   endif
@@ -6977,7 +6977,7 @@ function! s:Formatter() abort
           \ 'ruff': [exe, 'format', '--stdin-filename', file, '-'],
           \ 'black': [exe, '-q', '--stdin-filename', file, '-'],
           \ 'gofmt': [exe],
-          \ 'rustfmt': [exe, '--edition', edition !=# '' ? edition : '2021'] + s:FormatConf(prog, dir, '--config-path'),
+          \ 'rustfmt': [exe] + s:RustEdition(edition, dir) + s:FormatConf(prog, dir, '--config-path'),
           \ 'shfmt': [exe] + (s:ShfmtConf(dir) ? ['--filename', file] : &expandtab ? ['-i', string(shiftwidth())] : []),
           \ 'stylua': [exe] + s:FormatConf(prog, dir, '--config-path') + ['--stdin-filepath', file, '-'],
           \ 'zig': [exe, 'fmt', '--stdin'],
@@ -6997,6 +6997,11 @@ function! s:Formatter() abort
     return [prog, cmd]
   endfor
   return ['', []]
+endfunction
+" (rustfmt.toml may say the edition itself, where there is no Cargo.toml)
+function! s:RustEdition(edition, dir) abort
+  let own = s:FormatConf('rustfmt', a:dir, '')
+  return a:edition ==# '' && !empty(own) && match(readfile(own[1]), '^\s*edition\s*=') >= 0 ? [] : ['--edition', a:edition ?? '2021']
 endfunction
 function! s:FormatCd(dir) abort
   return isdirectory(a:dir) ? 'cd ' . shellescape(a:dir) . ' && ' : ''
@@ -7096,15 +7101,22 @@ function! s:Format(saving, ...) abort
   if &buftype !=# '' || !&modifiable || exists('b:vimzip_view') || (a:saving && bufname() =~# '^\a\+://')
     return
   endif
-  let [prog, cmd] = s:Formatter()
-  if a:saving && !s:FormatWanted(prog)
+  " (own: a command of the user's; "jq --tab ." is not to be treated as the jq known here)
+  let [prog, cmd; own] = s:Formatter()
+  if a:saving && (empty(own) ? !s:FormatWanted(prog) : get(g:, 'vimzip_format_on_save', 'auto') isnot 1)
+    return
+  endif
+  if prog ==# '' && s:FormatChoice() ==# 'off'
+    if !a:saving
+      call s:Say('The formatter is off for ' . &filetype . ' (Space ,)')
+    endif
     return
   endif
   if prog ==# '' && index(['auto', 'off'], s:FormatChoice()) < 0
     call s:Say('Not formatted: ' . s:FormatChoice() . ' is not installed (chosen in Space ,)', 'WarningMsg')
     return
   elseif prog ==# ''
-    let get = s:FormatChoice() ==# 'off' ? [] : get(s:formatters, &filetype, [])
+    let get = get(s:formatters, &filetype, [])
     " (vim's reindent only where it knows the language's indent rules: without them it gave every
     " line the one above's, a text file's indents all gone)
     if &indentexpr ==# '' && !&cindent && !&lisp && &equalprg ==# ''
@@ -7121,7 +7133,7 @@ function! s:Format(saving, ...) abort
   endif
   " (jq 1.6, Ubuntu 22.04's, rounds big numbers: 12345678901234567890 became 12345678901234567000,
   " the data changed, not only its layout; 1.7 keeps them as written)
-  if prog ==# 'jq' && !s:JqKeepsNumbers(cmd[0])
+  if prog ==# 'jq' && empty(own) && !s:JqKeepsNumbers(cmd[0])
     call s:Say('Not formatted: this jq rounds big numbers (jq 1.7 or prettier do not)', 'WarningMsg')
     return
   endif
@@ -7133,7 +7145,7 @@ function! s:Format(saving, ...) abort
     let range = {'clang-format': ['--lines=' . a:1 . ':' . a:2],
           \ 'ruff': ['--range=' . a:1 . '-' . (a:2 + 1)], 'black': ['--line-ranges=' . a:1 . '-' . a:2],
           \ 'prettier': ['--range-start', strutf16len(strpart(join(lines, "\n"), 0, before)), '--range-end', strutf16len(strpart(join(lines, "\n"), 0, upto))]}
-    if !has_key(range, prog)
+    if !empty(own) || !has_key(range, prog)
       call s:Say(prog . ' formats whole files only: Space cf without a selection', 'WarningMsg')
       return
     endif
@@ -7793,7 +7805,7 @@ function! s:ConflictMarks() abort
       call sign_place(0, 'vimzip_conflict', 'VimzipConflict' . kind, bufnr(''), {'lnum': l, 'priority': get(g:, 'ale_sign_priority', 30)})
     endfor
     call prop_add(start, 0, {'type': 'vimzip_conflict', 'text_align': 'above',
-          \ 'text': 'Accept Current (Space mc) │ Accept Incoming (Space mi) │ Accept Both (Space mb)'})
+          \ 'text': vimzip#shortcuts#Told('Accept Current (Space mc) │ Accept Incoming (Space mi) │ Accept Both (Space mb)')})
   endfor
 endfunction
 function! s:Resolve(which) abort
