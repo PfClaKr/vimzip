@@ -4514,7 +4514,18 @@ function! s:PanelSize(kind) abort
         \ 'timeline': max([6, (&lines - &cmdheight - 3) * 2 / 5])}[a:kind]
   let most = a:kind ==# 'term' || a:kind ==# 'timeline' ? (&lines - 4) * 2 / 3
         \ : a:kind ==# 'ai' ? &columns * 3 / 5 : min([60, &columns / 3])
+  " (the size set in Space , may take half the screen; one given by dragging comes before it)
+  let own = get(g:, s:size_vars[a:kind], 0)
+  if own > 0 && !has_key(s:pref, a:kind)
+    return max([6, min([own, max([most, &columns / 2 * (a:kind =~# '^t\%(ree\|agbar\)$')])])])
+  endif
   return max([6, min([get(s:pref, a:kind, default), most])])
+endfunction
+let s:size_vars = {'tree': 'vimzip_tree_width', 'tagbar': 'vimzip_outline_width', 'ai': 'vimzip_ai_width',
+      \ 'term': 'vimzip_terminal_height', 'timeline': 'vimzip_timeline_height'}
+" (for the settings window: what a panel has now)
+function! VimzipPanelSize(kind) abort
+  return s:PanelSize(a:kind)
 endfunction
 " a panel whose size changed from what vim was told keeps that size from now on
 function! s:Resized() abort
@@ -6868,6 +6879,45 @@ for s:ft in ['javascript', 'typescript', 'javascriptreact', 'typescriptreact', '
       \ 'html', 'vue', 'yaml', 'markdown', 'graphql', 'jsonc', 'json5', 'handlebars']
   let s:formatters[s:ft] = ['prettier']
 endfor
+" the choice of one in Space , (g:vimzip_formatter_ID: one of these, 'off', or a command of one's own
+" that reads the text and prints it formatted, {file} being its path): [name, ID, file types, programs]
+let s:format_groups = [['C / C++', 'c', ['c', 'cpp', 'objc', 'cuda'], ['clang-format']], ['CMake', 'cmake', ['cmake'], ['cmake-format', 'gersemi']],
+      \ ['CSS', 'css', ['css', 'scss', 'less'], ['prettier', 'biome']], ['Dart', 'dart', ['dart'], ['dart']],
+      \ ['Go', 'go', ['go'], ['gofmt', 'goimports', 'gofumpt']], ['GraphQL', 'graphql', ['graphql'], ['prettier', 'biome']],
+      \ ['HTML', 'html', ['html', 'handlebars'], ['prettier']], ['Java', 'java', ['java'], ['google-java-format', 'clang-format']],
+      \ ['JavaScript / TypeScript', 'javascript', ['javascript', 'typescript', 'javascriptreact', 'typescriptreact'], ['prettier', 'biome', 'deno']],
+      \ ['JSON', 'json', ['json', 'jsonc', 'json5'], ['prettier', 'jq', 'biome', 'deno']], ['Lua', 'lua', ['lua'], ['stylua']],
+      \ ['Markdown', 'markdown', ['markdown'], ['prettier', 'deno']], ['Protocol Buffers', 'proto', ['proto'], ['clang-format']],
+      \ ['Python', 'python', ['python'], ['ruff', 'black', 'yapf', 'autopep8']], ['Rust', 'rust', ['rust'], ['rustfmt']],
+      \ ['Shell', 'sh', ['sh', 'bash'], ['shfmt']], ['Terraform', 'terraform', ['terraform', 'terraform-vars'], ['terraform', 'tofu']],
+      \ ['TOML', 'toml', ['toml'], ['taplo']], ['Vue', 'vue', ['vue'], ['prettier']], ['YAML', 'yaml', ['yaml'], ['prettier', 'yamlfmt']],
+      \ ['Zig', 'zig', ['zig'], ['zig']]]
+function! s:FormatGroup(ft) abort
+  let id = substitute(a:ft, '\W', '_', 'g')
+  return get(filter(copy(s:format_groups), 'index(v:val[2], a:ft) >= 0'), 0, [a:ft, id, [a:ft], []])
+endfunction
+function! s:FormatExe(prog, dir) abort
+  " (a project's own prettier first)
+  let exe = a:prog ==# 'prettier' || a:prog ==# 'biome' ? findfile('node_modules/.bin/' . a:prog, vimzip#file#Up(a:dir)) : ''
+  return exe !=# '' ? fnamemodify(exe, ':p') : exepath(a:prog)
+endfunction
+" the languages, with the current file's and those that have a choice already: [[name, ID, [[program, installed], ...]], ...]
+function! VimzipFormatters() abort
+  let groups = copy(s:format_groups)
+  let others = map(getcompletion('g:vimzip_formatter_', 'var'), 'matchstr(v:val, "formatter_\\zs.*")')
+  for ft in (&buftype ==# '' && !exists('b:vimzip_view') && &filetype =~# '^[[:alnum:]_.+-]\+$' ? [&filetype] : []) + others
+    let g = s:FormatGroup(ft)
+    if indexof(groups, {_, x -> x[1] ==# g[1]}) < 0
+      call add(groups, g)
+    endif
+  endfor
+  let dir = expand('%:p:h')
+  return map(groups, {_, g -> [g[0], g[1], map(copy(g[3]), {_, p -> [p, s:FormatExe(p, dir) !=# '']})]})
+endfunction
+function! s:FormatChoice() abort
+  let own = get(g:, 'vimzip_formatter_' . s:FormatGroup(&filetype)[1], 'auto')
+  return type(own) == v:t_string && own !=# '' ? own : 'auto'
+endfunction
 " the file whose project's settings count: of a staged version (fugitive://) the file itself. Vim's
 " findfile() says yes to every name in a path with ://, so each project seemed to ask for its
 " formatter, and Space cf ran a prettier that is not there.
@@ -6885,11 +6935,19 @@ function! s:Formatter() abort
   " (the one the project has settings for before the others: with ruff and black both installed, a
   " project of black's was formatted by ruff, to other line lengths, and not at all when saved)
   let progs = get(s:formatters, &filetype, [])
+  let choice = s:FormatChoice()
+  if choice ==# 'off'
+    return ['', []]
+  elseif choice !=# 'auto' && index(s:FormatGroup(&filetype)[3], choice) < 0
+    " (a command of one's own)
+    let cmd = substitute(choice, '{file}', '\=shellescape(file)', 'g')
+    return [matchstr(choice, '^\S\+'), ['/bin/sh', '-c', s:FormatCd(dir) . cmd]]
+  elseif choice !=# 'auto'
+    let progs = [choice]
+  endif
   let own = len(progs) > 1 ? filter(copy(progs), 's:FormatAsked(v:val)') : []
   for prog in own + progs
-    " (a project's own prettier first)
-    let exe = prog ==# 'prettier' ? findfile('node_modules/.bin/prettier', vimzip#file#Up(dir)) : ''
-    let exe = exe !=# '' ? fnamemodify(exe, ':p') : exepath(prog)
+    let exe = s:FormatExe(prog, dir)
     if exe ==# ''
       continue
     endif
@@ -6909,13 +6967,26 @@ function! s:Formatter() abort
           \ 'terraform': [exe, 'fmt', '-'], 'tofu': [exe, 'fmt', '-'], 'dart': [exe, 'format'],
           \ 'taplo': [exe, 'fmt'] + s:FormatConf(prog, dir, '--config') + ['--stdin-filepath', file, '-'],
           \ 'prettier': [exe, '--stdin-filepath', file],
+          \ 'biome': [exe, 'format', '--stdin-file-path=' . file],
+          \ 'deno': [exe, 'fmt', '--ext', get({'javascript': 'js', 'typescript': 'ts', 'javascriptreact': 'jsx', 'typescriptreact': 'tsx',
+          \   'markdown': 'md', 'json5': 'jsonc'}, &filetype, &filetype), '-'],
+          \ 'yapf': [exe], 'autopep8': [exe, '-'], 'goimports': [exe], 'gofumpt': [exe], 'yamlfmt': [exe, '-in'], 'gersemi': [exe, '-'],
           \ 'jq': [exe, '--indent', string(min([7, max([1, shiftwidth()])])), '.']}[prog]
+    " (these look for the project's settings from the folder they run in)
+    if index(['biome', 'deno', 'yapf', 'autopep8', 'goimports', 'gofumpt', 'yamlfmt', 'gersemi'], prog) >= 0
+      let cmd = ['/bin/sh', '-c', s:FormatCd(dir) . join(map(cmd, 'shellescape(v:val)'))]
+    endif
     return [prog, cmd]
   endfor
   return ['', []]
 endfunction
+function! s:FormatCd(dir) abort
+  return isdirectory(a:dir) ? 'cd ' . shellescape(a:dir) . ' && ' : ''
+endfunction
 " the settings files of each
-let s:format_files = {'clang-format': ['.clang-format', '_clang-format'],
+let s:format_files = {'biome': ['biome.json', 'biome.jsonc'], 'deno': ['deno.json', 'deno.jsonc'], 'yapf': ['.style.yapf'],
+      \ 'yamlfmt': ['.yamlfmt', '.yamlfmt.yaml', '.yamlfmt.yml'], 'gersemi': ['.gersemirc'],
+      \ 'clang-format': ['.clang-format', '_clang-format'],
       \ 'rustfmt': ['rustfmt.toml', '.rustfmt.toml'], 'stylua': ['stylua.toml', '.stylua.toml'], 'taplo': ['.taplo.toml', 'taplo.toml'],
       \ 'cmake-format': ['.cmake-format', '.cmake-format.py', '.cmake-format.yaml', '.cmake-format.json',
       \   'cmake-format.py', 'cmake-format.json', 'cmake-format.yaml'],
@@ -6940,7 +7011,7 @@ function! s:FormatWanted(prog) abort
   if want isnot# 'auto' || a:prog ==# ''
     return a:prog !=# '' && want is# 1
   endif
-  return a:prog ==# 'gofmt' || a:prog ==# 'zig' || s:FormatAsked(a:prog)
+  return index(['gofmt', 'goimports', 'gofumpt', 'zig'], a:prog) >= 0 || s:FormatAsked(a:prog)
 endfunction
 " (the project has that formatter's settings)
 function! s:FormatAsked(prog) abort
@@ -6952,8 +7023,9 @@ function! s:FormatAsked(prog) abort
   endfor
   " (or a section in the project's own file; ruff's settings are often for its checks only, so its
   " format section)
-  let section = {'ruff': '^\[\(tool\.ruff\.\)\=format\]', 'black': '^\[tool\.black\]', 'prettier': '"prettier"\s*:\|^\s*prettier\s*:'}
-  let in = {'prettier': ['package.json', 'package.yaml'], 'ruff': ['pyproject.toml', 'ruff.toml', '.ruff.toml'], 'black': ['pyproject.toml']}
+  let section = {'ruff': '^\[\(tool\.ruff\.\)\=format\]', 'black': '^\[tool\.black\]', 'yapf': '^\[tool\.yapf\]', 'autopep8': '^\[tool\.autopep8\]', 'prettier': '"prettier"\s*:\|^\s*prettier\s*:'}
+  let in = {'prettier': ['package.json', 'package.yaml'], 'ruff': ['pyproject.toml', 'ruff.toml', '.ruff.toml'], 'black': ['pyproject.toml'],
+        \ 'yapf': ['pyproject.toml'], 'autopep8': ['pyproject.toml']}
   for name in get(in, a:prog, [])
     let f = findfile(name, vimzip#file#Up(dir))
     if f !=# '' && match(readfile(f), section[a:prog]) >= 0
@@ -7010,19 +7082,23 @@ function! s:Format(saving, ...) abort
   if a:saving && !s:FormatWanted(prog)
     return
   endif
-  if prog ==# ''
+  if prog ==# '' && index(['auto', 'off'], s:FormatChoice()) < 0
+    call s:Say('Not formatted: ' . s:FormatChoice() . ' is not installed (chosen in Space ,)', 'WarningMsg')
+    return
+  elseif prog ==# ''
+    let get = s:FormatChoice() ==# 'off' ? [] : get(s:formatters, &filetype, [])
     " (vim's reindent only where it knows the language's indent rules: without them it gave every
     " line the one above's, a text file's indents all gone)
     if &indentexpr ==# '' && !&cindent && !&lisp && &equalprg ==# ''
       if !a:saving
-        call s:Say('No formatter for ' . (&filetype !=# '' ? &filetype : 'this file') . (has_key(s:formatters, &filetype) ? ' (install ' . join(s:formatters[&filetype], ' or ') . ')' : ''))
+        call s:Say('No formatter for ' . (&filetype !=# '' ? &filetype : 'this file') . (empty(get) ? '' : ' (install ' . join(get, ' or ') . ')'))
       endif
       return
     endif
     let view = winsaveview()
     execute 'silent keepjumps normal!' (a:0 ? a:1 . 'GV' . a:2 . 'G=' : 'gg=G')
     call winrestview(view)
-    call s:Say('Reindented' . (has_key(s:formatters, &filetype) ? ' (to format: install ' . join(s:formatters[&filetype], ' or ') . ')' : ''))
+    call s:Say('Reindented' . (empty(get) ? '' : ' (to format: install ' . join(get, ' or ') . ')'))
     return
   endif
   " (jq 1.6, Ubuntu 22.04's, rounds big numbers: 12345678901234567890 became 12345678901234567000,
@@ -8610,8 +8686,13 @@ function! s:Guides() abort
   if &filetype ==# 'nerdtree'
     return
   endif
-  if !get(g:, 'vimzip_indent_guides', 1) || &buftype !=# '' || exists('b:vimzip_view')
+  let guides = get(g:, 'vimzip_indent_guides', 1)
+  let blanks = get(g:, 'vimzip_whitespace', 0)
+  if !guides && !blanks || &buftype !=# '' || exists('b:vimzip_view')
     setlocal nolist
+    return
+  elseif !guides
+    setlocal list listchars=tab:→\ ,space:·,nbsp:␣
     return
   endif
   let w = max([1, shiftwidth()])
@@ -8621,6 +8702,9 @@ function! s:Guides() abort
   catch /E474/
     let &l:listchars = 'tab:│ ,nbsp:␣,leadmultispace:│' . repeat(' ', w - 1)
   endtry
+  if blanks
+    let &l:listchars = 'tab:→ ,leadtab:│→,space:·,nbsp:␣,leadmultispace:│' . repeat('·', w - 1)
+  endif
   setlocal list
 endfunction
 augroup vimzip_guides
@@ -10083,6 +10167,15 @@ function! s:VisualKeys() abort
   endfor
 endfunction
 execute "autocmd ModeChanged *:[vV\x16]* ++once call s:VisualKeys()"
+" shortcuts of one's own (g:vimzip_key_..., Space , "Shortcuts"): autoload/vimzip/shortcuts.vim
+function! s:Shortcuts() abort
+  call vimzip#shortcuts#Apply(str2nr(matchstr(expand('<SID>'), '\d\+')))
+  execute "autocmd ModeChanged *:[vV\x16]* ++once call s:VisualKeys()"
+endfunction
+" a key as shown in a hint
+function! s:KeyHint(id, default) abort
+  return !empty(getcompletion('g:vimzip_key_', 'var')) ? get(map(vimzip#shortcuts#Of(a:id), 'vimzip#shortcuts#Show(v:val)'), 0, '(no key)') : a:default
+endfunction
 
 " the first start: what to try first and where the keys are, once (the first key typed closes it
 " and does its job)
@@ -10120,8 +10213,9 @@ function! s:EmptyHints() abort
   let empty = &buftype ==# '' && bufname('') ==# '' && line('$') == 1 && getline(1) ==# '' && !exists('b:vimzip_view')
   if empty && !get(b:, 'vimzip_hints', 0)
     let b:vimzip_hints = 1
-    for t in ['Ctrl+p  open a file     Ctrl+Shift+f  find text     Space e  file tree',
-          \ 'F4  terminal     Space ?  every key (F1)     Space, then wait: a menu']
+    for t in [s:KeyHint('files', 'Ctrl+p') . '  open a file     ' . s:KeyHint('find', 'Ctrl+Shift+f') . '  find text     '
+          \ . s:KeyHint('tree', 'Space e') . '  file tree', s:KeyHint('terminal', 'F4') . '  terminal     '
+          \ . s:KeyHint('keys', 'Space ?') . '  every key     Space, then wait: a menu']
       call prop_add(1, 0, {'type': 'vimzip_hint', 'text': t, 'text_align': 'below', 'text_padding_left': 2})
     endfor
   elseif !empty && get(b:, 'vimzip_hints', 0)
@@ -10534,14 +10628,77 @@ function! s:Settings(file) abort
     execute 'silent! colorscheme' get(g:, 'vimzip_colors', s:colors_before)
   endif
 endfunction
+" options with no row of their own, as after :set (g:vimzip_set): those of before put back, then these
+let s:set_before = {}
+function! VimzipSetMore(text) abort
+  let words = split(a:text, '\\\@<!\s\+')
+  let before = {}
+  for word in words
+    let name = matchstr(word, '^\l\+')
+    let name = exists('&' . name) ? name : substitute(name, '^\%(no\|inv\)', '', '')
+    if name ==# '' || !exists('&' . name) || word !~# '^\l\+\%([-+^]\=[=:].*\|[!&]\)\=$'
+      throw 'Not an option of vim: ' . word
+    endif
+    let before[name] = has_key(s:set_before, name) ? s:set_before[name] : eval('&g:' . name)
+  endfor
+  let wins = filter(map(getwininfo(), 'v:val.winid'), 'getbufvar(winbufnr(v:val), "&buftype") ==# ""')
+  for [name, value] in items(s:set_before)
+    for w in [0] + wins
+      call win_execute(w ? w : win_getid(), 'let &' . name . ' = value')
+    endfor
+  endfor
+  let s:set_before = before
+  let set = 'set ' . join(map(words, {_, w -> substitute(w, '\\\@<!|', '\\|', 'g')}))
+  if !empty(words)
+    try
+      execute set
+    catch
+      " (a value vim refuses: as it was)
+      let [bad, old] = [substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', ''), get(s:, 'set_text', '')]
+      if old !=# a:text
+        call VimzipSetMore(old)
+      endif
+      throw bad
+    endtry
+    for w in filter(wins, 'v:val != win_getid()')
+      call win_execute(w, set)
+    endfor
+  endif
+  let s:set_text = a:text
+endfunction
+function! s:SearchSize() abort
+  let [w, h] = [get(g:, 'vimzip_search_width', 90), get(g:, 'vimzip_search_height', 80)]
+  let g:fzf_layout = {'window': {'width': w / 100.0, 'height': h / 100.0}}
+endfunction
 call s:Settings(expand('~/.config/vimzip/settings.vim'))
+if get(g:, 'vimzip_set', '') !=# ''
+  try
+    call VimzipSetMore(g:vimzip_set)
+  catch
+    let s:bad_setting = 'g:vimzip_set'
+  endtry
+endif
+if exists('g:vimzip_search_width') || exists('g:vimzip_search_height')
+  call s:SearchSize()
+endif
+if !empty(getcompletion('g:vimzip_key_', 'var'))
+  call s:Shortcuts()
+endif
 if exists('s:bad_setting')
   autocmd VimEnter * ++once call timer_start(300, {-> s:Say('Not understood in ~/.config/vimzip/settings.vim: ' . s:bad_setting, 'WarningMsg')})
 endif
 " a setting changed in the window: what is on the screen follows
 function! VimzipSettingChanged(var) abort
   let wins = filter(map(getwininfo(), 'v:val.winid'), 'getbufvar(winbufnr(v:val), "&buftype") ==# ""')
-  if a:var ==# 'g:vimzip_theme'
+  if a:var =~# '^g:vimzip_key_'
+    call s:Shortcuts()
+  elseif index(values(s:size_vars), a:var[2 :]) >= 0
+    " (the size set counts, not the one dragged to before)
+    call filter(s:pref, {kind, _ -> s:size_vars[kind] !=# a:var[2 :]})
+    call s:Layout()
+  elseif a:var =~# '^g:vimzip_search_'
+    call s:SearchSize()
+  elseif a:var ==# 'g:vimzip_theme'
     call s:Highlights()
     redrawstatus!
   elseif a:var ==# 'g:vimzip_colors'
@@ -10550,7 +10707,7 @@ function! VimzipSettingChanged(var) abort
     call s:Blame()
   elseif a:var =~# '^g:vimzip_\%(complete\|signature\)$'
     call vimzip#complete#Close()
-  elseif a:var ==# 'g:vimzip_indent_guides'
+  elseif a:var =~# '^g:vimzip_\%(indent_guides\|whitespace\)$'
     for w in wins
       call win_execute(w, 'call s:Guides()')
     endfor
@@ -10650,9 +10807,16 @@ function! s:Started() abort
     endfor
   endif
 endfunction
+function! VimzipVersion() abort
+  return filereadable($VIMZIP . '/VERSION') ? get(readfile($VIMZIP . '/VERSION'), 0, 'dev') : 'dev'
+endfunction
+function! VimzipOpen(target) abort
+  return s:OpenExternal(a:target)
+endfunction
 function! s:Info() abort
   let mode = s:UpdateMode()
-  echo printf('vimzip %s, updates: %s', (filereadable($VIMZIP . '/VERSION') ? readfile($VIMZIP . '/VERSION')[0] : 'dev'),
+  echo 'made by PfClaKr, https://github.com/PfClaKr/vimzip'
+  echo printf('vimzip %s, updates: %s', VimzipVersion(),
         \ mode ==# '' ? 'off' : mode . ' (:VimzipUpdate)')
   echo printf('CPUs %.1f, free memory %d MB: %s mode', s:res.cpus, s:res.mem, s:lite ? 'light' : 'full')
   echo printf('rg threads %d, line blame %s, lint %s', s:jobs,
