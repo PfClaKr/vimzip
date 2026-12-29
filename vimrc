@@ -8496,13 +8496,7 @@ function! s:Indent(l, text, inner) abort
   call setline(a:l, (&expandtab ? repeat(' ', n) : repeat("\t", n / &tabstop) . repeat(' ', n % &tabstop)) . a:text)
 endfunction
 " snippets: for, Tab gives the loop and Tab goes on to the next blank (autoload/vimzip/snippets.vim);
-" g:vimzip_snippets = 0 turns them off
-function! s:TypeTab(dir) abort
-  let keys = vimzip#snippets#Tab(a:dir)
-  return keys !=# '' ? keys : a:dir > 0 ? "\<Tab>" : "\<S-Tab>"
-endfunction
-inoremap <expr> <silent> <Tab> <SID>TypeTab(1)
-inoremap <expr> <silent> <S-Tab> <SID>TypeTab(-1)
+" g:vimzip_snippets = 0 turns them off. Tab itself is s:TypeTab(), with the completion's below
 for s:k in ['Tab', 'S-Tab', 'BS', 'Del']
   execute 'snoremap <expr> <silent> <' . s:k . '> vimzip#snippets#Selected("\<lt>' . s:k . '>")'
 endfor
@@ -8548,9 +8542,7 @@ inoremap <expr> <silent> / <SID>StarSlash()
 autocmd InsertEnter * ++once call vimzip#complete#Start()
 function! s:TypeTab(dir) abort
   let key = vimzip#complete#Tab(a:dir)
-  if key ==# '' && !empty(globpath(&runtimepath, 'autoload/vimzip/snippets.vim'))
-    let key = vimzip#snippets#Tab(a:dir)
-  endif
+  let key = key ==# '' ? vimzip#snippets#Tab(a:dir) : key
   return key !=# '' ? key : a:dir > 0 ? "\<Tab>" : "\<S-Tab>"
 endfunction
 inoremap <expr> <silent> <Tab> <SID>TypeTab(1)

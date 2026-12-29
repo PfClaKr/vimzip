@@ -1,6 +1,7 @@
 " :Settings (Space ,): every setting of vimzip's in one window, as VSCode's settings page. A change
 " counts at once and is kept in ~/.config/vimzip/settings.vim, which is read after the vimrc (see
-" "settings" in the vimrc); r takes it out again.
+" "settings" in the vimrc); r takes it out again. Typing searches, as there: the box at the top has the
+" keys at first, Tab gives them to the list (j k h l r e).
 
 " [section, [[name, variable, kind, default, what it does, extra], ...]]
 " kind: 'switch', 'choice' (extra.of: [[value, shown], ...]), 'number' (extra.min, max, step), 'text';
@@ -205,6 +206,7 @@ endfunction
 augroup vimzip_settings
   autocmd!
   autocmd BufWinEnter * call s:Late(bufnr(''))
+  autocmd VimResized * if get(s:, 'id', 0) | call s:Render() | endif
 augroup END
 
 " a variable or an option set now; no value: as it was before the settings file, or unset
@@ -290,11 +292,49 @@ function! s:Load() abort
   endfor
   call s:Match()
 endfunction
+" other words the settings are looked for by
+let s:also = {'g:vimzip_theme': 'statusline appearance', 'g:vimzip_colors': 'theme syntax highlight dark appearance', '&showtabline': 'buffers editors',
+      \ '&number': 'gutter', '&colorcolumn': 'margin', '&wrap': 'soft', '&scrolloff': 'padding', '&shiftwidth': 'tab size', '&expandtab': 'tab size',
+      \ 'g:vimzip_format_on_save': 'formatter prettier', 'g:vimzip_autopairs': 'auto pairs parentheses', '&spell': 'dictionary',
+      \ '&timeoutlen': 'leader delay timeout', 'g:vimzip_complete': 'autocomplete suggest intellisense popup',
+      \ 'g:vimzip_complete_enter': 'autocomplete suggest accept', 'g:vimzip_complete_chars': 'autocomplete suggest', 'g:vimzip_signature': 'arguments popup',
+      \ 'g:ale_enabled': 'lint diagnostics', 'g:ale_virtualtext_cursor': 'lint diagnostics inline error', '&balloonevalterm': 'hover tooltip',
+      \ 'g:vimzip_blame': 'author annotate', 'g:vimzip_git_marks': 'gutter diff', 'g:NERDTreeShowHidden': 'explorer dotfiles',
+      \ 'g:vimzip_session': 'restore workspace', 'g:vimzip_images': 'image preview', 'g:vimzip_lite': 'performance slow'}
+" a setting has every word typed somewhere, in any order: 0 not, 2 all of them in its name; auto-save
+" and wordwrap find Auto save and Word wrap
+function! s:Has(item, words) abort
+  let name = tolower(a:item.name)
+  let all = tolower(join([a:item.section, a:item.name, a:item.what, a:item.var, get(s:also, a:item.var, '')]))
+  let joined = substitute(name, '[^[:alnum:]]', '', 'g')
+  let best = 2
+  for w in a:words
+    let bare = substitute(w, '[-_]', '', 'g')
+    if stridx(name, w) >= 0 || strlen(bare) > 2 && stridx(joined, bare) >= 0
+      continue
+    elseif stridx(all, w) < 0
+      return 0
+    endif
+    let best = 1
+  endfor
+  return best
+endfunction
+function! s:Words() abort
+  return split(tolower(s:query))
+endfunction
+" after typing in the search: the cursor on the first with it in its name, else on the first
+function! s:Search() abort
+  let [s:at, s:top, s:said] = [0, 0, '']
+  call s:Match()
+  let words = s:Words()
+  let i = empty(words) ? -1 : indexof(s:rows, {_, r -> type(r) == v:t_dict && s:Has(r, words) == 2})
+  let s:at = i < 0 ? s:at : i
+endfunction
 " the rows shown: a section's name (a string), or a setting
 function! s:Match() abort
-  let [s:rows, section] = [[], '']
+  let [s:rows, section, words] = [[], '', s:Words()]
   for item in s:items
-    if s:query !=# '' && stridx(tolower(join([item.section, item.name, item.what, item.var])), tolower(s:query)) < 0
+    if !empty(words) && !s:Has(item, words)
       continue
     endif
     if item.section !=# section
@@ -320,7 +360,8 @@ function! vimzip#settings#show(...) abort
   highlight default link VimzipSetValue Identifier
   highlight default link VimzipSetChanged Special
   highlight default link VimzipSetError WarningMsg
-  for name in ['Section', 'On', 'Off', 'Value', 'Changed', 'Error', 'Row']
+  highlight default VimzipSetFound cterm=bold,underline gui=bold,underline
+  for name in ['Section', 'On', 'Off', 'Value', 'Changed', 'Error', 'Found', 'Row']
     if empty(prop_type_get('vimzip_set_' . name))
       call prop_type_add('vimzip_set_' . name, {'highlight': 'VimzipSet' . name, 'priority': name ==# 'Row' ? 5 : 10, 'combine': 1})
     endif
@@ -328,11 +369,14 @@ function! vimzip#settings#show(...) abort
   if get(s:, 'id', 0)
     call popup_close(s:id)
   endif
-  let [s:query, s:mode, s:typed, s:said, s:top] = [a:0 ? a:1 : '', '', '', '', 0]
+  let [s:query, s:mode, s:typed, s:said, s:top] = [a:0 ? a:1 : '', 'search', '', '', 0]
   let s:at = s:query ==# '' ? get(s:, 'at', 0) : 0
   call s:Load()
+  if s:query !=# ''
+    call s:Search()
+  endif
   let s:id = popup_create('', {'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
-        \ 'padding': [0, 1, 0, 1], 'filter': function('s:Filter'), 'mapping': 0, 'wrap': 0, 'zindex': 300,
+        \ 'padding': [0, 1, 0, 1], 'filter': {id, key -> s:Filter(id, get(s:pad, key, key))}, 'mapping': 0, 'wrap': 0, 'zindex': 300,
         \ 'highlight': 'Normal', 'callback': {-> execute('let s:id = 0')}})
   call s:Render()
 endfunction
@@ -367,15 +411,21 @@ endfunction
 function! s:Render() abort
   let width = max([10, min([78, &columns - 6])])
   let s:namew = max([4, min([42, width - (width < 40 ? 9 : 16)])])
-  let s:height = max([1, min([26, &lines - 9])])
+  " (a low terminal: without the lines between, and one line about the setting)
+  let low = &lines < 20
+  let s:head = low ? 1 : 2
+  let s:height = max([1, min([26, &lines - (low ? 8 : 11)])])
   " (the section's name stays in view above its first setting)
   let s:top = min([s:top, s:at - (s:at > 0 && type(s:rows[s:at - 1]) == v:t_string)])
   let s:top = max([0, s:top, s:at - s:height + 1])
   let s:top = min([s:top, max([0, len(s:rows) - s:height])])
-  let text = []
+  let rule = repeat('─', width)
+  let between = {'text': rule, 'props': [{'col': 1, 'length': strlen(rule), 'type': 'vimzip_set_Off'}]}
+  let text = [s:Box(width)] + (low ? [] : [between])
+  let words = s:Words()
   for i in range(s:top, s:top + s:height - 1)
     if i >= len(s:rows)
-      call add(text, {'text': !i ? s:Pad('No setting contains "' . s:query . '"', width) : ''})
+      call add(text, {'text': !i ? s:Pad('No setting has "' . trim(s:query) . '" (Esc shows them all)', width) : ''})
       continue
     endif
     let row = s:rows[i]
@@ -394,6 +444,12 @@ function! s:Render() abort
     let kind = typing ? 'Value' : row.kind ==# 'info' || s:Shown(row) =~# '^\%(off\|never\|none\)$' ? 'Off' : s:Shown(row) ==# 'on' ? 'On' : 'Value'
     let props = [{'col': 1, 'length': strlen(mark), 'type': 'vimzip_set_Changed'},
           \ {'col': strlen(name) + 1, 'length': strlen(shown), 'type': 'vimzip_set_' . kind}]
+    for w in words
+      let from = stridx(tolower(name), w, strlen(mark))
+      if from >= 0
+        call add(props, {'col': from + 1, 'length': strlen(w), 'type': 'vimzip_set_Found'})
+      endif
+    endfor
     let line = s:Pad(name . shown, width)
     if i == s:at
       call add(props, {'col': 1, 'length': strlen(line), 'type': 'vimzip_set_Row'})
@@ -402,12 +458,11 @@ function! s:Render() abort
   endfor
   " the one the cursor is on, in words
   let item = s:Item()
-  let rule = repeat('─', width)
-  call add(text, {'text': rule, 'props': [{'col': 1, 'length': strlen(rule), 'type': 'vimzip_set_Off'}]})
+  let text += low ? [] : [between]
   let about = empty(item) ? ['', ''] : s:Two(item.what . (has_key(item.x, 'later') ? ' Counts ' . item.x.later . '.' : ''), width)
-  let var = empty(item) || item.var =~# '^lsp:' ? '' : item.var . (s:Kept(item) ? '  (changed here, r takes it back)' : '')
+  let var = empty(item) || item.var =~# '^lsp:' ? '' : item.var . (s:Kept(item) ? '  (changed here, ' . (s:mode ==# 'search' ? 'Ctrl+r' : 'r') . ' takes it back)' : '')
   let last = s:said !=# '' ? s:said : var
-  for l in about
+  for l in low ? about[: 0] : about
     call add(text, {'text': l})
   endfor
   let last = s:Cut(last, width)
@@ -420,10 +475,26 @@ function! s:Title() abort
   if s:mode ==# 'value'
     return ' Settings   Enter keep   Esc cancel   Ctrl+u clear '
   elseif s:mode ==# 'search'
-    return ' Search: ' . s:query . '_   Enter keep   Esc all '
+    return ' Settings   ↑ ↓ pick   Enter change   Tab to the list   Esc ' . (s:query ==# '' ? 'close ' : 'clear ')
   endif
-  return s:query !=# '' ? ' Search: ' . s:query . '   / again   Esc all   q close '
-        \ : ' Settings   Enter change   ‹ › h l   / search   Tab section   q close '
+  return ' Settings   Enter change   ‹ › h l   / search   Tab section   q close '
+endfunction
+" the search at the top, with how many it found; its end in view when it is long
+function! s:Box(width) abort
+  let n = len(filter(copy(s:rows), 'type(v:val) == v:t_dict'))
+  let found = s:query ==# '' ? n . ' settings' : n . ' of ' . len(s:items)
+  let found = a:width < 40 ? "" : " " . found
+  let room = a:width - strdisplaywidth(found) - 8
+  let query = s:query
+  while strdisplaywidth(query) > max([1, room - 1])
+    let query = strcharpart(query, 1)
+  endwhile
+  let typing = s:mode ==# 'search'
+  let shown = query . (typing ? '_' : '') . (query ==# '' ? typing ? ' type to find a setting' : '(/ to search)' : '')
+  let line = 'Search: ' . s:Pad(shown, max([1, room]))
+  let faint = query ==# '' ? 9 + typing : strlen(line) + 1
+  return {'text': line . found, 'props': [{'col': 1, 'length': 7, 'type': 'vimzip_set_' . (typing ? 'Section' : 'Off')},
+        \ {'col': faint, 'length': strlen(line . found) - faint + 1, 'type': 'vimzip_set_Off'}]}
 endfunction
 
 " ─── keys ────────────────────────────────────────────────────────────────────────────────────────
@@ -468,7 +539,7 @@ function! s:Type(item) abort
     return
   endif
   let v = s:Value(a:item)
-  let [s:mode, s:said] = ['value', '']
+  let [s:back, s:mode, s:said] = [s:mode, 'value', '']
   let s:typed = type(v) == v:t_list ? join(v, 'x') : type(v) == v:t_string ? v : string(v)
 endfunction
 function! s:Typed(item) abort
@@ -485,7 +556,7 @@ function! s:Typed(item) abort
   elseif type(a:item.default) == v:t_list
     let text = map(split(text, 'x'), 'str2nr(v:val)')
   endif
-  let s:mode = ''
+  let s:mode = s:back
   call s:Change(a:item, text)
 endfunction
 " a key typed into the search or a value: [the text, whether the key was one of typing]
@@ -502,44 +573,47 @@ function! s:Input(text, key) abort
   return [a:text, 0]
 endfunction
 
+" (tmux and PuTTY send the number pad's Home and End for the plain ones)
+let s:pad = {"\<kHome>": "\<Home>", "\<kEnd>": "\<End>", "\<kPageUp>": "\<PageUp>", "\<kPageDown>": "\<PageDown>", "\<kEnter>": "\<CR>"}
 function! s:Filter(id, key) abort
   " (vim's own events: the cursor resting, the mouse moving)
   if index(["\<CursorHold>", "\<MouseMove>", "\<Ignore>", "\<FocusGained>", "\<FocusLost>"], a:key) >= 0
     return 0
   endif
   let item = s:Item()
-  if a:key ==# "\<LeftMouse>"
-    let s:mode = ''  " (a click elsewhere drops the value being typed, and keeps the search)
+  if a:key ==# "\<LeftMouse>" && s:mode ==# 'value'
+    let s:mode = s:back  " (a click elsewhere drops the value being typed)
   endif
-  if s:mode !=# ''
-    let search = s:mode ==# 'search'
+  if s:mode ==# 'value'
     if a:key ==# "\<CR>"
-      if search
-        let s:mode = ''
-      else
-        call s:Typed(item)
-      endif
+      call s:Typed(item)
     elseif a:key ==# "\<Esc>" || a:key ==# "\<C-c>"
-      let [s:mode, s:said, s:query] = ['', '', search ? '' : s:query]
-      call s:Match()
-    elseif search
-      let [s:query, changed] = s:Input(s:query, a:key)
-      if changed
-        let [s:at, s:top] = [0, 0]
-        call s:Match()
-      endif
+      let [s:mode, s:said] = [s:back, '']
     else
       let s:typed = s:Input(s:typed, a:key)[0]
     endif
     call s:Render()
     return 1
+  elseif s:mode ==# 'search'
+    " (the other keys, the arrows and Enter, are the list's)
+    let [query, typed] = s:Input(s:query, a:key)
+    if typed || a:key ==# "\<Esc>" && s:query !=# ''
+      let s:query = typed ? query : ''
+      call s:Search()
+      call s:Render()
+      return 1
+    elseif a:key ==# "\<Tab>" || a:key ==# "\<S-Tab>"
+      let s:mode = ''
+      call s:Render()
+      return 1
+    endif
   endif
   let moves = {'j': 1, "\<Down>": 1, "\<C-n>": 1, "\<ScrollWheelDown>": 3, 'k': -1, "\<Up>": -1, "\<C-p>": -1, "\<ScrollWheelUp>": -3,
         \ "\<C-d>": s:height / 2, "\<C-u>": -s:height / 2, "\<C-f>": s:height, "\<PageDown>": s:height,
         \ "\<C-b>": -s:height, "\<PageUp>": -s:height, 'g': -9999, "\<Home>": -9999, 'G': 9999, "\<End>": 9999}
   if a:key ==# "\<Esc>" && s:query !=# ''
     let s:query = ''
-    call s:Match()
+    call s:Search()
   elseif index(['q', 'x', "\<Esc>", "\<C-c>"], a:key) >= 0
     call popup_close(a:id)
     return 1
@@ -551,16 +625,17 @@ function! s:Filter(id, key) abort
   elseif a:key ==# "\<Tab>" || a:key ==# "\<S-Tab>"
     call s:Section(a:key ==# "\<Tab>" ? 1 : -1)
   elseif a:key ==# '/'
-    let [s:mode, s:query, s:said, s:at, s:top] = ['search', '', '', 0, 0]
-    call s:Match()
+    let [s:mode, s:said] = ['search', '']
   elseif a:key ==# "\<LeftMouse>"
     let m = getmousepos()
     if m.winid != a:id
       call popup_close(a:id)
       return 1
     endif
-    let i = s:top + m.winrow - 2
-    if m.winrow >= 2 && m.winrow <= s:height + 1 && i < len(s:rows) && type(s:rows[i]) != v:t_string
+    let i = s:top + m.winrow - 2 - s:head
+    if m.winrow == 2
+      let s:mode = 'search'
+    elseif m.winrow >= 2 + s:head && m.winrow <= s:height + s:head + 1 && i < len(s:rows) && type(s:rows[i]) != v:t_string
       let [s:at, s:said] = [i, '']
       " (on the value: changed; on the name: only picked)
       if m.wincol > s:namew + 2
@@ -579,7 +654,7 @@ function! s:Filter(id, key) abort
     endif
   elseif a:key ==# 'e'
     call s:Type(item)
-  elseif a:key ==# 'r'
+  elseif a:key ==# 'r' || a:key ==# "\<C-r>"
     call s:Reset(item)
   endif
   if s:id
