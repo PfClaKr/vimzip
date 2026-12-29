@@ -507,6 +507,8 @@ function! s:Show(s, n, file, line, tries, ...) abort
   catch
     call s:Say(substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', ''), 'WarningMsg')
   endtry
+  " (the bar as well: it kept the line the cursor was on before the first stop)
+  redrawstatus
   redraw
   " ("Building ..." goes)
   call s:Say(s:s.said, s:s.said ==# '' ? 'None' : 'WarningMsg')

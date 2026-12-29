@@ -44,7 +44,7 @@ let s:vimzip = [
       \   ['Space tt  F4', 'terminal at the bottom'],
       \   ['Space a  Ctrl+Alt+i', 'AI agent on the right'],
       \   ['', 'with a selection: send it that code'],
-      \   ['Space ci', 'send it this line and its error'],
+      \   ['Space ci', 'send the AI this line, its error'],
       \   ['Ctrl+w =', 'panels back to default sizes'],
       \   ['drag an edge', 'resize (the size is kept)'],
       \   ['>', 'in every list: search, tree, problems'],
@@ -144,7 +144,7 @@ let s:vimzip = [
       \   ['K', '(debugging) value under cursor'],
       \   ['click Step  Next ...', 'the buttons over the source']]],
       \ ['More', [
-      \   ['Space ,', 'settings, all in one window'],
+      \   ['Space ,', 'settings: type to find one'],
       \   ['Space ?  F1', 'this help'],
       \   ['Space, then wait', 'a menu of the keys after it']]],
       \ ]

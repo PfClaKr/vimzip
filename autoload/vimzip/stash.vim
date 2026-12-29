@@ -26,9 +26,13 @@ function! vimzip#stash#show() abort
   let [s:top, s:at, s:first, s:scroll, s:mode, s:typed, s:said, s:shown] = [top, 0, 0, 0, '', '', '', {}]
   call s:Load()
   let s:id = popup_create('', {'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
-        \ 'padding': [0, 1, 0, 1], 'filter': function('s:Filter'), 'mapping': 0, 'wrap': 0, 'zindex': 300,
+        \ 'padding': [0, 1, 0, 1], 'filter': {id, key -> s:Filter(id, get(s:pad, key, key))}, 'mapping': 0, 'wrap': 0, 'zindex': 300,
         \ 'highlight': 'Normal', 'callback': {-> execute('let s:id = 0')}})
   call s:Render()
+  augroup vimzip_stash
+    autocmd!
+    autocmd VimResized * if s:id | call s:Render() | endif
+  augroup END
 endfunction
 
 " ─── git ─────────────────────────────────────────────────────────────────────────────────────────
@@ -273,6 +277,8 @@ function! s:Typing(key) abort
     let s:typed .= a:key
   endif
 endfunction
+" (tmux and PuTTY send the number pad's Home and End for the plain ones)
+let s:pad = {"\<kHome>": "\<Home>", "\<kEnd>": "\<End>", "\<kPageUp>": "\<PageUp>", "\<kPageDown>": "\<PageDown>", "\<kEnter>": "\<CR>"}
 function! s:Filter(id, key) abort
   " (vim's own events: the cursor resting, the mouse moving)
   if index(["\<CursorHold>", "\<MouseMove>", "\<Ignore>", "\<FocusGained>", "\<FocusLost>"], a:key) >= 0

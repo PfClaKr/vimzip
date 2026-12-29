@@ -104,9 +104,10 @@ the keys that can follow it. The first start shows the few keys to begin with.
 ## Configure
 
 **`Space ,`** (`Ctrl+,` where the terminal sends it, or `:Settings`) opens every setting in one window,
-as VSCode's settings page: `Enter` or a click turns one on or off or takes the next choice, `/`
-searches, `r` takes a change back. It counts at once and is kept in `~/.config/vimzip/settings.vim`.
-`:Settings git` opens it with a search.
+as VSCode's settings page: type to find one (`tab size`, `autosave`; the words in any order), the arrows
+pick, `Enter` or a click turns it on or off or takes the next choice, `Ctrl+r` takes a change back. `Tab`
+goes to the list, with the keys `j` `k` `h` `l` `r`, and `/` back to the search. A change counts at once and is
+kept in `~/.config/vimzip/settings.vim`. `:Settings git` opens it with a search.
 
 The same can be written by hand in `~/.config/vimzip/vimrc`, with anything else vim knows (what the
 window keeps is read after it, and wins). For example:

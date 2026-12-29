@@ -69,7 +69,8 @@ function! s:Changed() abort
   endif
   let [s:hand, s:taken] = [s:Here().word, 0]
   call s:SignLater(matchstr(strpart(getline('.'), 0, col('.') - 1), '\S\ze\s*$'))
-  if vimzip#complete#On('complete')
+  " (not while a macro is recorded: a Tab or Enter that took a name finds no list when it is played)
+  if vimzip#complete#On('complete') && reg_recording() ==# ''
     call s:Look(0)
   endif
 endfunction
@@ -100,7 +101,15 @@ function! s:Look(asked) abort
       return
     endif
   endif
-  let s:timer = timer_start(at.server ? 60 : 120, {-> s:Busy() ? 0 : s:Ask(s:Here(), 0)})
+  let s:timer = timer_start(at.server ? 60 : 120, {-> s:Later(at)})
+endfunction
+" (not where the cursor went on without a character typed: ")" over the one there. The list of every name
+" opened after print(i), and Enter put False in)
+function! s:Later(at) abort
+  let now = s:Here()
+  if !s:Busy() && now.buf == a:at.buf && now.lnum == a:at.lnum && now.lead ==# a:at.lead && s:Wanted(now)
+    call s:Ask(now, 0)
+  endif
 endfunction
 function! s:Wanted(at) abort
   if line2byte(line('$') + 1) > g:ale_maximum_file_size || a:at.word =~# '^\d'
@@ -296,6 +305,10 @@ function! s:SignAnswer(conn, response) abort
     call s:SignClose()
   else
     call s:SignShow(all)
+    " (typed on while the server thought: asked again, the call may be closed by now)
+    if s:sign.at != [bufnr(''), line('.'), col('.')]
+      call s:SignLater('')
+    endif
   endif
 endfunction
 " both as [[text, start and length in bytes of the parameter being typed, about it], ...], the one meant first
