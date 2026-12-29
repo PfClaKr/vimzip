@@ -10357,6 +10357,8 @@ function! s:DebugQuit() abort
     for b in filter(term_list(), 'bufname(v:val) ==# "gdb"')
       call job_stop(term_getjob(b), 'kill')
     endfor
+  elseif exists('*vimzip#dap#close')
+    call vimzip#dap#close()
   endif
 endfunction
 function! s:Debug() abort

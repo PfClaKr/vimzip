@@ -136,7 +136,7 @@ def Python(how: string, file: string): dict<any>
   if !pytest
     test = py .. ' -m unittest'
   endif
-  var run = {top: top, kind: 'python', what: 'all tests', cmd: test}
+  var run: dict<any> = {top: top, kind: 'python', what: 'all tests', cmd: test}
   if how ==# 'all'
     # (unittest looks into packages only by itself)
     run.cmd ..= !pytest && isdirectory(top .. '/tests') && !filereadable(top .. '/tests/__init__.py') ? ' discover -s tests' : ''
@@ -162,6 +162,7 @@ def Python(how: string, file: string): dict<any>
     endfor
   endif
   run.what = names[-1 :]->get(0, fnamemodify(file, ':t'))
+  extend(run, {names: names, pytest: pytest})  # (for the debugger, see s:Suggest in dap.vim)
   var path = Under(file, top)
   if pytest
     run.cmd = test .. ' ' .. shellescape(join([path] + names, '::'))
@@ -296,10 +297,11 @@ def Go(how: string, file: string): dict<any>
       endif
     endfor
   endif
-  var run = {top: dir, kind: 'go', what: fnamemodify(file, ':t')}
+  var run: dict<any> = {top: dir, kind: 'go', what: fnamemodify(file, ':t'), names: names, tags: trim(Tags())}
   if !empty(names)
     run.what = join(names, '/')
-    var rx = shellescape(join(mapnew(names, (_, n) => '^' .. Regex(n) .. '$'), '/'))
+    run.regex = join(mapnew(names, (_, n) => '^' .. Regex(n) .. '$'), '/')
+    var rx = shellescape(run.regex)
     run.cmd = 'go test ' .. Tags() .. '-v ' .. (names[0] =~# '^Benchmark' ? "-run '^$' -bench " : '-run ') .. rx .. ' .'
     return run
   endif
