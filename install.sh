@@ -131,10 +131,10 @@ yesno() {
 }
 
 # (the choices in brackets, set by the questions below)
+# (settings.vim is what :Settings keeps, read after the vimrc)
 # Run again: what is set now, not those of a first install, which Enter and --yes went back to
 now() {  # now VAR default: g:vimzip_VAR's last value in the settings, a word or a number as it is
-  _v=
-  [ ! -f "$CONF/vimrc" ] || _v=$(sed -n "s/^[[:space:]]*let g:vimzip_$1 *= *\\('[^':]*'\\|\"[^\":\\\\]*\"\\|[0-9][0-9]*\\) *\\(\".*\\)\\{0,1\\}\$/\\1/p" "$CONF/vimrc" | tail -n 1 | tr -d "'\"")
+  _v=$(cat "$CONF/vimrc" "$CONF/settings.vim" 2>/dev/null | sed -n "s/^[[:space:]]*let g:vimzip_$1 *= *\\('[^':]*'\\|\"[^\":\\\\]*\"\\|[0-9][0-9]*\\) *\\(\".*\\)\\{0,1\\}\$/\\1/p" | tail -n 1 | tr -d "'\"")
   echo "${_v:-$2}"
 }
 yn() { [ "$(now "$1" 1)" = 0 ] && echo n || echo y; }
@@ -225,6 +225,11 @@ fmt=$(case $format in auto) echo "'auto'" ;; always) echo 1 ;; *) echo 0 ;; esac
   echo "let g:vimzip_update = $([ "$update" = never ] && echo 0 || echo "'$update'")"
   echo '" vimzip install end'
 } >> "$v"
+# (and those answered here out of what :Settings keeps, which would win over them)
+s=$CONF/settings.vim
+if [ -f "$s" ]; then
+  sed "/^let g:vimzip_\(theme\|autopairs\|format_on_save\|blame\|ai\|update\) = \('[^':]*'\|[0-9]*\)\$/d" "$s" > "$s.vimzip-tmp" && cat "$s.vimzip-tmp" > "$s" && rm -f "$s.vimzip-tmp"
+fi
 
 echo
 echo "vimzip: installed as '$name'. Settings: $v"

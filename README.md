@@ -22,7 +22,7 @@ This unpacks to `~/vimzip` and asks a few things (Enter keeps the usual choice):
   agent for `Space a`
 - whether it looks for a newer vimzip (below)
 
-The answers go to `~/.config/vimzip/vimrc` (change them there, or run `install.sh` again) and
+The answers go to `~/.config/vimzip/vimrc` (change them with `Space ,`, or run `install.sh` again) and
 your shell's rc file (bash, zsh or fish). `install.sh --yes` takes the usual choices without
 asking.
 
@@ -90,7 +90,13 @@ the keys that can follow it. The first start shows the few keys to begin with.
 
 ## Configure
 
-`~/.config/vimzip/vimrc` is read last. For example:
+**`Space ,`** (`Ctrl+,` where the terminal sends it, or `:Settings`) opens every setting in one window,
+as VSCode's settings page: `Enter` or a click turns one on or off or takes the next choice, `/`
+searches, `r` takes a change back. It counts at once and is kept in `~/.config/vimzip/settings.vim`.
+`:Settings git` opens it with a search.
+
+The same can be written by hand in `~/.config/vimzip/vimrc`, with anything else vim knows (what the
+window keeps is read after it, and wins). For example:
 
 ```vim
 let g:vimzip_theme = 'nord'   " gray (default), gruvbox, nord, tokyonight, minimal, vimgreen, vscode
@@ -122,7 +128,8 @@ formatter's settings (`.clang-format`, `.prettierrc`, `rustfmt.toml`, `[tool.ruf
 (or `1`: whenever a formatter is installed) decides for it. `let g:vimzip_build = 'make debug'` sets the build
 command. Each of the reading and typing aids can be turned off: `g:vimzip_autopairs`,
 `g:vimzip_word_highlight`, `g:vimzip_indent_guides`, `g:vimzip_bracket_colors`, `g:vimzip_sticky`
-(`= 0`).
+(`= 0`); so can saving by itself (`g:vimzip_autosave`), the git change marks (`g:vimzip_git_marks`) and
+opening the last files again (`g:vimzip_session`).
 
 C/C++ projects built with CMake get their include paths and defines from it: when the project has no
 `compile_commands.json` of its own, vimzip configures it in the background (into its cache, the
