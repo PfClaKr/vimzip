@@ -10,7 +10,8 @@ T=
 say() { echo "vimzip: $*" >&2; }
 die() { say "$*"; exit 1; }
 dl() {
-  if command -v curl >/dev/null; then curl -fsSL --connect-timeout 10 --retry 2 -o "$2" "$1"
+  # (a third word: how far it is, on a slow line)
+  if command -v curl >/dev/null; then curl -fL ${3:--sS} --connect-timeout 10 --retry 2 -o "$2" "$1"
   else wget -qO "$2" "$1"; fi
 }
 
@@ -61,7 +62,7 @@ main() {
 
   f=vimzip-linux-$a.tar.gz
   say "downloading to $T (22 MB, deleted when you close it)..."
-  dl "$URL/$f" "$T/$f" && dl "$URL/$f.sha256" "$T/$f.sha256" || die "the download failed"
+  dl "$URL/$f" "$T/$f" --progress-bar && dl "$URL/$f.sha256" "$T/$f.sha256" || die "the download failed"
   if command -v sha256sum >/dev/null; then
     (cd "$T" && sha256sum -c "$f.sha256" >/dev/null 2>&1) || die "the download is damaged"
   fi
