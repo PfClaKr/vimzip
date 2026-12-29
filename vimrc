@@ -10658,7 +10658,7 @@ let g:vimzip_before = get(g:, 'vimzip_before', {})
 let s:colors_before = get(s:, 'colors_before', get(g:, 'colors_name', 'vimzip'))
 function! s:Settings(file) abort
   for line in filereadable(a:file) ? readfile(a:file) : []
-    let [_, var, value; _] = matchlist(line, '^let \(g:\h\w*\|&\l\+\) = \(.*\)$') + ['', '', '']
+    let [_, var, value; _] = matchlist(line, '^\s*let\s\+\(g:\h\w*\|&\l\+\)\s*=\s*\(.*\)$') + ['', '', '']
     if var ==# '' || var[0] ==# '&' && !exists(var)
       continue
     endif

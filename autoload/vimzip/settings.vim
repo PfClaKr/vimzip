@@ -177,7 +177,7 @@ function! s:Read() abort
   return filereadable(s:file) ? readfile(s:file) : ['" written by :Settings, read after the vimrc (which it wins over)']
 endfunction
 function! s:LineOf(lines, var) abort
-  return match(a:lines, '\C^let ' . a:var . ' = ')
+  return match(a:lines, '\C^\s*let\s\+' . a:var . '\s*=')
 endfunction
 function! s:Kept(item) abort
   return a:item.var =~# '^lsp:' ? VimzipLspKept(a:item.var[4 :]) : s:LineOf(s:lines, a:item.var) >= 0
