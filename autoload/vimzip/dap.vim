@@ -673,6 +673,7 @@ function! s:Term(argv, cwd, env) abort
       throw 'the program''s terminal did not start'
     endif
     let s:s.term = s:term
+    call vimzip#dap#asks(s:term)
     if bufexists(blank) && blank != s:term
       execute 'silent! bwipeout' blank
     endif
@@ -691,6 +692,48 @@ function! s:Term(argv, cwd, env) abort
   call s:Buttons()
   if win_id2win(from) && getbufvar(winbufnr(from), '&buftype') ==# ''
     call win_gotoid(from)
+  endif
+  return 1
+endfunction
+" a program that wrote a question and waits for its answer: what was typed for it went into the code
+function! vimzip#dap#asks(buf) abort
+  let [s:asked, s:went] = ['', 0]
+  call timer_stop(get(s:, 'asks', -1))
+  let s:asks = timer_start(700, function('s:Asks', [a:buf, {}]), {'repeat': -1})
+endfunction
+function! s:Asks(buf, was, timer) abort
+  if !bufexists(a:buf) || term_getstatus(a:buf) !~# 'running'
+    return timer_stop(a:timer)
+  endif
+  let [row, col] = term_getcursor(a:buf)[0:1]
+  let line = trim(term_getline(a:buf, row))
+  let waits = col > 1 && line !=# '' && get(a:was, 'line', '') ==# line && s:asked !=# line
+  let a:was.line = line
+  if waits && bufnr('') != a:buf && mode() ==# 'n' && (empty(s:s) || s:s.state ==# 'running')
+    let s:asked = line
+    let keys = vimzip#shortcuts#Of('debug')
+    call s:Say('The program waits for an answer: ' . (empty(keys) ? 'a click' : vimzip#shortcuts#Show(keys[0])) . ' goes to its window')
+  endif
+  if line !=# s:asked
+    let s:asked = ''
+  endif
+  " (gdb stopped it: back to the code it stopped in, where the keys step on)
+  if s:went && bufnr('') == a:buf && exists(':Source') == 2 && indexof(getbufinfo({'bufloaded': 1}), {_, b ->
+        \ indexof(sign_getplaced(b.bufnr, {'group': 'TermDebug'})[0].signs, 'v:val.name ==# "debugPC"') >= 0}) >= 0
+    let s:went = 0
+    Source
+  endif
+endfunction
+" into its window, when it waits (F5)
+function! vimzip#dap#answer() abort
+  let w = get(s:, 'asked', '') ==# '' ? 0 : bufwinid('^debugged-program$')
+  if w <= 0 || w == win_getid() || term_getstatus(winbufnr(w)) !~# 'running'
+    return 0
+  endif
+  call win_gotoid(w)
+  let s:went = 1
+  if mode() ==# 'n'
+    normal! i
   endif
   return 1
 endfunction

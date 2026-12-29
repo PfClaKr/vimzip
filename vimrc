@@ -10374,9 +10374,20 @@ function! s:DebugQuit() abort
   endif
 endfunction
 function! s:Debug() abort
+  if (exists(':RunOrContinue') == 2 || exists('g:vimzip_dap')) && vimzip#dap#answer()
+    return
+  endif
   let lang = exists(':RunOrContinue') == 2 ? '' : s:DebugLang()
   if exists(':RunOrContinue') == 2
-    RunOrContinue
+    " (termdebug takes one that ended with an exit code for a running one: "The program is not being run.")
+    let gdb = get(filter(term_list(), 'bufname(v:val) ==# "gdb"'), 0, 0)
+    let pid = gdb ? job_info(term_getjob(gdb)).process : 0
+    let kids = printf('/proc/%d/task/%d/children', pid, pid)
+    if filereadable(kids) && join(readfile(kids)) !~# '\d' && join(getbufline(gdb, 1, '$'), '') =~# 'exited with code\|Program terminated with'
+      Run
+    else
+      RunOrContinue
+    endif
   elseif lang !=# ''
     call s:QuietWrite('wall')
     call s:EditWin()
@@ -10569,6 +10580,9 @@ function! s:DebugStarted() abort
   endif
   Run
   Source
+  if bufnr('^debugged-program$') > 0
+    call vimzip#dap#asks(bufnr('^debugged-program$'))
+  endif
 endfunction
 augroup vimzip_debug
   autocmd!
