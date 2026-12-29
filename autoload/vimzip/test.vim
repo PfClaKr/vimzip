@@ -573,7 +573,7 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
     return SaidUnittest(run, lines)
   endif
   for l in lines
-    var m = matchlist(l, '^_\{3,} \(.\{-}\) _\{3,}$')
+    var m = matchlist(l, '^_\+ \(\S.\{-}\) _\+$')
     if !empty(m) || l =~ '^=\{3,} .* =\{3,}$'
       Done()
       [title, file, lnum, text] = [get(m, 1, ''), '', '', '']

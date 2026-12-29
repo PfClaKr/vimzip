@@ -10664,7 +10664,8 @@ endfunction
 " options with no row of their own, as after :set (g:vimzip_set): those of before put back, then these
 let s:set_before = {}
 function! VimzipSetMore(text) abort
-  let words = split(a:text, '\\\@<!\s\+')
+  " (typed as the command it is: ":set noruler")
+  let words = split(substitute(a:text, '^\s*:\=\s*se\%[tglobal]\s\+', '', ''), '\\\@<!\s\+')
   let before = {}
   for word in words
     let name = matchstr(word, '^\l\+')
