@@ -74,7 +74,7 @@ def Nearest(dir: string, names: list<string>): string
   var d = dir
   while true
     for name in names
-      if filereadable(d .. '/' .. name)
+      if filereadable(d .. '/' .. name) || name[0] ==# '*' && !empty(globpath(escape(d, ',\'), name, true, true))
         return d
       endif
     endfor
@@ -465,6 +465,24 @@ def Name(): string
   return ''
 enddef
 
+# the tests by the build tool of a project whose runner is not known here
+def Built(dir: string): dict<any>
+  for [names, cmd] in [[['Makefile', 'makefile', 'GNUmakefile'], 'make'], [['pom.xml'], 'mvn'], [['build.gradle', 'build.gradle.kts'], 'gradle'], [['*.sln', '*.csproj'], 'dotnet']]
+    var top = Nearest(dir, names)
+    var own = top .. '/' .. cmd .. 'w'
+    var run = executable(own) ? './' .. cmd .. 'w' : executable(cmd) ? cmd : ''
+    var goal = 'test'
+    if top !=# '' && cmd ==# 'make'
+      var rules = readfile(top .. '/' .. filter(copy(names), (_, n) => filereadable(top .. '/' .. n))[0])
+      goal = indexof(['test', 'tests', 'check'], (_, t) => match(rules, '^' .. t .. '\s*:=\@!') >= 0) < 0 ? ''
+        : filter(['test', 'tests', 'check'], (_, t) => match(rules, '^' .. t .. '\s*:=\@!') >= 0)[0]
+    endif
+    if top !=# '' && run !=# '' && goal !=# ''
+      return {top: top, kind: '', what: run .. ' ' .. goal, cmd: run .. ' ' .. goal}
+    endif
+  endfor
+  return {}
+enddef
 def FindIt(how: string, root: string, jobs: number): dict<any>
   var file = bufname('') ==# '' || &buftype !=# '' ? '' : expand('%:p')
   var own = get(g:, 'vimzip_test', '')
@@ -486,8 +504,9 @@ def FindIt(how: string, root: string, jobs: number): dict<any>
     kind = Nearest(dir, ['Cargo.toml']) !=# '' ? 'rust' : Nearest(dir, ['go.mod']) !=# '' ? 'go'
       : root !=# '' ? 'c' : !empty(JsRunner(dir)) ? 'js' : Nearest(dir, PythonFiles + ['conftest.py', 'requirements.txt']) !=# '' ? 'python' : 'other'
   endif
-  return kind ==# 'python' ? Python(how, file) : kind ==# 'rust' ? Rust(how, file) : kind ==# 'go' ? Go(how, file)
+  var found = kind ==# 'python' ? Python(how, file) : kind ==# 'rust' ? Rust(how, file) : kind ==# 'go' ? Go(how, file)
     : kind ==# 'c' ? Ctest(how, file, root, jobs) : kind ==# 'js' || &filetype =~# '^\%(java\|type\)script' ? Js(how, file) : {}
+  return empty(found) && how ==# 'all' ? Built(file ==# '' ? getcwd() : fnamemodify(file, ':h')) : found
 enddef
 
 # ─── how it went ─────────────────────────────────────────────────────────────────────────────────

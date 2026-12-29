@@ -23,7 +23,8 @@ by `:wq` only, and `:q!` leaves it as it was.
   ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status bar),
   build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, npm, Maven, Gradle, .NET and
   more; errors join the problems), run the test at the cursor or the whole file (`Space ct` / `Space cT`:
-  pytest or unittest, cargo, go, CMake's ctest, Vitest, Jest, Mocha or `node --test`; in another file the last test again, `:Test all` the
+  pytest, unittest or Django, cargo, go, CMake's ctest, Vitest, Jest, Mocha or `node --test`; in
+  another file the last test again, `:Test all` the
   project's; failures join the problems)
 - **Edit**: several places at once: `Ctrl+n` on a word picks it and each `Ctrl+n` more the next one
   (VSCode's `Ctrl+d`), then `c` retypes them all; `Ctrl+/` comments, `Alt+Up` / `Alt+Down` move the

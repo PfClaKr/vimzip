@@ -7716,8 +7716,8 @@ function! s:Test(how) abort
     let run = get(s:, 'test_last', {})
   endif
   if empty(run)
-    call s:Say(a:how ==# 'all' ? 'No tests found here (pytest, cargo, go, ctest, jest, vitest, mocha): or set g:vimzip_test'
-          \ : 'No test in this file (pytest, cargo, go, ctest, jest, vitest, mocha); :Test all runs the project''s, g:vimzip_test sets the command')
+    call s:Say(a:how ==# 'all' ? 'No tests found here; g:vimzip_test sets the command that runs them'
+          \ : 'No test in this file; :Test all runs the project''s, g:vimzip_test sets the command')
     return
   endif
   let run.file = get(run, 'file', file)
