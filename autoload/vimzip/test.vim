@@ -617,10 +617,10 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
     return SaidUnittest(run, lines)
   endif
   for l in lines
-    var m = matchlist(l, '^_\+ \(\S.\{-}\) _\+$')
+    var m = matchlist(l, '^\([_―]\)\1* \(\S.\{-}\) \1\+$')
     if !empty(m) || l =~ '^=\{3,} .* =\{3,}$'
       Done()
-      [title, file, lnum, text] = [get(m, 1, ''), '', '', '']
+      [title, file, lnum, text] = [get(m, 2, ''), '', '', '']
       marked[title] = 1
       native = false
       continue
@@ -674,6 +674,11 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
   endfor
   Done()
   var sums = copy(lines)->filter((_, l) => l =~ '^=\{3,} .*\<in [0-9.]\+s\|^\d\+ .*\<in [0-9.]\+s')
+  # (pytest-sugar's, one below the other)
+  var sugar = match(lines, '^Results ([0-9.]\+s):')
+  if sugar >= 0
+    extend(sums, filter(copy(lines[sugar :]), (_, l) => l =~ '^\s\+\d\+ \%(passed\|failed\|errors\?\)$'))
+  endif
   var failed = Sum(sums, '\d\+\ze failed') + Sum(sums, '\d\+\ze errors\?\>')
   var passed = Sum(sums, '\d\+\ze passed')
   # (-qq says no numbers)
