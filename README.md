@@ -1,9 +1,11 @@
 # vimzip
 
-**A VSCode-like vim on any Linux server in a minute: no root, no dependencies, nothing to configure.**
+**A ready-to-use vim for any Linux server. One download, no root, nothing to configure.**
+
+Completion, debugging, git and a file tree are built in, with many of the keys you know from VS Code.
 
 One archive for x86-64 and ARM64. Every binary in it is statically linked, so it also runs on servers
-too old for VSCode's and Neovim's official builds.
+too old for VS Code's and Neovim's official builds.
 
 ![Installing vimzip over SSH, then completion and debugging](docs/demo.gif)
 
@@ -80,9 +82,9 @@ time on configuration. **Take Neovim** if you want to shape one editor over year
 where vimzip did. For such systems there are
 [unsupported builds](https://github.com/neovim/neovim-releases) made with glibc 2.17. LazyVim's needs are from its README.</sub>
 
-### Compared to VSCode
+### Compared to VS Code
 
-| | vimzip | VSCode + C/C++ extension |
+| | vimzip | VS Code + C/C++ extension |
 |---|---|---|
 | Download | 22 MB | 357 MB |
 | Installed | 77 MB | 1,033 MB |
