@@ -46,7 +46,9 @@ by `:wq` only, and `:q!` leaves it as it was.
   above it (both off in light mode, or in `Space ,`), rename everywhere (`Space cr`), format the file or the selection (`Space cf`), quick fixes (`Ctrl+.` / `Space
   ca`), the problems of the open files in one list (`Space cp`, or click `E`/`W` in the status bar),
   build (`Ctrl+Shift+b` / `Space cb`: CMake, make, cargo, go, npm, Maven, Gradle, .NET and
-  more; errors join the problems)
+  more; errors join the problems), run the test at the cursor or the whole file (`Space ct` / `Space cT`:
+  pytest or unittest, cargo, go, CMake's ctest; in another file the last test again, `:Test all` the
+  project's; failures join the problems)
 - **Edit**: several places at once: `Ctrl+n` on a word picks it and each `Ctrl+n` more the next one
   (VSCode's `Ctrl+d`), then `c` retypes them all; `Ctrl+/` comments, `Alt+Up` / `Alt+Down` move the
   line or the selection; brackets and quotes close themselves
@@ -137,7 +139,7 @@ Saving (`Ctrl+s`, `:w`; not the autosave while typing) formats the file when the
 formatter's settings (`.clang-format`, `.prettierrc`, `rustfmt.toml`, `[tool.ruff.format]` or
 `[tool.black]` in `pyproject.toml`...), and Go and Zig files always; `let g:vimzip_format_on_save = 0`
 (or `1`: whenever a formatter is installed) decides for it. `let g:vimzip_build = 'make debug'` sets the build
-command. Each of the reading and typing aids can be turned off: `g:vimzip_autopairs`, `g:vimzip_snippets`,
+command, `let g:vimzip_test = 'npx jest {file} -t {name}'` the test command. Each of the reading and typing aids can be turned off: `g:vimzip_autopairs`, `g:vimzip_snippets`,
 `g:vimzip_word_highlight`, `g:vimzip_indent_guides`, `g:vimzip_bracket_colors`, `g:vimzip_sticky`
 (`= 0`); so can saving by itself (`g:vimzip_autosave`), the git change marks (`g:vimzip_git_marks`) and
 opening the last files again (`g:vimzip_session`).

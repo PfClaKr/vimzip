@@ -3799,7 +3799,7 @@ function! s:Title(w) abort
   let b = winbufnr(a:w)
   let ft = getbufvar(b, '&filetype')
   return ft ==# 'nerdtree' ? 'EXPLORER' : ft ==# 'vimziptimeline' ? 'TIMELINE' : ft ==# 'tagbar' ? 'OUTLINE' : ft ==# 'vimzipdebug' ? 'DEBUG'
-        \ : b == get(s:, 'build', -1) ? 'BUILD'
+        \ : b == get(s:, 'build', -1) ? (bufname(b) =~# '^Test: ' ? 'TEST' : 'BUILD')
         \ : b == get(s:, 'git_panel', -1) ? (bufname(b) =~# 'git pull' ? 'GIT PULL' : 'GIT PUSH')
         \ : getbufvar(b, '&buftype') ==# 'terminal'
         \   ? get({'gdb': 'DEBUGGER (gdb)', 'debugged-program': 'PROGRAM'}, bufname(b), 'TERMINAL')
@@ -7263,7 +7263,7 @@ function! s:CodeActionPicked(id, result) abort
 endfunction
 
 " Space cp, or a click on E / W in the status bar: the problems of the open files (ALE's) and of the
-" last build in one list at the bottom (VSCode's Problems panel); it follows new checks while open
+" last build or test in one list at the bottom (VSCode's Problems panel); it follows new checks while open
 let s:build_problems = []
 function! s:ProblemItems() abort
   let [items, once, said] = [[], {}, {}]
@@ -7506,6 +7506,10 @@ function! s:Build() abort
     call s:Say('No build file here (Makefile, CMake, cargo, go, npm, Maven, Gradle, .NET ...): or set g:vimzip_build')
     return
   endif
+  call s:RunPanel(cmd, 'Build: ' . cmd, get(s:, 'build_top', getcwd()), function('s:BuildDone'))
+endfunction
+" (a build or a test, in the same panel; done is told the exit status and the job)
+function! s:RunPanel(cmd, name, top, done) abort
   call s:QuietWrite('wall')
   call s:EditWin()
   let from = win_getid()
@@ -7521,8 +7525,8 @@ function! s:Build() abort
   endif
   let blank = bufnr('')
   " (the CMake setting for every build: a Makefile or script that runs CMake gets it too)
-  let s:build = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_name': 'Build: ' . cmd, 'cwd': get(s:, 'build_top', getcwd()),
-        \ 'env': s:CMakeEnv(), 'term_kill': 'hup', 'exit_cb': {job, status -> timer_start(100, {-> s:BuildDone(status, job)})}})
+  let s:build = term_start([&shell, &shellcmdflag, a:cmd], {'curwin': 1, 'term_name': a:name, 'cwd': a:top,
+        \ 'env': s:CMakeEnv(), 'term_kill': 'hup', 'exit_cb': {job, status -> timer_start(100, {-> a:done(status, job)})}})
   if bufexists(blank) && blank != s:build
     execute 'silent! bwipeout' blank
   endif
@@ -7538,11 +7542,24 @@ function! s:Count(n, what) abort
   return a:n . ' ' . a:what . (a:n == 1 ? '' : 's')
 endfunction
 function! s:BuildDone(status, job) abort
-  " (the one another Space cb stopped said "Build failed" while the new one ran)
-  if !bufexists(get(s:, 'build', -1)) || term_getjob(s:build) isnot a:job
+  if !s:PanelEnd(a:job)
     return
   endif
-  let lines = vimzip#build#Lines(getbufline(s:build, 1, '$'))
+  call s:BuildProblems(getbufline(s:build, 1, '$'), get(s:, 'build_top', getcwd()))
+  let errors = len(filter(copy(s:build_problems), 'v:val.type ==# "E"'))
+  call s:ProblemsUpdate()
+  if a:status == 0
+    call s:Say('Build succeeded' . (empty(s:build_problems) ? '' : printf(' (%s: Space cp)', s:Count(len(s:build_problems), 'warning'))))
+  else
+    call s:Say('Build failed' . (empty(s:build_problems) ? '' : printf(': %s, %s (Space cp lists them)', s:Count(errors, 'error'), s:Count(len(s:build_problems) - errors, 'warning'))), 'WarningMsg')
+  endif
+endfunction
+" the panel's program ended: its end shown; 0 for one that is no longer the panel's
+function! s:PanelEnd(job) abort
+  " (the one another Space cb stopped said "Build failed" while the new one ran)
+  if !bufexists(get(s:, 'build', -1)) || term_getjob(s:build) isnot a:job
+    return 0
+  endif
   " (its last lines, which say how it went: vim counts none for the long ones folded over, and they were
   " below the panel)
   for w in win_findbuf(s:build)
@@ -7550,6 +7567,10 @@ function! s:BuildDone(status, job) abort
       call win_execute(w, 'normal! Gzb')
     endif
   endfor
+  return 1
+endfunction
+function! s:BuildProblems(out, top) abort
+  let lines = vimzip#build#Lines(a:out)
   " (the kind of each message apart from its text, notes left out, Rust's error[E0425], Maven's
   " [ERROR] file:[line,col], .NET's and TypeScript's file(line,col), Kotlin's e: file://, sbt's
   " [error] and OCaml's File "a.ml", line 1)
@@ -7560,7 +7581,7 @@ function! s:BuildDone(status, job) abort
         \ . '%-G%f:%l:%c: note: %m,%-G%f:%l: note: %m,%f(%l\,%c): %t%*[^ ] TS%n: %m,%f:%l: %trror: %m,%f:%l: %tarning: %m,' . &errorformat . (&errorformat ==# &g:errorformat ? '' : ',' . &g:errorformat)
   " (Zig's "referenced by:", places in its library and no messages: "4 errors" of one)
   call filter(lines, 'v:val !~# ''^\s\+\S[^:]*: \f\+:\d\+:\d\+\s*$''')
-  let top = get(s:, 'build_top', getcwd())
+  let top = a:top
   " (built from a folder above this one: its names are from there)
   let from = top ==# getcwd() ? [] : ["make: Entering directory '" . top . "'"]
   if !empty(from)
@@ -7571,13 +7592,65 @@ function! s:BuildDone(status, job) abort
   " (a name that is no file's was text: Enter on it opened an empty one)
   let s:build_problems = map(filter(qf, 'v:val.valid && v:val.bufnr && filereadable(bufname(v:val.bufnr))'), 'extend(v:val, {"type": v:val.type ==# "" ? "E" : toupper(v:val.type)})')
   call vimzip#cols#build(s:build_problems, lines)
-  let errors = len(filter(copy(s:build_problems), 'v:val.type ==# "E"'))
-  call s:ProblemsUpdate()
-  if a:status == 0
-    call s:Say('Build succeeded' . (empty(s:build_problems) ? '' : printf(' (%s: Space cp)', s:Count(len(s:build_problems), 'warning'))))
-  else
-    call s:Say('Build failed' . (empty(s:build_problems) ? '' : printf(': %s, %s (Space cp lists them)', s:Count(errors, 'error'), s:Count(len(s:build_problems) - errors, 'warning'))), 'WarningMsg')
+endfunction
+
+" Space ct: the test the cursor is in, or the file's tests where it is in none; in a file without tests the
+" last one again, so that it can be run from the code it tests. Space cT: the whole file. :Test all: the
+" project's (autoload/vimzip/test.vim; g:vimzip_test sets the command). The failures join the problems.
+function! s:Test(how) abort
+  if index(['near', 'file', 'all', 'last'], a:how) < 0
+    call s:Say(':Test  :Test file  :Test all  :Test last', 'WarningMsg')
+    return
   endif
+  call s:EditWin()
+  let file = &buftype ==# '' && bufname('') !=# '' ? expand('%:p') : getcwd() . '/x'
+  let run = a:how ==# 'last' ? {} : vimzip#test#Find(a:how, s:CMakeRoot(file), s:jobs)
+  if empty(run) && a:how !=# 'all'
+    let run = get(s:, 'test_last', {})
+  endif
+  if empty(run)
+    call s:Say(a:how ==# 'all' ? 'No tests found here (pytest, cargo, go, ctest): or set g:vimzip_test'
+          \ : 'No test in this file (pytest, cargo, go, ctest); :Test all runs the project''s, g:vimzip_test sets the command')
+    return
+  endif
+  let run.file = get(run, 'file', file)
+  let s:test_last = run
+  call s:RunPanel(run.cmd, 'Test: ' . run.what, run.top, function('s:TestDone', [run]))
+  call s:Say('Testing ' . run.what . ' ...')
+endfunction
+function! s:TestDone(run, status, job) abort
+  if !s:PanelEnd(a:job)
+    return
+  endif
+  let out = getbufline(s:build, 1, '$')
+  let said = vimzip#test#Said(a:run, out)
+  let s:build_problems = []
+  if a:status != 0 && empty(said.items)
+    " (it did not come to the tests: the compiler's errors)
+    call s:BuildProblems(out, a:run.top)
+  elseif a:status != 0
+    let s:build_problems = said.items
+    call vimzip#cols#build(s:build_problems, out)
+  endif
+  call s:ProblemsUpdate()
+  if said.none
+    call s:Say('No test ran: ' . a:run.what, 'WarningMsg')
+  elseif a:status == 0
+    call s:Say(said.passed ? s:Count(said.passed, 'test') . ' passed' : 'Tests passed: ' . a:run.what)
+  else
+    let n = len(s:build_problems)
+    if n && get(g:, 'vimzip_test_problems', 0) && !(s:ProblemsShown() && getqflist({'winid': 0}).winid) && !s:TermPopup() && getcmdwintype() ==# ''
+      let from = win_getid()
+      call s:Problems()
+      call win_gotoid(from)
+    endif
+    call s:Say((said.failed ? s:Count(said.failed, 'test') . ' failed' . (said.passed ? ', ' . said.passed . ' passed' : '') : 'Tests failed')
+          \ . (n ? ' (Space cp lists ' . (n == 1 ? 'it' : 'them') . ')' : ''), 'WarningMsg')
+  endif
+endfunction
+command! -nargs=? -complete=custom,s:TestArgs Test call s:Test(<q-args> ==# '' ? 'near' : <q-args>)
+function! s:TestArgs(...) abort
+  return "file\nall\nlast"
 endfunction
 
 " merge conflicts (<<<<<<< ... ======= ... >>>>>>>): colored as VSCode does, with the choices above
@@ -8071,6 +8144,8 @@ nnoremap <silent> <C-.> :<C-u>call <SID>CodeAction()<CR>
 nnoremap <silent> <leader>cp :<C-u>call <SID>Problems(1)<CR>
 nnoremap <silent> <leader>cb :<C-u>call <SID>Build()<CR>
 nnoremap <silent> <C-S-b> :<C-u>call <SID>Build()<CR>
+nnoremap <silent> <leader>ct :<C-u>call <SID>Test('near')<CR>
+nnoremap <silent> <leader>cT :<C-u>call <SID>Test('file')<CR>
 " Ctrl+/ comments the line or the selection, Alt+Up / Down moves it (vim has nothing on these keys;
 " most terminals send Ctrl+_ for Ctrl+/)
 for s:k in ['<C-/>', '<C-_>']

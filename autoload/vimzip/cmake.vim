@@ -100,6 +100,11 @@ endfunction
 function! s:Debug(lists) abort
   return $CMAKE_BUILD_TYPE ==# '' && match(readfile(a:lists), 'CMAKE_BUILD_TYPE') < 0
 endfunction
+" the folder the project at top is built in, there or not yet
+function! vimzip#cmake#dir(top) abort
+  let builds = vimzip#cmake#builds(a:top)
+  return get(filter(copy(builds), 's:Ready(v:val, a:top)') + builds, 0, (a:top ==# '.' ? '' : a:top . '/') . 'build')
+endfunction
 " the command that builds it, jobs at a time ('' if CMake has nothing here): cmake --build with a bare
 " -j started every compiler at once with make, hundreds in a large project
 function! vimzip#cmake#command(top, jobs) abort
@@ -109,7 +114,7 @@ function! vimzip#cmake#command(top, jobs) abort
   if empty(ready) && !filereadable(lists)
     return ''
   endif
-  let dir = get(ready + builds, 0, (a:top ==# '.' ? '' : a:top . '/') . 'build')
+  let dir = vimzip#cmake#dir(a:top)
   let build = 'cmake --build ' . shellescape(dir) . ' -j ' . a:jobs
   if !empty(ready)
     return build
