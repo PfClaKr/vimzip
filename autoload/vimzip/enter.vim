@@ -158,11 +158,6 @@ export def Indent(): number
   return indent(p) + (Count(before, how)[0] > 0 ? shiftwidth() : 0)
 enddef
 
-# Django's and Liquid's: vim's knew HTML's tags only, or lost count at an {% endif %}. = goes by vim's
-export def Mixed(own: string): number
-  return vimzip#blocks#Typing() && searchpair('\c<\%(script\|style\)\>', '', '\c</\%(script\|style\)>', 'bnW') == 0 ? Indent() : eval(own)
-enddef
-
 # Julia: "f(x) =" has its body a step in (vim's knew blocks and brackets only)
 export def Julia(): number
   var p = prevnonblank(v:lnum - 1)

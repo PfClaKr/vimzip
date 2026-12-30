@@ -1,6 +1,7 @@
 vim9script
-# 'indentexpr' for markup with a language in it: ERB (vim's lost count at an "if" and at most ends of tags) and
-# Svelte (vim has none). Tags, blocks and brackets are counted together from the top of the file.
+# 'indentexpr' for markup with a language in it: ERB (vim's lost count at an "if" and at most ends of tags),
+# Svelte (vim has none), Django, Jinja, Twig and Liquid (= knew no {% if %}). Tags, blocks and brackets are
+# counted together from the top of the file.
 
 const Void = '^\%(area\|base\|br\|col\|embed\|hr\|img\|input\|link\|meta\|param\|source\|track\|wbr\)$'
 # (their end may be left out)
@@ -15,9 +16,19 @@ const Signs = {
   },
   'svelte': {
     'code': Text .. '\|`\%(\\.\|[^`\\]\)*`\|/\*.\{-}\*/\|\%(^\|\s\)//.*\|[][(){}]',
-    'tag': '[{"'']\|/\=>',
+    'tag': '{\|["'']\|/\=>',
     'text': '{[#/:]\=\|<!--\|</\a[[:alnum:]:._-]*\s*\%(>\|$\)\|<\a[[:alnum:]:._-]*',
+  },
+  'django': {
+    'code': Text .. '\|[-+]\=[%}]}\|[][(){}]',
+    'tag': '{[%{#]\|["'']\|/\=>',
+    'text': '{[%{#]\|<!--\|</\a[[:alnum:]:._-]*\s*\%(>\|$\)\|<\a[[:alnum:]:._-]*',
   }}
+# what else a {% ... %} begins, besides what has its {% end... %} in the file
+const Blocks = '^\%(if\|for\|block\|macro\|filter\|call\|with\|autoescape\|embed\|verbatim\|raw\|unless\|case\|capture\|tablerow\|comment'
+  .. '\|spaceless\|blocktrans\%(late\)\=\|ifchanged\|form\|paginate\|cache\|apply\|sandbox\)$'
+const Else = '^\%(else\|elif\|elsif\|elseif\|empty\|when\|plural\)$'
+var names: list<string> = []
 
 # what is open after each line: [what, its line, its name, how far in from the line's first letter what follows it is]
 var open: list<list<any>> = []
@@ -42,9 +53,9 @@ def ReadOn(kind: dict<string>, line: string, lnum: number, before: list<any>): l
   var i = 0
   while i < len(text)
     var top = empty(stack) ? '' : stack[-1][0]
-    if top ==# 'script' || top ==# 'style' || top ==# '-->' || top ==# '#>'
+    if top ==# 'script' || top ==# 'style' || top ==# '-->' || top ==# '#>' || top ==# '#}'
       # (as far as its end; a style's brackets)
-      var ends = top ==# '#>' ? '%>' : top ==# '-->' ? '-->' : stack[-1][2] ==# 'do' ? '<%-\=\s*end\>' : '\c</' .. top .. '\s*>'
+      var ends = top ==# '#>' ? '%>' : top ==# '-->' || top ==# '#}' ? top : stack[-1][2] ==# 'do' ? '<%-\=\s*end\>' : '\c</' .. top .. '\s*>'
       i = matchend(text, ends, i)
       if i < 0
         return stack
@@ -53,7 +64,7 @@ def ReadOn(kind: dict<string>, line: string, lnum: number, before: list<any>): l
       continue
     endif
     var where = top ==# '<' ? 'tag' : top ==# '"' ? 'tag' : top =~ '^[<({]' || top ==# 'word' ? 'code' : 'text'
-    var pat = top ==# '"' ? stack[-1][2] .. '\|' .. (kind.tag =~ '^<%' ? '<%[-=#]\=' : '{') : kind[where]
+    var pat = top ==# '"' ? stack[-1][2] .. '\|' .. matchstr(kind.tag, '^.\{-}\ze\\|') : kind[where]
     # (the 1: "^" is the line's beginning, not i)
     var [sign, from, to] = matchstrpos(text, pat, i, 1)
     if from < 0
@@ -65,6 +76,26 @@ def ReadOn(kind: dict<string>, line: string, lnum: number, before: list<any>): l
       add(stack, [sign ==# '<%#' ? '#>' : '<%', lnum, '', next])
     elseif sign ==# '<!--'
       add(stack, ['-->', lnum, '', next])
+    elseif sign ==# '{#' && kind is Signs.django
+      add(stack, ['#}', lnum, '', next])
+    elseif sign =~ '^{[%{]$'
+      var name = sign ==# '{%' ? matchstr(text, '^[-+]\=\s*\zs\w\+', to) : ''
+      if name =~# '^end' || name =~# Else
+        var at = Last(stack, 'block')
+        while at >= 0 && name !~# Else && len(name) > 3 && stack[at][2] !=# name[3 :]
+          at = at == 0 ? -1 : Last(stack[: at - 1], 'block')
+        endwhile
+        if at >= 0
+          var old = stack[at][2]
+          remove(stack, at, -1)
+          if name =~# Else
+            add(stack, ['block', lnum, old, 0])
+          endif
+        endif
+      elseif (index(names, name) >= 0 || name =~# Blocks) && name !=# '' && !(name ==# 'set' && strpart(text, to) =~ '^[^%]*=')
+        add(stack, ['block', lnum, name, 0])
+      endif
+      add(stack, ['{%', lnum, '', next])
     elseif top ==# '"'
       if sign ==# '{'
         add(stack, ['{', lnum, '', next])
@@ -126,6 +157,11 @@ def ReadOn(kind: dict<string>, line: string, lnum: number, before: list<any>): l
           add(stack, one[0] ==# 'word' && one[2] =~# '^do' && text =~# '\<javascript_tag\>' ? ['script', left[0][1], 'do', 0] : ['block', left[0][1], '', 0])
         endfor
       endif
+    elseif sign =~ '[%}]}$'
+      var at = Last(stack, '{%')
+      if at >= 0
+        remove(stack, at, -1)
+      endif
     elseif sign =~ '^[[({]$'
       add(stack, ['(', lnum, '', next])
     elseif sign =~ '^[])}]$' || sign ==# 'end' || sign =~# '^\%(else\|elsif\|when\|in\|rescue\|ensure\)$'
@@ -156,7 +192,7 @@ def Closes(kind: dict<string>, line: string, lnum: number, stack: list<any>): li
   if empty(stack)
     return []
   endif
-  var signs = matchstr(line, '^\%(</\a[^>]*>\|{[/:]\w\+[^}]*}\=\|<%-\=\s*\%(end\|else\|elsif\|when\|in\|rescue\|ensure\)\>\|<%-\=\s*}\|\%(end\|else\|elsif\|when\|rescue\|ensure\)\>\|[-+=]\=%>\|-->\|/\=>\ze\s*\%($\|</\)\|[])}]\)')
+  var signs = matchstr(line, '^\%(</\a[^>]*>\|{%[-+]\=\s*\%(end\w*\|else\|elif\|elsif\|elseif\|empty\|when\|plural\)\>\%(.\{-}%}\)\=\|[-+]\=[%}#]}\|{[/:]\w\+[^}]*}\=\|<%-\=\s*\%(end\|else\|elsif\|when\|in\|rescue\|ensure\)\>\|<%-\=\s*}\|\%(end\|else\|elsif\|when\|rescue\|ensure\)\>\|[-+=]\=%>\|-->\|/\=>\ze\s*\%($\|</\)\|[])}]\)')
   if signs ==# ''
     return []
   endif
@@ -182,7 +218,7 @@ def Closes(kind: dict<string>, line: string, lnum: number, stack: list<any>): li
 enddef
 
 export def Indent(): number
-  var kind = get(Signs, &filetype, Signs.eruby)
+  var kind = get(Signs, &filetype, Signs.django)
   var lnum = v:lnum
   var typing = vimzip#blocks#Typing()
   vimzip#blocks#Anew()
@@ -190,6 +226,14 @@ export def Indent(): number
   if buf == bufnr() && b:changedtick - tick <= 1 && lnum > 2 && len(lines) == lnum - 2 && getline(lnum - 2) ==# lines[-1]
     add(lines, getline(lnum - 1))
   else
+    if kind is Signs.django
+      # (a project's own {% element %} ... {% endelement %}, too)
+      var ends = matchbufline('%', '{%[-+]\=\s*end\zs\w\+', 1, '$')->mapnew((_, m) => m.text)->sort()->uniq()
+      if ends != names
+        names = ends
+        buf = 0
+      endif
+    endif
     var now = lnum > 1 ? getline(1, lnum - 1) : []
     var same = buf == bufnr() ? min([len(lines), len(now)]) : 0
     if same > 0 && lines[: same - 1] != now[: same - 1]
@@ -219,6 +263,9 @@ export def Indent(): number
   var closed = Closes(kind, line, lnum, stack)
   if !empty(closed)
     return indent(closed[1])
+  elseif top[0] ==# 'script' && !typing && match(lines, '^\s*[{<]%', top[1]) >= 0
+    # (<% if %> among its lines: they are as the file has them)
+    return vimzip#blocks#Same(lnum)
   elseif top[0] ==# 'script'
     var n = p == top[1] ? indent(p) + shiftwidth() : vimzip#indent#Inside(lnum, nextnonblank(top[1] + 1))
     # (a comment's lines; what goes on from the line above)
@@ -227,7 +274,7 @@ export def Indent(): number
       : indent(p) + (line =~ '^[?&|]' && getline(p) !~ '^\s*[?&|:]' ? shiftwidth() : 0)
   elseif top[0] ==# 'style'
     return p == top[1] ? indent(p) + shiftwidth() : vimzip#indent#Rules(p, top[1], line)
-  elseif top[0] ==# '-->' || top[0] ==# '#>' || top[0] ==# 'tag' && top[2] =~? '^\%(pre\|textarea\)$'
+  elseif top[0] =~ '^\%(-->\|#[>}]\)$' || top[0] ==# 'tag' && top[2] =~? '^\%(pre\|textarea\)$'
     return !typing ? vimzip#blocks#Same(lnum) : p != top[1] ? indent(p)
       : top[0] ==# '-->' && top[3] < len(trim(getline(p))) ? indent(p) + strdisplaywidth(strpart(trim(getline(p)), 0, top[3]))
       : indent(p) + (&filetype ==# 'svelte' ? 0 : shiftwidth())
@@ -254,7 +301,7 @@ export def Indent(): number
   elseif !typing && top[2] ==? 'html' && line =~? '^<\%(head\|body\)\>' && indent(lnum) == indent(top[1])
     # (in line with <html>, where the file has them so)
     return indent(lnum)
-  elseif &filetype !=# 'svelte'
+  elseif &filetype ==# 'eruby' || top[0] ==# '<' && &filetype !=# 'svelte' && !typing && indent(lnum) == indent(top[1]) + top[3]
     # (under the first of a call's arguments, or of a tag's)
     var first = trim(getline(top[1]))
     if top[0] =~ '^[(<]$' && top[3] < len(first)

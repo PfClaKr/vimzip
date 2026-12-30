@@ -436,8 +436,10 @@ augroup vimzip_indent
   " (Python's own languages)
   autocmd FileType starlark,tiltfile,snakemake,kivy if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Python() indentkeys=0{,0},0),0],!^F,o,O,e,<:>,=elif,=except
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
-  autocmd FileType htmldjango,liquid if &l:indentexpr =~# '^\%(HtmlIndent\|GetLiquidIndent\)()$'
-        \ | let &l:indentexpr = 'vimzip#enter#Mixed("g:' . &l:indentexpr . '")' | setlocal indentkeys+=0=</,=end,=else,=elif,=elsif,=empty | endif
+  autocmd FileType htmldjango,liquid,jinja,twig,nunjucks if &l:indentexpr =~# '^$\|^\%(HtmlIndent\|GetLiquidIndent\)()$'
+        \ && expand('<afile>:t') !~? '\.\%(ya\=ml\|conf\|cfg\|ini\|sh\|json\|service\|env\|toml\|txt\|sql\|py\|properties\|js\|css\|md\)\>'
+        \ | setlocal indentexpr=vimzip#markup#Indent() indentkeys=o,O,<>>,!^F,0=</,0),0],0},=end,=else,=elif,=elsif,=elseif,=empty
+        \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType eruby if &l:indentexpr =~# '^GetErubyIndent(' && get(b:, 'eruby_subtype', 'html') =~# '^\%(html\|xhtml\|xml\|svg\|turbo_stream\)$'
         \ | setlocal indentexpr=vimzip#markup#Indent() indentkeys=o,O,<>>,!^F,0=</,0),0],0},=end,=else,=elsif,=rescue,=ensure,=when | endif
   autocmd FileType svelte if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#markup#Indent()
@@ -1125,8 +1127,18 @@ function! s:NewName(b, old, ...) abort
     execute 'silent! doautocmd <nomodeline> gutentags_buffer_' . a:b 'BufWritePost' fnameescape(expand('%:p'))
   endif
 endfunction
+" a new file's kind told by what is in it, a script without an extension (#!/usr/bin/env python3) or a Django
+" template: vim looks when a file is opened, when there was nothing in it yet
+function! s:KindNow() abort
+  if &buftype ==# '' && !exists('b:vimzip_kind') && (&filetype ==# '' && getline(1) =~# '^#!.'
+        \ || &filetype ==# 'html' && match(getline(1, 20), '{%-\=\s*\%(extends\|load\|block\|include\|if\|for\)\>') >= 0)
+    let b:vimzip_kind = 1
+    silent filetype detect
+  endif
+endfunction
 augroup vimzip_autosave
   autocmd!
+  autocmd BufWritePost * if str2nr(expand('<abuf>')) == bufnr('') | call s:KindNow() | endif
   autocmd BufFilePre * let s:old_name = expand('%:p')
   " (:w name in a buffer without one is no BufFilePost)
   autocmd BufWritePost * if !exists('b:vimzip_indented') && &buftype ==# '' && str2nr(expand('<abuf>')) == bufnr('')
