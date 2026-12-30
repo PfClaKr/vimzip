@@ -581,6 +581,9 @@ def Defined(files: list<string>, pat: string): list<any>
   endfor
   return []
 enddef
+# Python's line between an exception and the one raised from it: the last is what the test failed with, and
+# its traceback begins in the test (the first's where it was caught)
+const Raised = '^\%(  | \)\?\%(The above exception was the direct cause of\|During handling of the above exception,\)'
 def Sum(lines: list<string>, pat: string): number
   return reduce(lines, (n, l) => n + str2nr(matchstr(l, pat)), 0)
 enddef
@@ -589,6 +592,7 @@ enddef
 def SaidUnittest(run: dict<any>, lines: list<string>): dict<any>
   var items: list<any> = []
   var [title, at, text] = ['', [], '']
+  var bad = {}
   var Done = () => {
     if title !=# '' && !empty(at)
       add(items, Item(at[0], at[1], title .. ': ' .. (text ?? 'failed')))
@@ -601,28 +605,44 @@ def SaidUnittest(run: dict<any>, lines: list<string>): dict<any>
       # (a subtest's own values are kept: [name] (i=2))
       var class = matchstr(m[2], '^(\zs[^)]\+')->split('\.')->filter((_, n) => n !=# m[1])->get(-1, '')
       [title, at, text] = [(class ==# '' || class ==# '__main__' ? '' : class .. '.') .. m[1] .. matchstr(m[2], ') \zs.*'), [], '']
-      if title =~# '\<_FailedTest\.'
+      if m[2] =~# '\<_FailedTest\.'
         title = m[1]
+      endif
+      # (once for a test with several bad subtests or whose tearDown fails too)
+      if m[1] !~# '^\%(setUp\|tearDown\)\%(Class\|Module\)$'
+        bad[m[1] .. matchstr(m[2], '^([^)]*)')] = 1
       endif
       continue
     elseif l =~# '^Ran \d\+ test'
       break
+    elseif l =~# '^UNEXPECTED SUCCESS: '
+      Done()
+      title = ''
+      m = matchlist(l, '(\(\%(\h\w*\.\)\+\)\(\h\w*\)\.\(\h\w*\))$')
+      var here = empty(m) ? [] : Defined([Place(run, substitute(m[1], '\.', '/', 'g')[: -2] .. '.py')], '\<def\s\+' .. m[3] .. '\>')
+      if !empty(here)
+        add(items, Item(here[0], here[1], m[2] .. '.' .. m[3] .. ': passed, though marked @expectedFailure'))
+      endif
+      continue
+    elseif title !=# '' && l =~# Raised
+      [at, text] = [[], '']
     endif
-    m = matchlist(l, '^\s\+File "\(.\{-}\)", line \(\d\+\)')
+    m = matchlist(l, '^\%(  |\)\?\s\+File "\(.\{-}\)", line \(\d\+\)\(, in\)\?')
     if !empty(m)
       # (the first of the project's own: the test, not what it called; a line that cannot be read, that)
-      if empty(at) && m[1] !~ '/\%(site-packages\|lib/python[0-9.]\+\)/' && Place(run, m[1]) !=# ''
+      if (empty(at) || m[3] ==# '') && m[1] !~ '/\%(site-packages\|lib/python[0-9.]\+\)/' && Place(run, m[1]) !=# ''
         at = [Place(run, m[1]), m[2]]
       endif
-    elseif title !=# '' && text ==# '' && l =~# '^[A-Za-z_][[:alnum:]_.]*\%(:\|$\)' && l !~# '^Traceback'
-      text = l
+    elseif title !=# '' && text ==# '' && l =~# '^\%(  | \)\?[A-Za-z_][[:alnum:]_.]*\%(:\|$\)' && l !~# '^Traceback\|^ImportError: Failed to import test module: '
+      text = substitute(l, '^  | ', '', '')
     endif
   endfor
   Done()
   var ran = Sum(lines, '^Ran \zs\d\+')
   var sums = copy(lines)->filter((_, l) => l =~ '^FAILED (')
-  var failed = Sum(sums, 'failures=\zs\d\+') + Sum(sums, 'errors=\zs\d\+')
-  return {items: items, failed: failed, passed: max([0, ran - failed]), none: ran == 0}
+  var failed = Sum(sums, 'failures=\zs\d\+') + Sum(sums, 'errors=\zs\d\+') + Sum(sums, 'unexpected successes=\zs\d\+')
+  var passed = ran - len(bad) - Sum(sums, 'unexpected successes=\zs\d\+') - Sum(copy(lines)->filter((_, l) => l =~ '^\%(FAILED\|OK\) ('), 'skipped=\zs\d\+')
+  return {items: items, failed: failed, passed: max([0, passed]), none: ran == 0}
 enddef
 
 def SaidPython(run: dict<any>, lines: list<string>): dict<any>
@@ -690,6 +710,10 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
       if !empty(m)
         add(places, [Place(run, m[1]), str2nr(m[2]), m[3]])
       endif
+      continue
+    endif
+    if l =~# Raised
+      [file, lnum, text] = ['', '', '']
       continue
     endif
     first = first ?? trim(l)
