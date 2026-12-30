@@ -438,6 +438,11 @@ augroup vimzip_indent
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType htmldjango,liquid if &l:indentexpr =~# '^\%(HtmlIndent\|GetLiquidIndent\)()$'
         \ | let &l:indentexpr = 'vimzip#enter#Mixed("g:' . &l:indentexpr . '")' | setlocal indentkeys+=0=</,=end,=else,=elif,=elsif,=empty | endif
+  autocmd FileType eruby if &l:indentexpr =~# '^GetErubyIndent(' && get(b:, 'eruby_subtype', 'html') =~# '^\%(html\|xhtml\|xml\|svg\|turbo_stream\)$'
+        \ | setlocal indentexpr=vimzip#markup#Indent() indentkeys=o,O,<>>,!^F,0=</,0),0],0},=end,=else,=elsif,=rescue,=ensure,=when | endif
+  autocmd FileType svelte if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#markup#Indent()
+        \ indentkeys=o,O,<>>,!^F,0=</,0),0],0},=/if,=/each,=/await,=/key,=/snippet,=:else,=:then,=:catch
+        \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType julia if &l:indentexpr ==# 'GetJuliaIndent()' | setlocal indentexpr=vimzip#enter#Julia() | endif
   autocmd FileType,BufReadPost,BufNewFile * call s:KeepIndent()
   " (Enter after "/// text" put "//" there, without a space)

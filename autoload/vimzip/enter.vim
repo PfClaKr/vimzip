@@ -1,5 +1,5 @@
 vim9script
-# Enter in the languages vim has no indent for (Crystal, Nim, Haskell, F#, CoffeeScript, Svelte, Razor, Twig ...): the
+# Enter in the languages vim has no indent for (Crystal, Nim, Haskell, F#, CoffeeScript, Razor, Twig ...): the
 # next line a step in after what opens a block, "end" and "else" back under its first line. Only while typing:
 # = leaves their lines as they are.
 
@@ -34,7 +34,7 @@ const Known: dict<dict<any>> = {
   haskell: {last: Layout, note: '--'}, purescript: {last: Layout, note: '--'}, agda: {last: Layout, note: '--'},
   roc: {last: '\%([^=<>!:]=\|->\|\<is\)$\|^\%(if\|else\)\>.*\%(then\|else\)$', note: '#'},
   lean: {last: '\%(:=\|=>\|\<\%(by\|where\|do\|then\|else\)\)$', note: '--'},
-  svelte: {open: '{#\w', close: '{/\w', mid: '^{:\w', tags: true}, razor: {tags: true}, htmlangular: {tags: true}, cf: {tags: true}, mason: {tags: true},
+  razor: {tags: true}, htmlangular: {tags: true}, cf: {tags: true}, mason: {tags: true},
   twig: Percent, jinja: Percent, htmldjango: Percent, liquid: Percent,
   mustache: {open: '{{[#^]', close: '{{/', mid: '^{{\s*else\>', tags: true},
   smarty: {open: '{\%(if\|foreach\|for\|while\|section\|block\|capture\|function\|literal\|strip\|nocache\)\>', close: '{/\w', mid: '^{\%(else\|elseif\|foreachelse\)\>', tags: true},
@@ -54,7 +54,7 @@ export def Keys(): string
   # (a closing bracket put in by itself is stepped over: no key to indent by; "end" and "else" are typed)
   const Words = {crystal: '0=end 0=else 0=elsif 0=when 0=rescue 0=ensure', csh: '0=end 0=endif 0=endsw 0=else', applescript: '0=~end 0=~else',
     plsql: '0=~end 0=~else 0=~elsif 0=~exception', mysql: '0=~end 0=~else 0=~elseif', earthfile: '0=END 0=ELSE 0=CATCH 0=FINALLY',
-    apache: '0=</', svelte: '0=</ =/if =/each =/await =/key =/snippet =:else =:then =:catch', mustache: '0=</ =/ =else',
+    apache: '0=</', mustache: '0=</ =/ =else',
     smarty: '0=</ =/if =/foreach =/for =/while =/section =/block =else', latte: '0=</ =/if =/foreach =/for =/while =/block =/ =else', ejs: '0=</ <>>'}
   var keys = get(Words, &filetype, has_key(how, 'words') ? '0=' .. substitute(how.words, ' ', ' 0=', 'g') : get(how, 'tags', false) ? '0=</ =end =else =elif =elsif =empty' : '')
   return join(['!^F', 'o', 'O'] + split(keys), ',')

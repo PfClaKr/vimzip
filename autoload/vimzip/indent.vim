@@ -98,7 +98,7 @@ const Generic = '^\s*\%(\%(public\|protected\|private\|static\|final\|abstract\|
 const Query = '^\%(from\|let\|where\|select\|orderby\|join\|group\)\s\%([^=;]*;\)\@!'
 const Super = '^\s*[])}]\+ \+: '
 # an operator at a line's end: it goes on in the next
-const Going = '\%(&&\|||\|??\|?:\|[^+]+\|[^-]-\|\s[*/%|&]\)$'
+const Going = '\%(&&\|||\|??\|?:\|[^+]+\|[^-]-\|\s[*/%|&<>]\)$'
 # where the next character that says something is
 const Next = {'E': '[<{]', 'T': '["''{/<>]', '`': '[`$\\]', '<': '[]["''`/(){}<>]', '': '[]["''`/(){}<]'}
 # as read last: the lines from the first on, and what was open after each
@@ -267,7 +267,8 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
         elseif text[i + 1] =~ '[[:alpha:]_$]' && strpart(text, i) !~# '^<\w\+\%(\s\+extends\>\|\s*,\)'
           add(open, ['T', lnum, false])
         endif
-      elseif c ==# '<' && i + 1 >= end
+      elseif c ==# '<' && i + 1 >= end && text[i - 1] !~ '\s'
+        # (f<  with its types below; "a <" goes on as "a &&" does)
         add(open, ['<', lnum, true])
       endif
     endif
@@ -483,7 +484,7 @@ enddef
 def InText(lnum: number, col = 1): bool
   return indexof(synstack(lnum, col), (_, id) => synIDattr(id, 'name') =~? 'comment\|string') >= 0
 enddef
-def Inside(lnum: number, from = 0): number
+export def Inside(lnum: number, from = 0): number
   if lnum < 2
     return -1
   endif
@@ -830,7 +831,7 @@ def Inside(lnum: number, from = 0): number
       return base
     endif
     var q = prevnonblank(p - 1)
-    return indent(p) + (q >= at && q > start && read[q - start] =~ '=>$' && q == p - 1 || q > at && (read[q - start] =~ Going || read[q - start] =~# '\%(=>\|[=:]\|^\s*return\)$') ? 0 : on)
+    return indent(p) + (q >= at && q > start && read[q - start] =~ '=>$' && q == p - 1 || q > at && (read[q - start] =~ Going && !(before =~ '\s[<>]$' && read[q - start] =~ '\%(&&\|||\)$') || read[q - start] =~# '\%(=>\|[=:]\|^\s*return\)$') ? 0 : on)
   elseif kind ==# '' || kind ==# '{'
     # a statement without its ";"
     if Header(before)
@@ -1272,10 +1273,26 @@ def HtmlLine(): number
     var n = Inside(lnum, nextnonblank(at + 1))
     return n >= 0 ? n : indent(p)
   endif
+  return Rules(p, at, line)
+enddef
+
+# what is in a <style> that begins in line at, by the line p above it
+export def Rules(p: number, at: number, line: string): number
   var before = trim(substitute(getline(p), '/\*.\{-}\*/', '', 'g'))
-  return before =~ '^\*' && before !~ '[{,]$' ? indent(p) - (before =~ '\*/$' ? 1 : 0)
-    : before =~ '^/\*' && before !~ '\*/' ? indent(p) + (line =~ '^\*' ? 1 : 0)
-    : max([0, indent(p) + (before =~ '{$' ? shiftwidth() : 0) - (line =~ '^}' ? shiftwidth() : 0)])
+  if before =~ '^\*' && before !~ '[{,]$'
+    return indent(p) - (before =~ '\*/$' ? 1 : 0)
+  elseif before =~ '^/\*' && before !~ '\*/'
+    return indent(p) + (line =~ '^\*' ? 1 : 0)
+  elseif before =~ '^[[:alnum:]-]\+:$'
+    # (its value on the lines below)
+    return indent(p) + shiftwidth()
+  endif
+  # (after such a value: from its first line)
+  var l = p
+  while before =~ ';$' && l - 1 > at && getline(l - 1) =~ '[:,]\s*$' && indent(l - 1) <= indent(l)
+    l -= 1
+  endwhile
+  return max([0, indent(l) + (before =~ '{$' ? shiftwidth() : 0) - (line =~ '^}' ? shiftwidth() : 0)])
 enddef
 
 def Template(lnum: number): number
