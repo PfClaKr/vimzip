@@ -3703,6 +3703,8 @@ for [s:k, s:how] in [['<RightMouse>', 1], ['<S-F10>', 0]]
   execute 'inoremap <silent>' s:k '<Esc>:call <SID>RightClick(0, ' . s:how . ')<CR>'
   execute 'xnoremap <silent>' s:k ':<C-u>call <SID>RightClick(1, ' . s:how . ')<CR>'
 endfor
+" (from a terminal: over another window; in its own it is the program's)
+tnoremap <silent> <expr> <RightMouse> win_gettype() ==# 'popup' <Bar><Bar> getmousepos().winid == win_getid() ? "\<lt>RightMouse>" : "\<lt>C-w>:call VimzipRightClick()\<lt>CR>"
 for s:k in ['<RightDrag>', '<RightRelease>', '<2-RightMouse>', '<3-RightMouse>', '<4-RightMouse>']
   execute 'noremap <silent>' s:k '<Nop>'
   execute 'inoremap <silent>' s:k '<Nop>'
@@ -4445,8 +4447,11 @@ function! s:Bottom(buf, vertical, under) abort
   endif
   return a:under
 endfunction
-" on a low screen the terminal and the build give their place to the debugger, and the terminal comes back
-let s:put_away = 0
+" on a low screen the terminal and the build give their place to the debugger or the problems, and come back
+let s:put_away = []
+augroup vimzip_bottom
+  autocmd!
+augroup END
 function! VimzipBottomAway() abort
   if &lines >= 45
     return
@@ -4455,20 +4460,25 @@ function! VimzipBottomAway() abort
   for b in [get(s:, 'term', -1), get(s:, 'build', -1)]
     let w = bufwinnr(b)
     if w > 0 && winnr('$') > 1 && win_getid(w) != from
-      let s:put_away = b == get(s:, 'term', -1) ? b : s:put_away
+      call add(s:put_away, b)
       execute w . 'hide'
     endif
   endfor
   call win_gotoid(from)
 endfunction
-function! VimzipBottomBack() abort
-  let b = s:put_away
-  let s:put_away = 0
-  if b && bufexists(b) && bufwinid(b) < 0
-    let from = win_getid()
-    call s:ToggleTerm()
+function! VimzipBottomBack(...) abort
+  let [away, s:put_away] = [s:put_away, []]
+  let from = win_getid()
+  for b in filter(uniq(sort(away)), 'bufexists(v:val) && bufwinid(v:val) < 0')
+    if b == get(s:, 'term', -1)
+      call s:ToggleTerm()
+    elseif b == get(s:, 'build', -1) && s:Split('silent ' . s:Bottom(get(s:, 'term', -1), 'rightbelow vertical', 'botright') . ' sbuffer ' . b)
+      setlocal winfixheight
+      let s:set[win_getid()] = winheight(0)
+      call s:Layout()
+    endif
     call win_gotoid(from)
-  endif
+  endfor
 endfunction
 function! s:ToggleTerm() abort
   let t = get(s:, 'term', -1)
@@ -7549,10 +7559,12 @@ function! s:Problems(...) abort
   endif
   call s:EditWin()
   let from = win_getid()
+  call VimzipBottomAway()
   " (quietly: vim says where a list opened again is, and with our line after it stopped at Press ENTER)
   if !s:Split('silent botright copen ' . max([6, min([12, len(items) + 1])]))
     return
   endif
+  execute 'autocmd vimzip_bottom WinClosed' win_getid() "++once call timer_start(0, 'VimzipBottomBack')"
   if !a:0 || empty(items)
     call win_gotoid(from)
   endif
