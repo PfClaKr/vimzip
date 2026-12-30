@@ -4448,11 +4448,12 @@ function! s:Bottom(buf, vertical, under) abort
   return a:under
 endfunction
 " on a low screen the terminal and the build give their place to the debugger or the problems, and come back
-let s:put_away = []
+" (each brings back what it put away itself: closing the problems does not end the debugger's)
+let s:put_away = {}
 augroup vimzip_bottom
   autocmd!
 augroup END
-function! VimzipBottomAway() abort
+function! VimzipBottomAway(who) abort
   if &lines >= 45
     return
   endif
@@ -4460,14 +4461,14 @@ function! VimzipBottomAway() abort
   for b in [get(s:, 'term', -1), get(s:, 'build', -1)]
     let w = bufwinnr(b)
     if w > 0 && winnr('$') > 1 && win_getid(w) != from
-      call add(s:put_away, b)
+      let s:put_away[a:who] = add(get(s:put_away, a:who, []), b)
       execute w . 'hide'
     endif
   endfor
   call win_gotoid(from)
 endfunction
-function! VimzipBottomBack(...) abort
-  let [away, s:put_away] = [s:put_away, []]
+function! VimzipBottomBack(who) abort
+  let away = has_key(s:put_away, a:who) ? remove(s:put_away, a:who) : []
   let from = win_getid()
   for b in filter(uniq(sort(away)), 'bufexists(v:val) && bufwinid(v:val) < 0')
     if b == get(s:, 'term', -1)
@@ -7559,12 +7560,12 @@ function! s:Problems(...) abort
   endif
   call s:EditWin()
   let from = win_getid()
-  call VimzipBottomAway()
+  call VimzipBottomAway('problems')
   " (quietly: vim says where a list opened again is, and with our line after it stopped at Press ENTER)
   if !s:Split('silent botright copen ' . max([6, min([12, len(items) + 1])]))
     return
   endif
-  execute 'autocmd vimzip_bottom WinClosed' win_getid() "++once call timer_start(0, 'VimzipBottomBack')"
+  execute 'autocmd vimzip_bottom WinClosed' win_getid() "++once call timer_start(0, {-> VimzipBottomBack('problems')})"
   if !a:0 || empty(items)
     call win_gotoid(from)
   endif
@@ -10574,7 +10575,7 @@ function! s:Debug() abort
         silent! call remove(g:termdebug_config, 'command')
       endif
     endif
-    call VimzipBottomAway()
+    call VimzipBottomAway('debug')
     execute 'TermdebugCommand' run
   endif
 endfunction
@@ -10734,7 +10735,7 @@ augroup vimzip_debug
   autocmd User TermdebugStartPre call s:DebugLayout()
   autocmd User TermdebugStartPost call s:DebugStarted()
   autocmd User TermdebugStopPre call s:DebugStop()
-  autocmd User TermdebugStopPost call s:BreaksBack() | call timer_start(0, {-> VimzipBottomBack()})
+  autocmd User TermdebugStopPost call s:BreaksBack() | call timer_start(0, {-> VimzipBottomBack('debug')})
 augroup END
 " a step without a debugger: it did nothing, and said nothing
 function! s:DebugDo(command) abort
