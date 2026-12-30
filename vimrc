@@ -3170,6 +3170,48 @@ function! s:NERDTreeSortChildren() dict
   let self.children = map(sort(keys), {_, k -> kids[str2nr(matchstr(k, '\d\+$'))]})
   let g:NERDTreeOldSortOrder = g:NERDTreeSortOrder
 endfunction
+" Read again (a file made or deleted in it, a git pull), it looked for each file with some ten of those
+" comparisons and asked the disk for all of it twice: vim stood still for 3.5 s in a folder of 2000 files.
+" The nodes there are by their path instead, and of a file only what changed.
+function! s:NERDTreeRefresh() dict
+  let tree = self.getNerdtree()
+  call self.path.refresh(tree)
+  if !self.isOpen && empty(self.children)
+    return
+  endif
+  let [dir, had, kids, bad] = [substitute(self.path.str(), '/$', '', '') . '/', {}, [], []]
+  for k in self.children
+    let had[k.path.getLastPathComponent(0)] = k
+  endfor
+  for i in self._glob('*', 1) + self._glob('.*', 0)
+    let name = fnamemodify(i, i[-1 :] ==# '/' ? ':h:t' : ':t')
+    let node = get(had, name, {})
+    try
+      if !empty(node) && node.path.isDirectory == isdirectory(dir . name)
+        if node.path.isDirectory || node.path.isSymLink || getftype(dir . name) !=# 'file'
+          call node.refresh()
+        else
+          let node.path.isReadOnly = !filewritable(dir . name)
+          let node.path.isExecutable = getfperm(dir . name) =~# 'x'
+          call g:NERDTreePathNotifier.NotifyListeners('refresh', node.path, tree, {})
+          call node.path.cacheDisplayString()
+        endif
+      else
+        let node = g:NERDTreeFileNode.New(g:NERDTreePath.New(i), tree)
+        let node.parent = self
+        call g:NERDTreePathNotifier.NotifyListeners('init', node.path, tree, {})
+      endif
+      call add(kids, node)
+    catch /^NERDTree.\(InvalidArguments\|InvalidFiletype\)Error/
+      call add(bad, i)
+    endtry
+  endfor
+  let self.children = kids
+  call self.sortChildren()
+  if !empty(bad)
+    call nerdtree#echoWarning(len(bad) . ' Invalid file(s): ' . join(bad, ', '))
+  endif
+endfunction
 " It also renders by appending to one string, which copies it once per line; collect a list.
 function! s:NERDTreeRender(depth, drawText) dict
   let out = []
@@ -3183,7 +3225,8 @@ function! s:NERDTreeRenderInto(node, depth, drawText, out) abort
   endif
   if a:node.path.isDirectory ==# 1 && a:node.isOpen ==# 1
     let kids = a:node.getVisibleChildren()
-    if a:node.isCascadable() && a:depth > 0
+    " (only a folder with one thing in it can be: the visible ones were looked for twice)
+    if len(kids) == 1 && a:depth > 0 && a:node.isCascadable()
       call s:NERDTreeRenderInto(kids[0], a:depth, 0, a:out)
     else
       for k in kids
@@ -3229,6 +3272,7 @@ function! s:FastNERDTree() abort
   if exists('g:NERDTreeDirNode') && exists('g:NERDTreeFileNode') && !exists('s:nerdtree_sort')
     let s:nerdtree_sort = g:NERDTreeDirNode.sortChildren
     let g:NERDTreeDirNode.sortChildren = function('s:NERDTreeSortChildren')
+    let g:NERDTreeDirNode.refresh = function('s:NERDTreeRefresh')
     let g:NERDTreeDirNode._renderToString = function('s:NERDTreeRender')
     let g:NERDTreeFileNode._renderToString = function('s:NERDTreeRender')
   endif
