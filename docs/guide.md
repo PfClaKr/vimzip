@@ -73,7 +73,9 @@ Vim's own keys all work. The added ones are grouped under `Space` by topic (`f` 
 `c` code, `t` terminal, `d` debug). Every list takes the same keys: `Enter` opens, `Ctrl+v` beside,
 `Ctrl+x` below (searches, the tree, problems, a peeked definition), and `q` closes a list or
 panel. **`Space ?` (or `F1`) shows every key and `:` command**, and `Space` held a moment a menu of
-the keys that can follow it. The first start shows the few keys to begin with.
+the keys that can follow it. **`Space p`** (`Ctrl+Shift+p`) finds any action by name and does it, and a
+right click (`Shift+F10`) in the code, on a tab or in the tree opens a menu of what can be done there.
+The first start shows the few keys to begin with.
 
 ![Space ?](keys.png)
 

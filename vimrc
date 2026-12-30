@@ -473,6 +473,8 @@ silent! set showtabline=2
 let s:tabline_due = &showtabline != 2  " (not when it is one's own choice, set showtabline=0)
 augroup vimzip_tabline
   autocmd!
+  " (another file's tab closed, by :bdelete 2 or a menu: it stayed on the bar until the next key)
+  autocmd BufDelete,BufAdd * if !exists('s:tabs_timer') | let s:tabs_timer = timer_start(0, {-> [execute('unlet! s:tabs_timer'), execute('redrawtabline')]}) | endif
   autocmd VimResized * if s:tabline_due | silent! set showtabline=2 | let s:tabline_due = &showtabline != 2 | endif
 augroup END
 " long lines wrap at word boundaries, continued under their own indent
@@ -3606,6 +3608,12 @@ function! s:Click() abort
   if m.screenrow != 1 || m.winid
     return "\<LeftMouse>"
   endif
+  let b = s:TabAt(m)
+  return b ? ":\<C-u>call " . expand('<SID>') . "Buf('buffer " . b . "')\<CR>" : ''
+endfunction
+" the file whose tab is under the mouse, 0 for none
+function! s:TabAt(m) abort
+  let m = a:m
   " the row as text, with the screen column each character starts at (wide characters take two)
   let [row, cols] = ['', []]
   for c in range(1, &columns)
@@ -3625,13 +3633,13 @@ function! s:Click() abort
         let first = cols[strchars(row[: at]) - 1]
         let last = cols[min([strchars(row[: at + strlen(label)]), len(cols)]) - 1]
         if m.screencol >= first && m.screencol <= last
-          return ":\<C-u>call " . expand('<SID>') . "Buf('buffer " . b.bufnr . "')\<CR>"
+          return b.bufnr
         endif
         break
       endif
     endfor
   endfor
-  return ''
+  return 0
 endfunction
 nnoremap <silent> <expr> <LeftMouse> <SID>Click()
 function! s:InsertClick() abort
@@ -3657,6 +3665,55 @@ tnoremap <silent> <expr> <LeftMouse> <SID>TermClick()
 " (and while selecting: the click there did nothing)
 xnoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
 let g:NERDTreeMouseMode = 3
+" a right click: the menu of what is there (autoload/vimzip/menu.vim); Shift+F10 at the cursor
+function! s:RightClick(visual, mouse) abort
+  let m = a:mouse ? getmousepos() : {'screenrow': screenrow(), 'screencol': screencol(), 'winid': win_getid(), 'line': line('.'), 'column': col('.')}
+  if getcmdwintype() !=# '' || a:mouse && m.winid && win_gettype(m.winid) ==# 'popup'
+    return
+  endif
+  if m.screenrow == 1 && !m.winid
+    let b = s:TabAt(m)
+    let items = !b ? [] : [['Close', '', {-> s:BufClose(b, '')}], ['Close the others', '', {-> VimzipCloseOthers(b)}], [],
+          \ ['Copy its path', '', {-> [s:Copy(fnamemodify(bufname(b), ':p')), s:Say('Copied: ' . fnamemodify(bufname(b), ':p'))]}]]
+    return vimzip#menu#Open(items, m.screenrow, m.screencol)
+  endif
+  if !m.winid || !m.line
+    return
+  endif
+  let kind = getbufvar(winbufnr(m.winid), '&filetype')
+  if getbufvar(winbufnr(m.winid), '&buftype') !=# '' && kind !=# 'nerdtree' && !(a:visual && m.winid == win_getid())
+    return
+  endif
+  " (inside the selection it is about that, else about the place clicked)
+  let [first, last] = [getpos("'<")[1 : 2], getpos("'>")[1 : 2]]
+  let inside = a:visual && m.winid == win_getid() && (!a:mouse || m.line >= first[0] && m.line <= last[0]
+        \ && (visualmode() ==# 'V' || (m.line > first[0] || m.column >= first[1]) && (m.line < last[0] || m.column <= last[1])))
+  call win_gotoid(m.winid)
+  if !inside
+    call cursor(m.line, m.column)
+  endif
+  redraw
+  call vimzip#menu#Open(kind ==# 'nerdtree' ? vimzip#menu#Tree() : vimzip#menu#Code(inside), m.screenrow, m.screencol)
+endfunction
+function! VimzipRightClick() abort
+  call s:RightClick(0, 1)
+endfunction
+for [s:k, s:how] in [['<RightMouse>', 1], ['<S-F10>', 0]]
+  execute 'nnoremap <silent>' s:k ':<C-u>call <SID>RightClick(0, ' . s:how . ')<CR>'
+  execute 'inoremap <silent>' s:k '<Esc>:call <SID>RightClick(0, ' . s:how . ')<CR>'
+  execute 'xnoremap <silent>' s:k ':<C-u>call <SID>RightClick(1, ' . s:how . ')<CR>'
+endfor
+for s:k in ['<RightDrag>', '<RightRelease>', '<2-RightMouse>', '<3-RightMouse>', '<4-RightMouse>']
+  execute 'noremap <silent>' s:k '<Nop>'
+  execute 'inoremap <silent>' s:k '<Nop>'
+endfor
+function! VimzipCloseOthers(...) abort
+  let keep = a:0 ? a:1 : winbufnr(s:EditorWin())
+  call s:Buf('buffer ' . keep)
+  for b in filter(map(getbufinfo({'buflisted': 1}), 'v:val.bufnr'), 'v:val != keep && getbufvar(v:val, "&buftype") ==# ""')
+    call s:BufClose(b, '')
+  endfor
+endfunction
 
 " smooth scrolling with the mouse wheel or a touchpad (g:vimzip_smooth_scroll = 0: as vim does): the
 " steps add up, and the window under the mouse moves a third of what is left every 16 ms. A
@@ -6400,6 +6457,14 @@ xnoremap <C-c> y
 " panels: Space e explorer, Space o outline, Space a AI agent (and VSCode's keys)
 nnoremap <silent> <F2> :<C-u>call <SID>Explorer()<CR>
 nnoremap <silent> <C-S-e> :<C-u>call <SID>Explorer()<CR>
+" every action by name (the tree and panels too: it is done in the file)
+nnoremap <silent> <leader>p :<C-u>call vimzip#menu#Palette(0)<CR>
+xnoremap <silent> <leader>p :<C-u>call vimzip#menu#Palette(1)<CR>
+nnoremap <silent> <C-S-p> :<C-u>call vimzip#menu#Palette(0)<CR>
+xnoremap <silent> <C-S-p> :<C-u>call vimzip#menu#Palette(1)<CR>
+" (a terminal without Ctrl+Shift codes sends Ctrl+p for it: that stays the files)
+nnoremap <silent> <C-p> :<C-u>call <SID>Buf('Files')<CR>
+xnoremap <C-p> <C-p>
 tnoremap <silent> <C-S-e> <C-w>:if <SID>NotInPopup() <Bar> call <SID>Explorer() <Bar> endif<CR>
 nnoremap <silent> <leader>e :<C-u>call <SID>Explorer()<CR>
 nnoremap <silent> <F3> :<C-u>call <SID>Outline()<CR>
@@ -10278,7 +10343,7 @@ function! s:Welcome() abort
   let rows = [['Ctrl+p', 'open a file by name'], ['Ctrl+Shift+f', 'find text in the project (Space fs)'],
         \ ['Space e', 'the file tree'], ['F4', 'a terminal'], ['Ctrl+s', 'save (files save themselves too)'],
         \ [':q', 'close the tab (the last one: quit)'], ['', ''],
-        \ ['Space ?  F1', 'every key and command'], ['Space, wait', 'a menu of the keys that follow it']]
+        \ ['Space p', 'find any action by name and do it'], ['Space ?  F1', 'every key and command'], ['Space, wait', 'a menu of the keys that follow it']]
   let lines = ['Welcome to vimzip, a ready-to-use vim', ''] + map(copy(rows), 'v:val[0] ==# "" ? "" : printf("  %-13s %s", v:val[0], v:val[1])')
   let id = popup_create(lines + ['', 'any key to start'], {'border': [], 'padding': [1, 3, 1, 3], 'zindex': 250,
         \ 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'highlight': 'Normal', 'mapping': 0,

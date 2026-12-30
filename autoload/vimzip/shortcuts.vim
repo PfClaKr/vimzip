@@ -86,6 +86,8 @@ let s:groups = [
       \   ['debug_end', 'End debugging', ['<S-F5>', '<Space>dq'], 'stop quit']]],
       \ ['Help', [
       \   ['settings', 'Settings', ['<C-,>', '<Space>,'], 'preferences'],
+      \   ['palette', 'Find an action and do it', ['<C-S-p>', '<Space>p'], 'command palette'],
+      \   ['menu', 'Menu at the cursor', ['<S-F10>'], 'right click context'],
       \   ['keys', 'Every key and command', ['<F1>', '<Space>?'], 'help']]]]
 
 let s:actions = {}
@@ -318,6 +320,23 @@ function! vimzip#shortcuts#Apply(sid) abort
       echomsg 'vimzip: ' . key . ': ' . v:exception
     endtry
   endfor
+endfunction
+
+" an action done as by its key, on the selection there was (visual); one left without a key too
+function! vimzip#shortcuts#Run(id, visual) abort
+  let key = get(vimzip#shortcuts#Of(a:id), 0, '')
+  if key ==# ''
+    let old = filter(copy(s:undo), {_, u -> u[0] ==# (a:visual ? 'x' : 'n') && u[1] ==# s:actions[a:id].keys[0]})
+    if empty(old)
+      return
+    endif
+    let key = '<Plug>(vimzip-run)'
+    call mapset(a:visual ? 'x' : 'n', 0, extend(copy(old[0][2]), {'lhs': key, 'lhsraw': eval('"\<Plug>(vimzip-run)"')}))
+  endif
+  let typed = eval('"' . substitute(escape(key, '\"'), '<\ze[^<> ]\+>', '\\<', 'g') . '"')
+  let own = a:visual && stridx(s:actions[a:id].modes, 'x') >= 0 && maparg(key, 'x') !=# ''
+  call feedkeys((own ? 'gv' : ''), 'n')
+  call feedkeys(typed, 'm')
 endfunction
 
 " ─── the help and the Space menu ─────────────────────────────────────────────────────────────────
