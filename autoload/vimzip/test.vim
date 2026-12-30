@@ -997,13 +997,16 @@ def SaidCtest(run: dict<any>, lines: list<string>): dict<any>
   var total = Sum(lines, '^\d\+% tests passed.* out of \zs\d\+')
   var failed = Sum(lines, '^\d\+% tests passed, \zs\d\+')
   var passed = total - failed
-  failed = failed == 0 ? 0 : max([failed, len(filter(copy(lines), (_, l) => l =~ '^\[  FAILED  \] \S\+ (\d\+ ms)$'))])
-  # (Catch2 and doctest count the cases within a program, which is one test to ctest)
+  # (GoogleTest, Catch2 and doctest count the cases within a program, which is one test to ctest)
   for l in lines
     if l =~ '^\%(\[doctest\] \)\?test cases:\s*\d'
       var bad = str2nr(matchstr(l, '\d\+\ze failed'))
       passed += str2nr(matchstr(l, '\d\+\ze passed'))
       failed = max([0, failed - (bad > 0 ? 1 : 0)]) + bad
+    elseif l =~ '^ \d\+ FAILED TESTS\?$'
+      failed = max([0, failed - 1]) + str2nr(matchstr(l, '\d\+'))
+    elseif l =~ '^\[  PASSED  \] \d'
+      passed += str2nr(matchstr(l, '\d\+'))
     elseif l =~ '^All tests passed ('
       passed += str2nr(matchstr(l, '\d\+\ze test cases\?)'))
     endif
