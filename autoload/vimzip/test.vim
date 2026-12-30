@@ -1156,18 +1156,20 @@ enddef
 
 def SaidIt(run: dict<any>, lines: list<string>): dict<any>
   var all = {python: SaidPython, rust: SaidRust, go: SaidGo, c: SaidCtest, js: SaidJs}
-  var none = {items: [], failed: 0, passed: 0, none: false}
-  for kind in run.kind ==# '' ? keys(all) : [run.kind]
+  var sum = {items: [], failed: 0, passed: 0, none: false}
+  # (a build tool's or one's own command may run several: make test, pytest and then Jest)
+  for kind in run.kind ==# '' ? sort(keys(all)) : [run.kind]
     var said = call(all[kind], [run, lines])
-    if run.kind !=# '' || !empty(said.items) || said.failed > 0 || said.passed > 0
-      for i in said.items
-        i.bufnr = bufadd(i.filename)
-        remove(i, 'filename')
-      endfor
-      return said
-    endif
+    for i in said.items
+      i.bufnr = bufadd(i.filename)
+      remove(i, 'filename')
+    endfor
+    extend(sum.items, said.items)
+    sum.failed += said.failed
+    sum.passed += said.passed
+    sum.none = said.none && run.kind !=# ''
   endfor
-  return none
+  return sum
 enddef
 
 # (match(), search() and substitute() go by 'ignorecase')
