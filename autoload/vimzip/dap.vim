@@ -151,7 +151,21 @@ function! s:Python(words) abort
   elseif !module && !filereadable(file)
     return 'No such file: ' . a:words[0]
   endif
-  let python = s:PythonOf(module ? getcwd() : fnamemodify(file, ':h'))
+  " (tests run from the top of their project, as Space ct runs them: in a folder below it, or above, they
+  " did not find the project's own modules, nor its .venv)
+  let [words, dir] = [copy(a:words), getcwd()]
+  if module && a:words[1] =~# '^\%(pytest\|unittest\)$'
+    for i in range(2, len(words) - 1)
+      let path = matchstr(words[i], '^.\{-}\ze\%(::\|$\)')
+      let full = path =~# '^-' || path ==# '' ? '' : s:Path(path)
+      if filereadable(full) && full =~# '\.py$'
+        let dir = vimzip#test#PythonTop(full)
+        let words[i] = (stridx(full, dir . '/') == 0 ? strpart(full, strlen(dir) + 1) : full) . strpart(words[i], strlen(path))
+        break
+      endif
+    endfor
+  endif
+  let python = s:PythonOf(module ? dir : fnamemodify(file, ':h'))
   if python ==# ''
     return s:Get('python', '') !=# '' ? 'Not a Python: ' . s:Get('python', '') . ' (Space , debug)' : 'Python is not installed'
   endif
@@ -159,7 +173,7 @@ function! s:Python(words) abort
   if empty(adapter)
     return 'Debugging Python needs debugpy: pip install debugpy (or pipx)'
   endif
-  let args = {'type': 'python', 'cwd': getcwd(), 'python': [python], 'args': a:words[module ? 2 : 1 :], 'console': 'integratedTerminal',
+  let args = {'type': 'python', 'cwd': dir, 'python': [python], 'args': words[module ? 2 : 1 :], 'console': 'integratedTerminal',
         \ 'justMyCode': s:Get('libraries', 0) ? v:false : v:true, 'subProcess': v:false, 'showReturnValue': v:true,
         \ 'variablePresentation': {'special': 'hide', 'function': 'hide', 'class': 'group', 'protected': 'inline'}}
   return {'adapter': adapter, 'args': extend(args, module ? {'module': a:words[1]} : {'program': file})}

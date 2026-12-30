@@ -126,9 +126,14 @@ def HasPytest(py: string): bool
   system(py .. ' -c "import sys, importlib.util as u; sys.exit(u.find_spec(\"pytest\") is None)"')
   return v:shell_error == 0
 enddef
+# the folder a Python file's tests run from (the debugger's too)
+export def PythonTop(file: string): string
+  var dir = fnamemodify(file, ':h')
+  return Nearest(dir, PythonFiles) ?? GitTop(dir) ?? (Under(file, getcwd()) !=# file ? getcwd() : dir)
+enddef
 def Python(how: string, file: string): dict<any>
   var dir = fnamemodify(file, ':h')
-  var top = Nearest(dir, PythonFiles) ?? GitTop(dir) ?? (Under(file, getcwd()) !=# file ? getcwd() : dir)
+  var top = PythonTop(file)
   # (python -m, as VSCode: the project's own modules are found from its top)
   var py = ''
   var pytest = true
