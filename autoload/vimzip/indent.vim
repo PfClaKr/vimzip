@@ -1279,8 +1279,15 @@ enddef
 # what is in a <style> that begins in line at, by the line p above it
 export def Rules(p: number, at: number, line: string): number
   var before = trim(substitute(getline(p), '/\*.\{-}\*/', '', 'g'))
-  if before =~ '^\*' && before !~ '[{,]$'
-    return indent(p) - (before =~ '\*/$' ? 1 : 0)
+  if before =~ '^[^/].*\*/$\|^\*/$'
+    # (after a comment: in line with its /*)
+    var from = p
+    while from > at && getline(from) !~ '/\*'
+      from -= 1
+    endwhile
+    return from > at && getline(from) =~ '^\s*/\*' ? indent(from) : indent(p)
+  elseif before =~ '^\*' && before !~ '[{,]$'
+    return indent(p)
   elseif before =~ '^/\*' && before !~ '\*/'
     return indent(p) + (line =~ '^\*' ? 1 : 0)
   elseif before =~ '^[[:alnum:]-]\+:$'

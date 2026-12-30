@@ -442,7 +442,8 @@ augroup vimzip_indent
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType eruby if &l:indentexpr =~# '^GetErubyIndent(' && get(b:, 'eruby_subtype', 'html') =~# '^\%(html\|xhtml\|xml\|svg\|turbo_stream\)$'
         \ | setlocal indentexpr=vimzip#markup#Indent() indentkeys=o,O,<>>,!^F,0=</,0),0],0},=end,=else,=elsif,=rescue,=ensure,=when | endif
-  autocmd FileType svelte if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#markup#Indent()
+  " (not in an .ejs that makes a script)
+  autocmd FileType svelte,ejs,astro if &l:indentexpr !~# '^vimzip#' && (&filetype !=# 'ejs' || line('$') < 3 || search('^\s*</\=\a', 'nw') > 0) | setlocal indentexpr=vimzip#markup#Indent()
         \ indentkeys=o,O,<>>,!^F,0=</,0),0],0},=/if,=/each,=/await,=/key,=/snippet,=:else,=:then,=:catch
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType julia if &l:indentexpr ==# 'GetJuliaIndent()' | setlocal indentexpr=vimzip#enter#Julia() | endif
@@ -8590,6 +8591,16 @@ function! s:PairClose(ch) abort
   endif
   return a:ch
 endfunction
+" "<% if (a) { %>": the } put in behind belongs to another "<% } %>" further down
+function! s:PairPercent() abort
+  let line = getline('.')
+  let rest = strpart(line, col('.') - 1)
+  if s:PairsOn() && line[col('.') - 2] ==# '%' && rest =~# '^[)}]\+$' && strpart(line, 0, col('.') - 1) =~# '<%[^%]*{[^{}%]*[-_]\=%$'
+        \ && index(s:closers, s:PairPlace(rest[0], line('.'), len(rest) - 1)) >= 0
+    return repeat("\<Del>", len(rest)) . '>'
+  endif
+  return '>'
+endfunction
 function! s:PairJoin(at) abort
   let next = getline(line('.') + 1)
   let s:blocks = s:blocks[: -2]
@@ -8856,6 +8867,7 @@ inoremap <expr> <silent> " <SID>PairQuote('"')
 inoremap <expr> <silent> ' <SID>PairQuote("'")
 inoremap <expr> <silent> ` <SID>PairQuote('`')
 inoremap <expr> <silent> <BS> <SID>PairBS()
+autocmd vimzip_indent FileType ejs,eruby inoremap <buffer> <expr> <silent> > <SID>PairPercent()
 inoremap <expr> <silent> <C-h> <SID>PairBS()
 inoremap <expr> <silent> <CR> <SID>PairCR()
 inoremap <expr> <silent> / <SID>StarSlash()

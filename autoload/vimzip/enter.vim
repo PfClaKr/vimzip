@@ -41,7 +41,6 @@ const Known: dict<dict<any>> = {
   latte: {open: '{\%(if\|foreach\|for\|while\|block\|define\|snippet\|switch\|ifset\)\>', close: '{/\w*}', mid: '^{\%(else\|elseif\|case\)\>', tags: true},
   blade: {open: '@\%(if\|unless\|isset\|auth\|guest\|for\|foreach\|forelse\|while\|switch\|push\|once\|verbatim\|component\|slot\|can\|cannot\|error\|env\|production\|prepend\|fragment\|session\)\>\|@section([^,()]*)$\|@php$',
     close: '@\%(end\w*\|show\|stop\)\>', mid: '^@\%(else\w*\|empty\|case\|default\)\>', tags: true},
-  ejs: {open: '{\s*[-_]\=%>', close: '<%[-_]\=\s*}', mid: '^<%[-_]\=\s*}.*{\s*[-_]\=%>', tags: true},
   heex: Elixir, eelixir: Elixir, surface: Elixir,
 }
 
@@ -55,7 +54,7 @@ export def Keys(): string
   const Words = {crystal: '0=end 0=else 0=elsif 0=when 0=rescue 0=ensure', csh: '0=end 0=endif 0=endsw 0=else', applescript: '0=~end 0=~else',
     plsql: '0=~end 0=~else 0=~elsif 0=~exception', mysql: '0=~end 0=~else 0=~elseif', earthfile: '0=END 0=ELSE 0=CATCH 0=FINALLY',
     apache: '0=</', mustache: '0=</ =/ =else',
-    smarty: '0=</ =/if =/foreach =/for =/while =/section =/block =else', latte: '0=</ =/if =/foreach =/for =/while =/block =/ =else', ejs: '0=</ <>>'}
+    smarty: '0=</ =/if =/foreach =/for =/while =/section =/block =else', latte: '0=</ =/if =/foreach =/for =/while =/block =/ =else'}
   var keys = get(Words, &filetype, has_key(how, 'words') ? '0=' .. substitute(how.words, ' ', ' 0=', 'g') : get(how, 'tags', false) ? '0=</ =end =else =elif =elsif =empty' : '')
   return join(['!^F', 'o', 'O'] + split(keys), ',')
 enddef
