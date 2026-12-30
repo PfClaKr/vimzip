@@ -3564,12 +3564,22 @@ let g:lightline = {
   \ 'enable': {'statusline': 0, 'tabline': 1},
   \ 'separator': {'left': '', 'right': ''}, 'subseparator': {'left': '', 'right': ''},
   \ 'tabline': {'left': [['buffers']], 'right': [[]]},
-  \ 'component_expand': {'buffers': 'lightline#bufferline#buffers'},
+  \ 'component_expand': {'buffers': 'VimzipTabs'},
   \ 'component_type': {'buffers': 'tabsel'}}
 let g:lightline#bufferline#clickable = 1
 let g:lightline#bufferline#unnamed = 'Untitled'
 let g:lightline#bufferline#min_buffer_count = 1
 let g:lightline.component_raw = {'buffers': 1}
+" (from the tree or a terminal the file edited is still the current tab: none was, and with many open
+" the bar went to its end, that file out of sight)
+function! VimzipTabs() abort
+  let w = &buftype ==# '' ? 0 : s:EditorWin()
+  if !w || w == win_getid()
+    return lightline#bufferline#buffers()
+  endif
+  call win_execute(w, 'let s:tabs = lightline#bufferline#buffers()')
+  return s:tabs
+endfunction
 " clicking a tab opens that file: Vim's tabline has no click handlers for buffers (only Neovim),
 " so read the name under the mouse and find its buffer (names shown as 's/util.c' when duplicated)
 function! s:Click() abort
@@ -10210,13 +10220,16 @@ endfunction
 
 " the first start: what to try first and where the keys are, once (the first key typed closes it
 " and does its job)
-function! s:Welcome() abort
-  let mark = s:cache . '/welcomed'
+function! s:Welcomes() abort
   " (nor over a commit message or a file another program opened: the next start shows it)
-  if filereadable(mark) || &diff || get(g:, 'vimzip_welcome', 1) == 0 || &filetype =~# '^git'
-        \ || argc() > 0 && !isdirectory(argv(0))
+  return !(filereadable(s:cache . '/welcomed') || &diff || get(g:, 'vimzip_welcome', 1) == 0 || &filetype =~# '^git'
+        \ || argc() > 0 && !isdirectory(argv(0)))
+endfunction
+function! s:Welcome() abort
+  if !s:Welcomes()
     return
   endif
+  let mark = s:cache . '/welcomed'
   silent! call mkdir(s:cache, 'p')
   silent! call writefile([], mark)
   let rows = [['Ctrl+p', 'open a file by name'], ['Ctrl+Shift+f', 'find text in the project (Space fs)'],
@@ -10226,7 +10239,8 @@ function! s:Welcome() abort
   let lines = ['Welcome to vimzip, a ready-to-use vim', ''] + map(copy(rows), 'v:val[0] ==# "" ? "" : printf("  %-13s %s", v:val[0], v:val[1])')
   let id = popup_create(lines + ['', 'any key to start'], {'border': [], 'padding': [1, 3, 1, 3], 'zindex': 250,
         \ 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'highlight': 'Normal', 'mapping': 0,
-        \ 'filter': {id, key -> [popup_close(id), 0][1]}})
+        \ 'filter': {id, key -> [popup_close(id), 0][1]}, 'callback': {-> timer_start(0, {-> s:EmptyHints()})}})
+  let s:welcome = id
   call matchaddpos('Title', [1], 10, -1, {'window': id})
   call matchaddpos('Comment', [len(lines) + 2], 10, -1, {'window': id})
   for i in range(len(rows))
@@ -10242,6 +10256,10 @@ autocmd VimEnter * call timer_start(300, {-> s:Welcome()})
 silent! call prop_type_add('vimzip_hint', {'highlight': 'Comment'})
 function! s:EmptyHints() abort
   let empty = &buftype ==# '' && bufname('') ==# '' && line('$') == 1 && getline(1) ==# '' && !exists('b:vimzip_view')
+  " (the first start's window says the same)
+  if empty && (s:Welcomes() || !empty(popup_getpos(get(s:, 'welcome', 0))))
+    return
+  endif
   if empty && !get(b:, 'vimzip_hints', 0)
     let b:vimzip_hints = 1
     for t in [s:KeyHint('files', 'Ctrl+p') . '  open a file     ' . s:KeyHint('find', 'Ctrl+Shift+f') . '  find text     '
