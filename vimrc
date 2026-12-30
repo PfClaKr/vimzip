@@ -3929,7 +3929,15 @@ function! s:Status(w) abort
     if below && has_key(s:title_keys, getbufvar(winbufnr(below), '&filetype'))
       return '%#VimzipTitle#' . s:Esc(s:TitleOver(w, below))
     endif
-    return '%#VimzipTitle# ' . (below ? s:Esc(s:Title(below)) : '')
+    " (two panels side by side under it: a title over each)
+    let line = ' ' . (below ? s:Title(below) : '')
+    for n in range(1, winnr('$'))
+      let [r, c] = win_screenpos(n)
+      if c > col && c < col + winwidth(w) && r == row + winheight(w) + 1 + !empty(getwininfo(w)[0].winbar)
+        let line .= repeat(' ', c - col - strdisplaywidth(line)) . ' ' . s:Title(win_getid(n))
+      endif
+    endfor
+    return '%#VimzipTitle#' . s:Esc(line)
   endif
   " this window's columns of the bar
   let [first, last] = [col, col + winwidth(w) - 1]
@@ -4370,6 +4378,41 @@ function! s:TermResume() abort
     normal! i
   endif
 endfunction
+" where a panel at the bottom opens: beside the one there (terminal, build), not over it, which left the
+" code a few lines
+function! s:Bottom(buf, vertical, under) abort
+  let w = bufwinid(a:buf)
+  if w > 0 && winwidth(w) >= 80
+    call win_gotoid(w)
+    return a:vertical
+  endif
+  return a:under
+endfunction
+" on a low screen the terminal and the build give their place to the debugger, and the terminal comes back
+let s:put_away = 0
+function! VimzipBottomAway() abort
+  if &lines >= 45
+    return
+  endif
+  let from = win_getid()
+  for b in [get(s:, 'term', -1), get(s:, 'build', -1)]
+    let w = bufwinnr(b)
+    if w > 0 && winnr('$') > 1 && win_getid(w) != from
+      let s:put_away = b == get(s:, 'term', -1) ? b : s:put_away
+      execute w . 'hide'
+    endif
+  endfor
+  call win_gotoid(from)
+endfunction
+function! VimzipBottomBack() abort
+  let b = s:put_away
+  let s:put_away = 0
+  if b && bufexists(b) && bufwinid(b) < 0
+    let from = win_getid()
+    call s:ToggleTerm()
+    call win_gotoid(from)
+  endif
+endfunction
 function! s:ToggleTerm() abort
   let t = get(s:, 'term', -1)
   let w = bufwinnr(t)
@@ -4381,13 +4424,13 @@ function! s:ToggleTerm() abort
   call s:EditWin()
   let s:term_from = win_getid()
   if bufexists(t) && term_getstatus(t) =~# 'running'
-    if !s:Split('silent botright sbuffer ' . t)
+    if !s:Split('silent ' . s:Bottom(get(s:, 'build', -1), 'leftabove vertical', 'botright') . ' sbuffer ' . t)
       return
     endif
     execute 'resize' s:PanelSize('term')
     call s:TermResume()
   else
-    if !s:Split('botright terminal ++rows=' . s:PanelSize('term') . ' ++kill=hup ++close')
+    if !s:Split(s:Bottom(get(s:, 'build', -1), 'leftabove vertical terminal', 'botright terminal ++rows=' . s:PanelSize('term')) . ' ++kill=hup ++close')
       return
     endif
     call s:TermKeys()
@@ -7634,7 +7677,7 @@ function! s:RunPanel(cmd, name, top, done) abort
   if bufwinnr(old) > 0
     execute bufwinnr(old) . 'wincmd w'
     enew
-  elseif !s:Split('botright ' . s:PanelSize('term') . 'new')
+  elseif !s:Split(s:Bottom(get(s:, 'term', -1), 'rightbelow vertical new', 'botright ' . s:PanelSize('term') . 'new'))
     return
   endif
   if bufexists(old)
@@ -10454,12 +10497,19 @@ function! s:Debug() abort
         silent! call remove(g:termdebug_config, 'command')
       endif
     endif
+    call VimzipBottomAway()
     execute 'TermdebugCommand' run
   endif
 endfunction
 " the newest program in the places builds put them ('' if none)
 function! s:Built() abort
   let [new, at] = ['', -1]
+  " (the open file's own, "ask" beside ask.c, before a newer one of another file)
+  let own = expand('%:.:r')
+  if &filetype =~# '^\%(c\|cpp\|rust\|zig\|d\)$' && own !=# '' && executable(fnamemodify(own, ':p')) && !isdirectory(own)
+        \ && getftime(own) >= getftime(expand('%')) && index([0z7F454C46, 0zCFFAEDFE], readblob(own, 0, 4)) >= 0
+    return fnameescape(own =~# '/' ? own : './' . own)
+  endif
   let below = vimzip#cmake#programs('.')
   let dirs = ['build', 'build/bin', 'bin', 'out', 'target/debug', 'zig-out/bin', 'cmake-build-debug']
   " (vim started in a folder of the project, src/: also what Space cb built, which is above)
@@ -10607,7 +10657,7 @@ augroup vimzip_debug
   autocmd User TermdebugStartPre call s:DebugLayout()
   autocmd User TermdebugStartPost call s:DebugStarted()
   autocmd User TermdebugStopPre call s:DebugStop()
-  autocmd User TermdebugStopPost call s:BreaksBack()
+  autocmd User TermdebugStopPost call s:BreaksBack() | call timer_start(0, {-> VimzipBottomBack()})
 augroup END
 nnoremap <silent> <F5> :<C-u>call <SID>Debug()<CR>
 nnoremap <silent> <F9> :<C-u>call <SID>ToggleBreak()<CR>
