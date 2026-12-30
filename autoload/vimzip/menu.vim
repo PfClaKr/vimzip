@@ -167,7 +167,7 @@ let s:commands = [
       \ ['Change the shortcuts', 'keys keybindings', 'Settings shortcuts'],
       \ ['Word wrap on / off', 'long lines', 'set wrap!'],
       \ ['Show tabs and spaces on / off', 'whitespace list', 'set list!'],
-      \ ['Commit', 'git message', 'Git commit'],
+      \ ['Commit', 'git message', 'call VimzipCommit()'],
       \ ['Undo the last rename', 'revert', 'UndoRename'],
       \ ['Undo the last replace in the project', 'revert', 'UndoReplace'],
       \ ['Read the include paths from CMake again', '', 'CMake'],

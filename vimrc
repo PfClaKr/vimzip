@@ -10136,7 +10136,7 @@ function! s:GitCommit(args) abort
       call s:Say('Nothing to commit')
       return
     endif
-    let c = confirm('Nothing is staged (s stages a file). Stage ' . (changes > 1 ? 'all ' . changes . ' changes' : 'the change')
+    let c = confirm('Nothing is staged (s' . (&filetype ==# 'fugitive' ? '' : ' in Space gs') . ' stages a file). Stage ' . (changes > 1 ? 'all ' . changes . ' changes' : 'the change')
           \ . ' and commit?', "&Yes\n&No", 1)
     redraw
     if c != 1 | return | endif
@@ -10160,6 +10160,14 @@ function! s:GitCommit(args) abort
     endfor
   endif
   execute 'Git commit -q' . a:args
+endfunction
+" (Commit in the list of every action, Space p)
+function! VimzipCommit() abort
+  call s:EditWin()
+  if s:InGit()
+    call s:QuietWrite('wall')
+    call s:GitCommit('')
+  endif
 endfunction
 function! s:GitCommitted() abort
   let r = FugitiveResult()
