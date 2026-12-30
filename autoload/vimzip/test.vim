@@ -628,38 +628,63 @@ enddef
 def SaidPython(run: dict<any>, lines: list<string>): dict<any>
   var items: list<any> = []
   var [title, file, lnum, text] = ['', '', '', '']
+  var marked = {}
+  var words = {}
+  var first = ''  # (line of what it says)
   var Done = () => {
     if file !=# ''
       add(items, Item(file, lnum, title .. ': ' .. (text ?? 'failed')))
+      marked[title] = 1
+      # (a subtest's: C.test_x (i=2))
+      marked[substitute(title, ' [[(].*', '', '')] = 1
+    elseif title !=# ''
+      # (no place given, as for an async test without its plugin or a strict xfail that passed: by the summary)
+      words[title] = text ?? first
     endif
   }
-  var marked = {}
   var native = false
   var places: list<list<any>> = []
   if match(lines, '^Ran \d\+ test') >= 0
     return SaidUnittest(run, lines)
   endif
+  var printed = 0  # (what the test itself wrote is not read: up to the next line as wide as the one above it)
   for l in lines
+    if l =~ '^-\+ Captured \S.* -\+$'
+      printed = strwidth(l)
+      continue
+    elseif printed > 0 && (l !~ '^\([_=]\)\1* .* \1\+$' || strwidth(l) < printed)
+      continue
+    endif
+    printed = 0
     var m = matchlist(l, '^\([_―]\)\1* \(\S.\{-}\) \1\+$')
     if !empty(m) || l =~ '^=\{3,} .* =\{3,}$'
       Done()
       [title, file, lnum, text] = [get(m, 2, ''), '', '', '']
-      marked[title] = 1
       native = false
+      first = ''
       continue
     elseif title ==# ''
-      # (its summary, for a test shown without a traceback: --tb=no)
-      m = matchlist(l, '^\%(FAILED\|ERROR\) \(\S.\{-}\.py\)::\([^ []\+\%(\[.\{-}\]\)\?\)\%( - \(.*\)\)\?$')
+      # (its summary, for a test shown without a traceback: --tb=no, or without a place)
+      m = matchlist(l, '^\%(FAILED\|ERROR\|SUBFAILED\%(\[.\{-}\]\)\?\%((.\{-})\)\?\) \(\S.\{-}\.py\)::\([^ []\+\%(\[.\{-}\]\)\?\)\%( - \(.*\)\)\?$')
       var name = empty(m) ? '' : substitute(m[2], '\[.*', '', '')
-      if name !=# '' && !has_key(marked, substitute(m[2], '::', '.', 'g')) && !has_key(marked, 'ERROR at setup of ' .. split(m[2], '::')[-1])
-          && !has_key(marked, 'ERROR at teardown of ' .. split(m[2], '::')[-1])
+      var full = name ==# '' ? '' : substitute(name, '::', '.', 'g') .. strpart(m[2], len(name))
+      var titles = name ==# '' ? [] : [full, 'ERROR at setup of ' .. full, 'ERROR at teardown of ' .. full]
+      if name !=# '' && indexof(titles, (_, t) => has_key(marked, t)) < 0
         var at = Defined([Place(run, m[1])], '\<def\s\+' .. split(name, '::')[-1] .. '\>')
+        var said = titles->mapnew((_, t) => get(words, t, ''))->filter((_, t) => t !=# '')->get(0, '')
+        if m[3] ==# '' && said !=# ''
+          m[3] = said
+        endif
         # (--tb=line: "file:line: text", without the name)
         var i = m[3] ==# '' ? -1 : indexof(places, (_, p) => p[0] ==# Place(run, m[1]) && stridx(p[2], substitute(m[3], '\.\.\.$', '', '')) == 0)
         at = i >= 0 ? remove(places, i) : at
         if !empty(at)
-          add(items, Item(at[0], at[1], substitute(m[2], '::', '.', 'g') .. ': ' .. (m[3] ?? 'failed')))
+          add(items, Item(at[0], at[1], full .. ': ' .. (m[3] ?? 'failed')))
         endif
+      endif
+      m = matchlist(l, '^ERROR \(\S.\{-}\.py\)\%( - \(.*\)\)\?$')
+      if !empty(m) && !has_key(marked, 'ERROR collecting ' .. m[1]) && Place(run, m[1]) !=# ''
+        add(items, Item(Place(run, m[1]), 1, m[1] .. ': ' .. (m[2] ?? 'cannot be read')))
       endif
       m = matchlist(l, '^\(\S.\{-}\.py\):\(\d\+\): \(\S.*\)')
       if !empty(m)
@@ -667,16 +692,19 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
       endif
       continue
     endif
+    first = first ?? trim(l)
     # (--tb=native: Python's own traceback)
-    m = matchlist(l, '^  File "\(.\{-}\)", line \(\d\+\), in ')
+    # (an ExceptionGroup's has a line at the left, a missing fixture's test only "file x.py, line 3")
+    m = matchlist(l, '^\%(  | \)\?  File "\(.\{-}\)", line \(\d\+\), in \|^file \(\S.\{-}\.py\), line \(\d\+\)$')
+    m = !empty(m) && m[1] ==# '' ? ['', m[3], m[4]] : m
     if !empty(m)
       if file ==# '' && m[1] !~ '\<\%(site-packages\|lib/python[0-9.]\+\)/'
         [file, lnum] = [Place(run, m[1]), m[2]]
       endif
       native = true
       continue
-    elseif native && l =~ '^\h[[:alnum:]_.]*\%(: \|$\)' && text ==# ''
-      text = l
+    elseif native && l =~ '^\%(  | \)\?\h[[:alnum:]_.]*\%(: \|$\)' && text ==# ''
+      text = substitute(l, '^  | ', '', '')
       continue
     endif
     m = matchlist(l, '^E\s\+File "\(.\{-}\)", line \(\d\+\)')
@@ -696,8 +724,8 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
     endif
   endfor
   Done()
-  var sums = copy(lines)->filter((_, l) => l =~ '^=\{3,} .*\<in [0-9.]\+s\|^\d\+ .*\<in [0-9.]\+s')
-  # (pytest-sugar's, one below the other)
+  var sums = copy(lines)->filter((_, l) => l =~ '^=\+ .*\<in [0-9.]\+s\|^\d\+ .*\<in [0-9.]\+s')
+  # (a long one has only one = on each side; pytest-sugar's, one below the other)
   var sugar = match(lines, '^Results ([0-9.]\+s):')
   if sugar >= 0
     extend(sums, filter(copy(lines[sugar :]), (_, l) => l =~ '^\s\+\d\+ \%(passed\|failed\|errors\?\)$'))
@@ -787,6 +815,7 @@ def SaidGo(run: dict<any>, lines: list<string>): dict<any>
   var items: list<any> = []
   var example: list<string> = []
   var more = false
+  var building = false
   var module = filereadable(run.top .. '/go.mod') ? matchstr(get(filter(readfile(run.top .. '/go.mod'), (_, l) => l =~ '^module\s'), 0, ''), '^module\s\+"\?\zs[^" ]\+') : ''
   # the package's name comes after its tests
   var Done = (pkg: string) => {
@@ -810,6 +839,10 @@ def SaidGo(run: dict<any>, lines: list<string>): dict<any>
   var passed = 0
   for l in lines
     var m = matchlist(l, '^\s*\%(=== \%(RUN\|CONT\|NAME\|PAUSE\)\|--- \(FAIL\|PASS\|SKIP\):\)\s\+\(\S\+\)')
+    if empty(m) && l =~ '--- '
+      # (behind what the test printed without a new line)
+      m = matchlist(l, '--- \(FAIL\|PASS\|SKIP\): \(\S\+\) ([0-9.]\+s)$')
+    endif
     if !empty(m)
       name = m[2]
       last = []
@@ -831,6 +864,13 @@ def SaidGo(run: dict<any>, lines: list<string>): dict<any>
       Done(m[1])
       failed += len(filter(copy(fails), (_, n) => indexof(fails, (_, o) => stridx(o, n .. '/') == 0) < 0))
       [fails, name, panic] = [[], '', '']
+      continue
+    endif
+    # (a package that does not compile, beside others whose tests ran: only theirs were listed)
+    building = l =~ '^# \S' || building && l !~# '^\%(FAIL\|ok\)\>\|^\%(---\|===\) '
+    m = !building ? [] : matchlist(l, '^\%(vet: \)\?\(\S.\{-}\.go\):\(\d\+\):\(\d\+\): \(\S.*\)')
+    if !empty(m) && Place(run, m[1]) !=# ''
+      add(items, Item(Place(run, m[1]), m[2], m[4], str2nr(m[3])))
       continue
     endif
     m = matchlist(l, '^panic: \(.*\)')
@@ -971,26 +1011,85 @@ def SaidCtest(run: dict<any>, lines: list<string>): dict<any>
   return {items: items, passed: passed, failed: failed, none: passed + failed == 0 && match(lines, '^No tests\%( were found\| ran\)\|^No test cases matched') >= 0}
 enddef
 
+# where a test that says no place is written (it threw a text, not an Error), by its describes' and its own title
+def Titled(run: dict<any>, file: string, title: string): list<any>
+  var top = escape(run.top, ',\ *?[{`$')
+  var files = file !=# '' ? [Place(run, file)] : [get(run, 'file', '')]
+  if file ==# '' && (files[0] =~# '/x$' || get(run, 'what', '') ==# 'all tests')
+    files = split(globpath(top, '{test,tests,spec,src,t,__tests__}/**/*.{js,ts,jsx,tsx,mjs,cjs,mts,cts}', 1, 0), "\n")->filter((_, n) => n !~# '/node_modules/')[: 499]
+  endif
+  var [best, most] = [[], 0]
+  for f in filter(files, (_, n) => n !=# '' && filereadable(n))
+    var lnum = 0
+    for l in readfile(f)
+      lnum += 1
+      var t = l =~ Heads.other ? matchlist(l, '(\s*\([''"`]\)\(\%(\\.\|\%(\1\)\@!.\)*\)\1')->get(2, '')->substitute('\\\(.\)', '\1', 'g') : ''
+      if strlen(t) > most && strpart(title, strlen(title) - strlen(t)) ==# t
+        [best, most] = [[f, lnum], strlen(t)]
+      endif
+    endfor
+  endfor
+  return best
+enddef
 def SaidJs(run: dict<any>, lines: list<string>): dict<any>
   var items: list<any> = []
   var [title, text] = ['', '']
+  var [plain, file_now] = ['', '']
   var naming = false
   var told = {}
+  var placed = {}
+  # (those without a place, looked for at the end: Mocha and node name each a first time as it runs)
+  var lost: dict<list<string>> = {}
+  var Lost = () => {
+    if title !=# '' && text !=# ''
+      lost[title] = [file_now, plain, text]
+    endif
+  }
   for l in lines
+    # (Jest's and Vitest's file)
+    var suite = matchlist(l, '^\s*FAIL\s\+\(\S\+\)\(\%( \[.*\]\| (.*)\)\?$\)\?')
+    if !empty(suite)
+      Lost()
+      file_now = suite[1]
+      [title, plain, text] = [l =~ ' > ' ? '' : file_now, '', '']
+      if title !=# ''
+        continue
+      endif
+    endif
+    # (node's, above each)
+    suite = matchlist(l, '^test at \(\S.*\):\d\+:\d\+$')
+    if !empty(suite)
+      Lost()
+      [file_now, title] = [suite[1], '']
+    endif
     var m = matchlist(l, '^\s*● \(\S.*\)')  # Jest
+    if !empty(m) && m[1] ==# 'Test suite failed to run'
+      [title, plain, text] = [file_now ?? 'The tests', '', '']
+      continue
+    endif
     m = !empty(m) ? m : matchlist(l, '^\s*FAIL\s\+\S\+\%( \[.*\]\)\? > \(.*\)')  # Vitest
     m = !empty(m) ? m : matchlist(l, '^\s*✖ \(\S.\{-}\) ([0-9.]\+ms)$')  # node --test
     var mocha = matchlist(l, '^  \d\+) \(\S.*\)$')
     if !empty(m) || !empty(mocha)
+      Lost()
       [title, text, naming] = [substitute(empty(m) ? mocha[1] : m[1], ' [›>] ', ' ', 'g'), '', !empty(mocha) && mocha[1] !~ ':$']
       title = empty(mocha) ? title : substitute(title, ':$', '', '')
+      plain = title
       continue
     elseif title ==# ''
       continue
     elseif naming
       # (Mocha: a describe, then the test in it, each on a line)
       title ..= ' ' .. substitute(trim(l), ':$', '', '')
+      plain = title
       naming = l !~ ':$'
+      continue
+    endif
+    # (Babel's, of a file it cannot read: "SyntaxError: /x/a.test.js: Unexpected token (2:12)")
+    m = matchlist(l, '^\s*SyntaxError: \(\S.\{-}\): \(\S.*\) (\(\d\+\):\(\d\+\))$')
+    if !empty(m) && Place(run, m[1]) !=# ''
+      add(items, Item(Place(run, m[1]), m[3], title .. ': SyntaxError: ' .. m[2], str2nr(m[4]) + 1))
+      title = ''
       continue
     endif
     m = matchlist(l, '^\s*\%(at\|❯\) \%(.*[( ]\)\?\%(file://\)\?\([^() ]\+\):\(\d\+\):\(\d\+\))\?$')
@@ -998,11 +1097,19 @@ def SaidJs(run: dict<any>, lines: list<string>): dict<any>
       var file = m[1] =~ '^node:\|node_modules/' ? '' : Place(run, m[1])
       if file !=# '' && !has_key(told, title .. file .. m[2])
         told[title .. file .. m[2]] = 1
+        placed[title] = 1
         add(items, Item(file, m[2], title .. ': ' .. (text ?? 'failed'), str2nr(m[3])))
       endif
       title = file ==# '' ? title : ''
-    elseif l =~ '\S' && (text ==# '' || l =~# '^\s*\%(Expected\|Received\)\>[^:]*: ')
+    elseif l =~ '\S' && l !~ '^\s*[✔✖ℹ▶﹣✓]' && (text ==# '' || l =~# '^\s*\%(Expected\|Received\)\>[^:]*: ')
       text = (text ==# '' ? '' : text .. ', ') .. substitute(trim(l), ' // Object.is equality$', '', '')
+    endif
+  endfor
+  Lost()
+  for [name, what] in lost->items()
+    var at = has_key(placed, name) || what[1] ==# '' ? [] : Titled(run, what[0], what[1])
+    if !empty(at)
+      add(items, Item(at[0], at[1], name .. ': ' .. what[2]))
     endif
   endfor
   var [failed, passed] = [0, 0]
