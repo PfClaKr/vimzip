@@ -324,19 +324,24 @@ endfunction
 
 " an action done as by its key, on the selection there was (visual); one left without a key too
 function! vimzip#shortcuts#Run(id, visual) abort
-  let key = get(vimzip#shortcuts#Of(a:id), 0, '')
-  if key ==# ''
-    let old = filter(copy(s:undo), {_, u -> u[0] ==# (a:visual ? 'x' : 'n') && u[1] ==# s:actions[a:id].keys[0]})
-    if empty(old)
-      return
-    endif
-    let key = '<Plug>(vimzip-run)'
-    call mapset(a:visual ? 'x' : 'n', 0, extend(copy(old[0][2]), {'lhs': key, 'lhsraw': eval('"\<Plug>(vimzip-run)"')}))
+  let mode = a:visual && stridx(s:actions[a:id].modes, 'x') >= 0 ? 'x' : 'n'
+  let map = {}
+  for key in vimzip#shortcuts#Of(a:id)
+    let map = empty(map) ? maparg(key, mode, 0, 1) : map
+  endfor
+  for u in empty(map) ? s:undo : []
+    let map = u[0] ==# mode && index(s:actions[a:id].keys, u[1]) >= 0 ? u[2] : map
+  endfor
+  if empty(map)
+    return
   endif
-  let typed = eval('"' . substitute(escape(key, '\"'), '<\ze[^<> ]\+>', '\\<', 'g') . '"')
-  let own = a:visual && stridx(s:actions[a:id].modes, 'x') >= 0 && maparg(key, 'x') !=# ''
-  call feedkeys((own ? 'gv' : ''), 'n')
-  call feedkeys(typed, 'm')
+  " (its mapping under another name: some terminals' Ctrl+Shift+v is a plain Ctrl+v, fed as one too)
+  let raw = "\<Plug>(vimzip-run)"
+  let map = extend(copy(map), {'lhs': '<Plug>(vimzip-run)', 'lhsraw': raw, 'buffer': 0})
+  silent! unlet map.lhsrawalt
+  call mapset(mode, 0, map)
+  call feedkeys(mode ==# 'x' ? 'gv' : '', 'n')
+  call feedkeys(raw, 'm')
 endfunction
 
 " ─── the help and the Space menu ─────────────────────────────────────────────────────────────────

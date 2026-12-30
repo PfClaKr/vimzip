@@ -683,7 +683,7 @@ def SaidPython(run: dict<any>, lines: list<string>): dict<any>
   var passed = Sum(sums, '\d\+\ze passed')
   # (-qq says no numbers)
   failed = empty(sums) ? len(items) : failed
-  return {items: items, failed: failed, passed: passed, none: match(lines, '\<no tests ran') >= 0}
+  return {items: items, failed: failed, passed: passed, none: match(lines, '\<no tests ran\|^collected 0 items$') >= 0 && empty(items)}
 enddef
 
 def SaidRust(run: dict<any>, lines: list<string>): dict<any>

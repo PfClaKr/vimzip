@@ -10495,8 +10495,8 @@ function! s:DebugQuit() abort
     for b in filter(term_list(), 'bufname(v:val) ==# "gdb"')
       call job_stop(term_getjob(b), 'kill')
     endfor
-  elseif exists('*vimzip#dap#close')
-    call vimzip#dap#close()
+  elseif !exists('*vimzip#dap#close') || !vimzip#dap#close()
+    call s:Say('Nothing is being debugged: F5 starts it')
   endif
 endfunction
 function! s:Debug() abort
@@ -10724,20 +10724,28 @@ augroup vimzip_debug
   autocmd User TermdebugStopPre call s:DebugStop()
   autocmd User TermdebugStopPost call s:BreaksBack() | call timer_start(0, {-> VimzipBottomBack()})
 augroup END
+" a step without a debugger: it did nothing, and said nothing
+function! s:DebugDo(command) abort
+  if exists(':' . a:command) == 2 && (exists('g:vimzip_dap') || exists(':RunOrContinue') == 2)
+    execute 'silent!' a:command
+  else
+    call s:Say('Nothing is being debugged: F5 starts it')
+  endif
+endfunction
 nnoremap <silent> <F5> :<C-u>call <SID>Debug()<CR>
 nnoremap <silent> <F9> :<C-u>call <SID>ToggleBreak()<CR>
 inoremap <silent> <F9> <C-o>:call <SID>ToggleBreak()<CR>
-nnoremap <silent> <F10> :silent! Over<CR>
-nnoremap <silent> <F11> :silent! Step<CR>
-nnoremap <silent> <S-F11> :silent! Finish<CR>
+nnoremap <silent> <F10> :<C-u>call <SID>DebugDo('Over')<CR>
+nnoremap <silent> <F11> :<C-u>call <SID>DebugDo('Step')<CR>
+nnoremap <silent> <S-F11> :<C-u>call <SID>DebugDo('Finish')<CR>
 nnoremap <silent> <S-F5> :<C-u>call <SID>DebugQuit()<CR>
 " the same on Space d, for terminals that keep the F-keys for themselves
 nnoremap <silent> <leader>dd :<C-u>call <SID>Debug()<CR>
 nnoremap <silent> <leader>db :<C-u>call <SID>ToggleBreak()<CR>
-nnoremap <silent> <leader>dn :silent! Over<CR>
-nnoremap <silent> <leader>di :silent! Step<CR>
-nnoremap <silent> <leader>do :silent! Finish<CR>
-nnoremap <silent> <leader>dp :silent! Stop<CR>
+nnoremap <silent> <leader>dn :<C-u>call <SID>DebugDo('Over')<CR>
+nnoremap <silent> <leader>di :<C-u>call <SID>DebugDo('Step')<CR>
+nnoremap <silent> <leader>do :<C-u>call <SID>DebugDo('Finish')<CR>
+nnoremap <silent> <leader>dp :<C-u>call <SID>DebugDo('Stop')<CR>
 nnoremap <silent> <leader>dq :<C-u>call <SID>DebugQuit()<CR>
 
 " ─── personal overrides ──────────────────────────────────────────────────────────────────────────
