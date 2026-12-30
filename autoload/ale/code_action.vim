@@ -140,7 +140,7 @@ endfunction
 " (kept until the cursor moves: what is under the cursor, said a moment later, covered it at once;
 " see autoload/ale/cursor.vim)
 function! s:Say(msg, hl) abort
-  let msg = strdisplaywidth(a:msg) < &columns - 12 ? a:msg : strcharpart(a:msg, 0, &columns - 14) . '…'
+  let msg = strwidth(a:msg) < &columns - 12 ? a:msg : strcharpart(a:msg, 0, &columns - 14) . '…'
   redraw
   execute 'echohl' a:hl
   echo msg

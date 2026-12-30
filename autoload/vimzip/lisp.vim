@@ -44,7 +44,7 @@ def Before(lnum: number): list<any>
         break
       endif
       if new && !empty(stack) && c !~ '[])}]'
-        add(stack[-1][2], [virtcol([l, i + 1]) - 1, l, i])
+        add(stack[-1][2], [vimzip#field#Cells(strpart(line, 0, i)), l, i])
       endif
       new = false
       if c ==# '"'
@@ -55,7 +55,7 @@ def Before(lnum: number): list<any>
       elseif c ==# '?' && line[i + 1] =~ '[]["();]'
         i += 2
       elseif c =~ '[[({]'
-        add(stack, [virtcol([l, i + 1]) - 1, l, [], c !=# '(' || tick ==# "'" || tick ==# '#'])
+        add(stack, [vimzip#field#Cells(strpart(line, 0, i)), l, [], c !=# '(' || tick ==# "'" || tick ==# '#'])
         new = true
         i += 1
       elseif c =~ '[])}]'

@@ -20,8 +20,8 @@ function! vimzip#menu#Open(items, row, col) abort
   call s:Highlights()
   let s:items = a:items
   let s:at = 0
-  let keyw = max(map(copy(a:items), {_, i -> strdisplaywidth(get(i, 1, ''))}))
-  let width = max(map(copy(a:items), {_, i -> strdisplaywidth(get(i, 0, ''))})) + (keyw ? keyw + 3 : 0)
+  let keyw = max(map(copy(a:items), {_, i -> strwidth(get(i, 1, ''))}))
+  let width = max(map(copy(a:items), {_, i -> strwidth(get(i, 0, ''))})) + (keyw ? keyw + 3 : 0)
   let text = []
   for item in a:items
     if empty(item)
@@ -29,7 +29,7 @@ function! vimzip#menu#Open(items, row, col) abort
       call add(text, {'text': line, 'props': [{'col': 1, 'length': strlen(line), 'type': 'vimzip_menu_line'}]})
       continue
     endif
-    let line = item[0] . repeat(' ', width - strdisplaywidth(item[0]) - strdisplaywidth(item[1])) . item[1]
+    let line = item[0] . repeat(' ', width - strwidth(item[0]) - strwidth(item[1])) . item[1]
     call add(text, {'text': line, 'props': item[1] ==# '' ? [] : [{'col': strlen(line) - strlen(item[1]) + 1, 'length': strlen(item[1]), 'type': 'vimzip_menu_key'}]})
   endfor
   " (under the pointer, or over it where there is no room below)
@@ -187,9 +187,9 @@ function! vimzip#menu#Palette(visual) abort
   endfor
   let first = map(copy(s:used), {_, u -> indexof(rows, {_, r -> r[3] ==# u})})
   let rows = map(filter(copy(first), 'v:val >= 0'), 'rows[v:val]') + filter(copy(rows), {_, r -> index(s:used, r[3]) < 0})
-  let width = max(map(copy(rows), 'strdisplaywidth(v:val[0])')) + 2
+  let width = max(map(copy(rows), 'strwidth(v:val[0])')) + 2
   " (the words a row is also found by stand far to the right, out of sight)
-  let source = map(copy(rows), {i, r -> i . "\t" . r[0] . repeat(' ', width - strdisplaywidth(r[0])) . r[1] . repeat(' ', 200) . r[2]})
+  let source = map(copy(rows), {i, r -> i . "\t" . r[0] . repeat(' ', width - strwidth(r[0])) . r[1] . repeat(' ', 200) . r[2]})
   call fzf#run(fzf#wrap({'source': source, 'sink*': function('s:Picked', [rows, a:visual]),
         \ 'options': ['--prompt', 'Do> ', '--delimiter', "\t", '--with-nth', '2..', '--no-multi', '--tiebreak', 'begin,index', '--no-hscroll', '--ellipsis', '',
         \   '--bind', 'enter:wait+accept', '--header', 'Enter does it   (its keys on the right)']}))

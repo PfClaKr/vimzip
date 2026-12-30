@@ -716,7 +716,7 @@ function! vimzip#keys#menu(...) abort
   " columns of 'k  what it does', as many as fit
   let order = sort(keys(keys), {a, b -> (keys[a] =~# '…$') != (keys[b] =~# '…$') ? (keys[a] =~# '…$' ? -1 : 1) : a ==? b ? (a <# b ? -1 : 1) : (a <? b ? -1 : 1)})
   let cells = map(copy(order), {_, k -> [k, keys[k]]})
-  let width = min([max(map(copy(cells), 'strdisplaywidth(v:val[1])')) + 6, 34])
+  let width = min([max(map(copy(cells), 'strwidth(v:val[1])')) + 6, 34])
   " (narrower columns on a small screen rather than a list taller than it)
   let width = max([18, min([width, (&columns - 4) / max([1, min([3, len(cells) * 2 / max([1, &lines - 6])])])])])
   let ncols = max([1, (&columns - 4) / width])
@@ -730,9 +730,9 @@ function! vimzip#keys#menu(...) abort
         break
       endif
       let [k, what] = cells[i]
-      let what = strdisplaywidth(what) > width - 5 ? strcharpart(what, 0, width - 6) . '…' : what
+      let what = strwidth(what) > width - 5 ? strcharpart(what, 0, width - 6) . '…' : what
       call add(props, [r + 1, len(line) + 1, len(k), 'vimzip_help_Key'])
-      let line .= k . ' ' . what . repeat(' ', width - strdisplaywidth(k . ' ' . what))
+      let line .= k . ' ' . what . repeat(' ', width - strwidth(k . ' ' . what))
     endfor
     call add(lines, line)
   endfor

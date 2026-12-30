@@ -3993,7 +3993,7 @@ function! s:Status(w) abort
     for n in range(1, winnr('$'))
       let [r, c] = win_screenpos(n)
       if c > col && c < col + winwidth(w) && r == row + winheight(w) + 1 + !empty(getwininfo(w)[0].winbar)
-        let line .= repeat(' ', c - col - strdisplaywidth(line)) . ' ' . s:Title(win_getid(n))
+        let line .= repeat(' ', c - col - strwidth(line)) . ' ' . s:Title(win_getid(n))
       endif
     endfor
     return '%#VimzipTitle#' . s:Esc(line)
@@ -6862,10 +6862,10 @@ function! s:Say(msg, ...) abort
   " (at least one cell: in a terminal 12 wide or less the cutting never ended)
   let room = max([1, &columns - 12])
   let msg = a:msg =~# 'Space \|Ctrl+\|\<F\d' ? vimzip#shortcuts#Told(a:msg) : a:msg
-  if strdisplaywidth(msg) > room
+  if strwidth(msg) > room
     " (by screen cells: a Hangul letter takes two)
     let msg = strcharpart(msg, 0, room)
-    while strdisplaywidth(msg) > room - 1
+    while strwidth(msg) > room - 1
       let msg = strcharpart(msg, 0, strchars(msg) - 1)
     endwhile
     let msg .= '…'
@@ -6901,7 +6901,7 @@ endfunction
 " a question with a likely answer in it, shown selected as in VSCode: a letter typed takes its place
 " (it went after it: "price" over "price" asked for "priceprice"), Enter takes it, an arrow edits it
 function! s:AskOver(prompt, text, cancel) abort
-  if a:text ==# '' || strdisplaywidth(a:prompt . a:text) > &columns - 12
+  if a:text ==# '' || strwidth(a:prompt . a:text) > &columns - 12
     return inputdialog(a:prompt, a:text, a:cancel)
   endif
   redraw
@@ -8999,7 +8999,7 @@ function! s:Untab(text, ts) abort
   let out = ''
   for part in parts[: -2]
     let out .= part
-    let out .= repeat(' ', a:ts - strdisplaywidth(out) % a:ts)
+    let out .= repeat(' ', a:ts - strwidth(out) % a:ts)
   endfor
   return out . parts[-1]
 endfunction
@@ -9222,7 +9222,7 @@ function! s:PeekShow(file, lnum, lines) abort
   let s:peek = {'file': a:file, 'lnum': a:lnum}
   let title = ' ' . fnamemodify(a:file, ':~:.') . ':' . a:lnum . '  Enter: go there (Ctrl+v beside, Ctrl+x below)  Esc: close '
   " (as wide as its title, further left for it where the cursor is far to the right: it was cut there)
-  let width = min([max([80, strdisplaywidth(title)]), &columns - 10])
+  let width = min([max([80, strwidth(title)]), &columns - 10])
   let at = screenpos(win_getid(), line('.'), col('.')).col
   let id = popup_atcursor(shown, {'title': title, 'col': max([1, min([at, &columns - width - 4])]),
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1],

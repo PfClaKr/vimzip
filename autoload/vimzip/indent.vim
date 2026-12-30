@@ -575,7 +575,7 @@ def Inside(lnum: number, from = 0): number
     return max([0, indent(p) + (trim(read[p - start]) =~ '[[({]$' ? step : 0) - (line =~ '^[])}]' ? step : 0)])
   elseif !last && &filetype ==# 'swift' && before =~ ',$' && line !~ '^[])}]'
     # (under the first argument)
-    return p == at ? strdisplaywidth(strpart(opener, 0, OpenAt(opener))) : indent(p)
+    return p == at ? vimzip#field#Cells(strpart(opener, 0, OpenAt(opener))) : indent(p)
   elseif !last && &filetype ==# 'cs' && line =~ '^{' && before =~ '\%(=>\|)\|\w\)$'
     # (a function given to another, its { below)
     return indent(p)
@@ -623,7 +623,7 @@ def Inside(lnum: number, from = 0): number
   var own = indent(origin) + (kind !=# '' && &filetype !=# 'rust' && origin == at && opener =~ '^\s*[?:|] ' ? (&expandtab ? 2 : step) : 0)
   # (a <- b match {: scalafmt counts from the b)
   if &filetype ==# 'scala' && opener =~ '^\s*\S.\{-}\s<-\s' && len(open) > 1 && open[-2][0] ==# '{' && read[open[-2][1] - start] =~# '\<for\s*{$'
-    own = strdisplaywidth(matchstr(opener, '^\s*\S.\{-}\s<-\s\+'))
+    own = vimzip#field#Cells(matchstr(opener, '^\s*\S.\{-}\s<-\s\+'))
   endif
   # (its named arguments, f(a, {: in line with the first ones)
   if &filetype ==# 'dart' && opener =~ '^[^(]*, [[{]$'
@@ -964,7 +964,7 @@ export def Cstyle()
   &l:cinoptions = ''
   var lines = getline(1, 3000)
   var step = shiftwidth()
-  var Width = (l: string): number => strdisplaywidth(matchstr(l, '^\s*'))
+  var Width = (l: string): number => vimzip#field#Cells(matchstr(l, '^\s*'))
   # votes: what the file does, and how often
   var votes: dict<dict<number>> = {N: {}, g: {}, ':': {}, '(': {}, W: {}, '+': {}, i: {}, b: {}}
   var scope = -1  # the column of the last class
@@ -1015,7 +1015,7 @@ export def Cstyle()
           text = substitute(text, '([^()]*)', (m) => repeat('x', strlen(m[0])), 'g')
         endwhile
         if text =~ '('
-          Vote(votes, '(', Width(lines[next]) == strdisplaywidth(strpart(text, 0, strridx(text, '(') + 1)) ? 1 : 0)
+          Vote(votes, '(', Width(lines[next]) == vimzip#field#Cells(strpart(text, 0, strridx(text, '(') + 1)) ? 1 : 0)
         endif
       endif
     endif
@@ -1199,7 +1199,7 @@ export def C(): number
         return indent(nextnonblank(at + 1))
       elseif at > 0 && getline(at)[col - 1] ==# '{' && strpart(getline(at), col) =~ '^\.\h' && get(b:, 'vimzip_braced', 0) > 0
         # ({.a = 1,  .b = 2)
-        return strdisplaywidth(strpart(getline(at), 0, col))
+        return vimzip#field#Cells(strpart(getline(at), 0, col))
       endif
     endif
   elseif p > 0 && getline(v:lnum) =~ '^\s*:\s*\h[[:alnum:]_:<>, ]*[({]' && getline(p) =~# ')\s*\%(noexcept\)\=$' && getline(p) !~ '?' && get(b:, 'vimzip_init', -1) >= 0

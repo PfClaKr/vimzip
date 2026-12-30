@@ -485,24 +485,24 @@ function! vimzip#settings#show(...) abort
 endfunction
 
 function! s:Cut(text, w) abort
-  if strdisplaywidth(a:text) <= a:w
+  if strwidth(a:text) <= a:w
     return a:text
   endif
   let text = strcharpart(a:text, 0, a:w)
-  while strdisplaywidth(text) > a:w - 1
+  while strwidth(text) > a:w - 1
     let text = strcharpart(text, 0, strchars(text) - 1)
   endwhile
   return text . '…'
 endfunction
 function! s:Pad(text, w) abort
   let text = s:Cut(a:text, a:w)
-  return text . repeat(' ', a:w - strdisplaywidth(text))
+  return text . repeat(' ', a:w - strwidth(text))
 endfunction
 " words in two lines of at most w cells
 function! s:Two(text, w) abort
   let lines = ['']
   for word in split(a:text, ' ')
-    if strdisplaywidth(lines[-1] . ' ' . word) > a:w && len(lines) < 2 && lines[0] !=# ''
+    if strwidth(lines[-1] . ' ' . word) > a:w && len(lines) < 2 && lines[0] !=# ''
       call add(lines, word)
     else
       let lines[-1] .= (lines[-1] ==# '' ? '' : ' ') . word
@@ -571,7 +571,7 @@ function! s:Render() abort
   let about = empty(item) ? ['', ''] : s:Two(vimzip#shortcuts#Told(item.what) . (has_key(item.x, 'later') ? ' Counts ' . item.x.later . '.' : ''), width)
   let var = empty(item) || item.var =~# '^\%(lsp\|about\):' ? '' : item.var . (s:Kept(item) && s:mode !=# 'value' && s:mode !=# 'keys' ? '  (changed here, ' . (s:mode ==# 'search' ? 'Ctrl+r' : 'r') . ' takes it back)' : '')
   " (a value longer than its column, in full)
-  if !empty(item) && s:mode !=# 'value' && strdisplaywidth(s:Shown(item)) > width - s:namew - 1
+  if !empty(item) && s:mode !=# 'value' && strwidth(s:Shown(item)) > width - s:namew - 1
     let var = 'Now: ' . s:Shown(item)
   endif
   let last = s:said !=# '' ? vimzip#shortcuts#Told(s:said) : var
@@ -599,9 +599,9 @@ function! s:Box(width) abort
   let n = len(filter(copy(s:rows), 'type(v:val) == v:t_dict'))
   let found = s:query ==# '' ? n . ' settings' : n . ' of ' . len(s:items)
   let found = a:width < 40 ? "" : " " . found
-  let room = a:width - strdisplaywidth(found) - 8
+  let room = a:width - strwidth(found) - 8
   let query = s:query
-  while strdisplaywidth(query) > max([1, room - 1])
+  while strwidth(query) > max([1, room - 1])
     let query = strcharpart(query, 1)
   endwhile
   let typing = s:mode ==# 'search'

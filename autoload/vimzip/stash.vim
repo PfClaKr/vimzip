@@ -201,18 +201,18 @@ endfunction
 
 " ─── the window ──────────────────────────────────────────────────────────────────────────────────
 function! s:Cut(text, w) abort
-  if strdisplaywidth(a:text) <= a:w
+  if strwidth(a:text) <= a:w
     return a:text
   endif
   let text = strcharpart(a:text, 0, a:w)
-  while strdisplaywidth(text) > a:w - 1
+  while strwidth(text) > a:w - 1
     let text = strcharpart(text, 0, strchars(text) - 1)
   endwhile
   return text . '…'
 endfunction
 function! s:Pad(text, w) abort
   let text = s:Cut(a:text, a:w)
-  return text . repeat(' ', a:w - strdisplaywidth(text))
+  return text . repeat(' ', a:w - strwidth(text))
 endfunction
 function! s:Line(text, kind) abort
   return a:kind ==# '' ? {'text': a:text} : {'text': a:text, 'props': [{'col': 1, 'length': strlen(a:text), 'type': 'vimzip_stash_' . a:kind}]}
@@ -238,7 +238,7 @@ function! s:Render() abort
   for i in range(s:first, min([len(s:items), s:first + s:rows]) - 1)
     let item = s:items[i]
     let about = side ? '  ' . s:Cut((item.branch ==# '' ? '' : item.branch . ', ') . VimzipAgo(item.time), side) : ''
-    let name = s:Pad(item.text, width - strdisplaywidth(about))
+    let name = s:Pad(item.text, width - strwidth(about))
     let row = s:Line(name . about, i == s:at ? 'Row' : '')
     let row.props = get(row, 'props', []) + [{'col': strlen(name) + 1, 'length': strlen(about), 'type': 'vimzip_stash_Faint'}]
     call add(text, row)
