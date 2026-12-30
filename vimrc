@@ -2428,6 +2428,8 @@ function! s:GitGutterOn() abort
 endfunction
 " its keys are set with the other git keys (Space g, ]c [c)
 let g:gitgutter_map_keys = 0
+" (a file named [id].tsx is that file, not a pattern)
+let g:gitgutter_git_args = '--literal-pathspecs'
 " Space gp: the hunk in a popup at the cursor
 let g:gitgutter_preview_win_floating = 1
 " (in a frame as the other popups: without one it read as part of the code beside it)
@@ -2656,7 +2658,8 @@ function! s:TimelineUpdate() abort
   let [dir, name, out] = [shellescape(fnamemodify(f, ':h')), shellescape(fnamemodify(f, ':t')), []]
   " (no optional locks: a status refreshing the index right after a save made a git commit typed in
   " the terminal at that moment fail with index.lock)
-  let cmd = 'cd ' . dir . ' && GIT_OPTIONAL_LOCKS=0 git status --porcelain -- ' . name . '; echo @@; git -c core.quotepath=false log --follow -n 300 --name-only'
+  " (literal: to git [id].tsx is a pattern, which d.tsx beside it matched too)
+  let cmd = 'cd ' . dir . ' && export GIT_LITERAL_PATHSPECS=1 && GIT_OPTIONAL_LOCKS=0 git status --porcelain -- ' . name . '; echo @@; git -c core.quotepath=false log --follow -n 300 --name-only'
         \ . ' --format=%x01%h%x09%at%x09%an%x09%s -- ' . name
   call job_start(['sh', '-c', cmd], {'err_io': 'null', 'out_cb': {_, l -> add(out, l)},
         \ 'close_cb': {_ -> s:TimelineRender(f, out)}})
@@ -2725,9 +2728,11 @@ function! s:TimelineOpen() abort
       let path = it.path !=# '' ? it.path : expand('%')
       execute 'Gedit' fnameescape(it.sha . ':' . path)
       " the commit that added the file has nothing to compare with: show the file as it was
-      call system('git -C ' . shellescape(fnamemodify(s:tl.file, ':h')) . ' cat-file -e ' . shellescape(it.sha . '~1:' . path))
-      if !v:shell_error
-        call s:DiffSplit('leftabove', it.sha . '~1')
+      " (one that renamed it: with the name it had before, the next commit's in the list)
+      let old = get(filter([path, get(get(s:tl.items, i + 1, {}), 'path', '')], {_, p -> p !=# '' && [system('git -C '
+            \ . shellescape(fnamemodify(s:tl.file, ':h')) . ' cat-file -e ' . shellescape(it.sha . '~1:' . p)), v:shell_error][1] == 0}), 0, '')
+      if old !=# ''
+        call s:DiffSplit('leftabove', it.sha . '~1' . (old ==# path ? '' : ':' . fnameescape(old)))
       else
         setlocal nobuflisted
         nnoremap <buffer> <silent> q :<C-u>call <SID>TimelineCloseDiff()<CR>
@@ -10081,7 +10086,7 @@ function! s:GitRun(cmd, ...) abort
   endif
   " (also a new file not saved yet: compared with an empty staged copy git does not have)
   if get(a:, 1, 0) && &buftype ==# '' && expand('%') !~# '^\a\+://'
-    call system('git -C ' . shellescape(expand('%:p:h')) . ' ls-files --error-unmatch -- ' . shellescape(expand('%:t')))
+    call system('git --literal-pathspecs -C ' . shellescape(expand('%:p:h')) . ' ls-files --error-unmatch -- ' . shellescape(expand('%:t')))
     if v:shell_error
       call s:Say(expand('%:t') . ' is not in git yet', 'WarningMsg')
       return
@@ -10127,7 +10132,7 @@ function! s:GitCommit(args) abort
     let c = confirm('The conflicts are resolved in ' . join(left, ', ') . '. Stage and commit?', "&Yes\n&No", 1)
     redraw
     if c != 1 | return | endif
-    call FugitiveExecute(['add', '--'] + map(left, 'top . "/" . v:val'))
+    call FugitiveExecute(['--literal-pathspecs', 'add', '--'] + map(left, 'top . "/" . v:val'))
   endif
   let staged = FugitiveExecute(['diff', '--cached', '--quiet']).exit_status
   if a:args ==# '' && staged == 0 && !filereadable(FugitiveGitDir() . '/MERGE_HEAD')
