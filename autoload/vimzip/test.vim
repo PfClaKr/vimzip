@@ -122,6 +122,10 @@ enddef
 
 # ─── what runs them: {cmd, top, what, kind}, {} for no test here ─────────────────────────────────
 const PythonFiles = ['pytest.ini', 'pyproject.toml', 'tox.ini', 'setup.cfg', 'setup.py']
+def HasPytest(py: string): bool
+  system(py .. ' -c "import sys, importlib.util as u; sys.exit(u.find_spec(\"pytest\") is None)"')
+  return v:shell_error == 0
+enddef
 def Python(how: string, file: string): dict<any>
   var dir = fnamemodify(file, ':h')
   var top = Nearest(dir, PythonFiles) ?? GitTop(dir) ?? (Under(file, getcwd()) !=# file ? getcwd() : dir)
@@ -132,7 +136,8 @@ def Python(how: string, file: string): dict<any>
     for venv in ['.venv', 'venv', 'env']
       if py ==# '' && d !=# '' && executable(d .. '/' .. venv .. '/bin/python')
         py = shellescape(d .. '/' .. venv .. '/bin/python')
-        pytest = executable(d .. '/' .. venv .. '/bin/pytest') == 1
+        # (one made with --system-site-packages has the system's pytest, and no program of its own for it)
+        pytest = executable(d .. '/' .. venv .. '/bin/pytest') == 1 || HasPytest(py)
       endif
     endfor
     for [lock, tool] in [['uv.lock', 'uv'], ['poetry.lock', 'poetry'], ['Pipfile.lock', 'pipenv']]
@@ -144,9 +149,9 @@ def Python(how: string, file: string): dict<any>
   var test = py .. ' -m pytest'
   if py ==# ''
     py = executable('python3') ? 'python3' : 'python'
-    system(py .. ' -c "import sys, importlib.util as u; sys.exit(u.find_spec(\"pytest\") is None)"')
-    pytest = v:shell_error == 0 || executable('pytest') == 1
-    test = v:shell_error == 0 ? py .. ' -m pytest' : 'pytest'
+    var module = HasPytest(py)
+    pytest = module || executable('pytest') == 1
+    test = module ? py .. ' -m pytest' : 'pytest'
   endif
   if !pytest
     test = py .. ' -m unittest'
@@ -210,6 +215,40 @@ def Attributes(l: number): string
   endfor
   return out
 enddef
+# The modules a file of a package is in: src/a/b.rs is a::b. One that is named elsewhere, #[path = "b_tests.rs"]
+# mod tests; in the file beside it or in a folder above, by that
+def Modules(top: string, parts: list<string>, file: string, deep = 0): list<string>
+  var own = !empty(parts) && parts[-1] =~# '^\%(mod\|lib\|main\)$' ? parts[: -2] : copy(parts)
+  if empty(own) || deep > 5
+    return own
+  endif
+  var dir = fnamemodify(file, ':h')
+  var name = fnamemodify(file, ':t')
+  while dir ==# top || stridx(dir, top .. '/') == 0
+    for f in globpath(escape(dir, ',\ *?[{`$'), '*.rs', 1, 1)
+      if f ==# file
+        continue
+      endif
+      var lines = readfile(f)
+      for i in range(len(lines))
+        if stridx(lines[i], name) < 0
+          continue
+        endif
+        var path = matchstr(lines[i], '^\s*#\[\s*path\s*=\s*"\zs[^"]\+')
+        if path ==# '' || simplify(dir .. '/' .. path) !=# file
+          continue
+        endif
+        var mod = matchstr(join(lines[i : i + 3], ' '), '\<mod\s\+\zs\w\+\ze\s*;')
+        if mod !=# ''
+          var above = split(fnamemodify(Under(f, top), ':r'), '/')
+          return Modules(top, above, f, deep + 1) + [mod]
+        endif
+      endfor
+    endfor
+    dir = fnamemodify(dir, ':h')
+  endwhile
+  return own
+enddef
 def Rust(how: string, file: string): dict<any>
   var top = Nearest(fnamemodify(file, ':h'), ['Cargo.toml'])
   if top ==# ''
@@ -242,7 +281,7 @@ def Rust(how: string, file: string): dict<any>
     var bin = filereadable(top .. '/src/main.rs')
     target = lib && parts !=# ['src', 'main'] ? ' --lib' : ''
     target ..= bin && parts !=# ['src', 'lib'] ? ' --bins' : ''
-    parts = parts[1 :]
+    parts = Modules(top .. '/src', parts[1 :], file)
   elseif index(['tests', 'examples', 'benches'], parts[0]) >= 0
       && (len(parts) == 2 || filereadable(join([top, parts[0], parts[1], 'main.rs'], '/')))
     target = ' --' .. {tests: 'test', examples: 'example', benches: 'bench'}[parts[0]] .. ' ' .. shellescape(parts[1])
@@ -251,7 +290,7 @@ def Rust(how: string, file: string): dict<any>
     known = false
     parts = []
   endif
-  if !empty(parts) && parts[-1] =~# '^\%(mod\|lib\|main\)$'
+  if parts[0 : 0] !=# ['src'] && !empty(parts) && parts[-1] =~# '^\%(mod\|lib\|main\)$'
     remove(parts, -1)
   endif
   var what = fnamemodify(file, ':t')
