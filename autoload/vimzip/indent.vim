@@ -1564,6 +1564,9 @@ export def Ruby(own: string): number
   try
     g:ruby_indent_assignment_style = hanging ? 'hanging' : style
     return eval(own)
+  catch /^Vim\%((\a\+)\)\=:E121:/
+    # (an "end" vim's finds no beginning of)
+    return vimzip#blocks#Typing() ? max([0, indent(code) - shiftwidth()]) : indent(lnum)
   finally
     g:ruby_indent_assignment_style = style
   endtry
