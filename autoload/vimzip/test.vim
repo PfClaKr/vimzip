@@ -475,7 +475,13 @@ def Js(how: string, file: string): dict<any>
   elseif search(Heads.other .. '\|' .. Open, 'nw') == 0
     return {}
   endif
-  var path = ' ' .. shellescape(Under(file, top))
+  # (app/[id].test.js: Jest takes a path as a regular expression and node, from 21 on, as a glob, which is
+  # another file or none; a folder (shop) was not found by Jest either)
+  var path = Under(file, top)
+  if runner ==# 'node' && path =~ '[[*?{]' && str2nr(matchstr(system('node --version'), '\d\+')) > 20
+    path = substitute(path, '[[*?{]', '[&]', 'g')
+  endif
+  path = (runner ==# 'jest' ? ' --runTestsByPath ' : ' ') .. shellescape(path)
   var titles = how ==# 'near' ? Chain(line('.'), 'other')->mapnew((_, l) => Title(l))->filter((_, t) => t !=# '') : []
   if empty(titles)
     return {top: top, kind: 'js', what: fnamemodify(file, ':t'), cmd: exe .. path}
