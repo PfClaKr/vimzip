@@ -7593,13 +7593,15 @@ function! s:ProblemItems() abort
   let seen = {}
   for i in items
     let key = i.bufnr . ':' . i.lnum
-    let seen[key] = add(get(seen, key, []), [i.col, i.text])
+    let seen[key] = add(get(seen, key, []), [i.col, i.text, i.type])
   endfor
   " (the build's, where the checks did not already say so: at the same column, or in the same words; by
-  " the line alone, a second error on it was left out)
+  " the line alone, a second error on it was left out; a warning says nothing of an error there, and no
+  " check of a test that failed)
   for i in s:build_problems
-    let [col, text] = [get(i, 'col', 0), trim(get(i, 'text', ''))]
-    if empty(filter(copy(get(seen, get(i, 'bufnr', 0) . ':' . get(i, 'lnum', 0), [])), '!col || !v:val[0] || v:val[0] == col || stridx(v:val[1], text) >= 0'))
+    let [col, text, type, test] = [get(i, 'col', 0), trim(get(i, 'text', '')), get(i, 'type', 'E'), get(i, 'test', 0)]
+    if empty(filter(copy(get(seen, get(i, 'bufnr', 0) . ':' . get(i, 'lnum', 0), [])),
+          \ '!test && (!col || !v:val[0] || v:val[0] == col) && (type !=# "E" || v:val[2] ==# "E") || stridx(v:val[1], text) >= 0'))
       call add(items, i)
     endif
   endfor
@@ -7934,7 +7936,7 @@ function! s:TestDone(run, status, job) abort
     " (it did not come to the tests: the compiler's errors)
     call s:BuildProblems(out, a:run.top)
   elseif a:status != 0
-    let s:build_problems = said.items
+    let s:build_problems = map(said.items, 'extend(v:val, {"test": 1})')
     call vimzip#cols#build(s:build_problems, out)
   endif
   call s:ProblemsUpdate()
