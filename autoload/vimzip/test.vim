@@ -2,34 +2,50 @@ vim9script
 # Space ct / Space cT: the test at the cursor, or the file's, run by what the project tests with (pytest or
 # unittest, cargo, go, ctest, vitest, jest, mocha, node --test), and where each one failed as problems (see s:Test in the vimrc)
 
+const Calls = '\%(it\|test\|describe\|context\|suite\|specify\)\>'
+# (the title on the next line)
+const Open = '\%(\%(^\|[^.[:alnum:]_$]\)\|\<t\.\)' .. Calls .. '\%([^(]*\|\.each\>.*)\)(\s*$\|^\s*[]})]*)(\s*$\|^\s*`(\s*$'
 const Heads = {
   python: '^\s*\%(async\s\+def\|def\|class\)\s\+\w',
-  rust: '^\s*\%(pub\%((.\{-})\)\?\s\+\)\?\%(\%(async\|const\|unsafe\)\s\+\)*\%(fn\|mod\)\s\+\w',
-  go: '^func\>\|\<t\.Run("',
+  rust: '^\s*\%(#\[.\{-}\]\s*\)*\%(pub\%((.\{-})\)\?\s\+\)\?\%(\%(async\|const\|unsafe\)\s\+\)*\%(fn\|mod\)\s\+\w',
+  go: '^func\>\|\<[tb]\.Run(',
   c: '^\s*\%(TYPED_TEST\%(_P\)\?\|TEST\%(_[FP]\)\?\|\%(TEMPLATE_\)\?TEST_CASE\w*\|SCENARIO\w*\)\s*(',
-  other: '\<\%(it\|test\|describe\|context\|suite\|specify\)\>\%([^(]*(\s*[''"`]\|\.each\>.*)(\s*[''"`]\)\|^\s*\]\s*)(\s*[''"`]',
+  # (not a method of something: z.string().describe("..."), /x/.test("..."); node's t.test() is one)
+  other: '\%(\%(^\|[^.[:alnum:]_$]\)\|\<t\.\)' .. Calls .. '\%([^(]*(\s*[''"`]\|\.each\>.*)(\s*[''"`]\)\|^\s*\%(\]\s*)\|`\)(\s*[''"`]',
 }
 # (what is above a header and of it: decorators, attributes, comments)
-const Above = {python: '^\s*[@#]', rust: '^\s*\%(#!\?\[\|//\)', go: '^\s*//', c: '^\s*//', other: '^\s*//'}
-# (what is indented less than the lines around it, and holds none of them)
+const Above = {python: '^\s*[@#]', rust: '^\s*\%(#!\?\[\|//\)', go: '^\s*//', c: '^\s*//', other: '^\s*//\|^\s*' .. Calls .. '[[:alnum:].]*\.each\>'}
+# (what is indented less than the lines around it, and holds none of them; a label in Go or C as well)
 const Passed = '^\s*[])}{]\|^\s*where\>\|^\s*/[/*]\|^\s*#!\?\%([^\[!]\|$\)'
 
 def Kind(): string
   return &filetype =~# '^\%(python\|rust\|go\)$' ? &filetype : &filetype =~# '^\%(c\|cpp\|cuda\)$' ? 'c' : 'other'
 enddef
 
+def Head(l: number, kind: string): bool
+  return getline(l) =~ Heads[kind]
+    || kind ==# 'other' && getline(l) =~ Open && getline(nextnonblank(l + 1)) =~ '^\s*[''"`]'
+enddef
+# is the line's start in a string of several lines (its end too, and an escape or a {} there)?
+def String(n: number): bool
+  return synstack(n, 1)->indexof((_, i) => synIDattr(i, 'name') =~? 'string\|quotes\|template') >= 0
+enddef
+
 # the header a decorator, an attribute or a comment at l is above of, or 0
 def Below(l: number, kind: string): number
-  if getline(l) !~ Above[kind]
+  if getline(l) !~ Above[kind] || Head(l, kind)
     return 0
   endif
-  for n in range(l + 1, min([line('$'), l + 40]))
+  for n in range(l + 1, min([line('$'), l + 1000]))
     var text = getline(n)
     if text =~ '^\s*$' || indent(n) < indent(l)
+      if String(n)
+        continue
+      endif
       return 0
-    elseif text =~ Heads[kind]
+    elseif Head(n, kind)
       return n
-    elseif indent(n) == indent(l) && text !~ Above[kind] && text !~ '^\s*[])}]'
+    elseif indent(n) == indent(l) && text !~ Above[kind] && text !~ '^\s*[])}]' && !String(n)
       return 0
     endif
   endfor
@@ -42,20 +58,19 @@ def Chain(at: number, kind: string): list<number>
   if l == 0
     return []
   endif
-  var String = (n) => synIDattr(synID(n, 1, 0), 'name') =~? 'string'
-  var out = getline(l) =~ Heads[kind] ? [l] : []
+  var out = Head(l, kind) ? [l] : []
   var cur = String(l) ? 9999 : indent(l) + (getline(l) =~ '^\s*[])}{]' ? 1 : 0)
   for n in range(l - 1, 1, -1)
     if cur == 0
       break
     endif
     var text = getline(n)
-    if text =~ '^\s*$' || indent(n) >= cur || (text =~ Passed && text !~ Heads[kind]) || String(n)
+    if text =~ '^\s*$' || indent(n) >= cur || (text =~ Passed && !Head(n, kind)) || (text =~ '^\h\w*:\s*$' && kind !=# 'python') || (String(n) && text !~ '^\s*`(')
       continue
     endif
     cur = indent(n)
     var h = Below(n, kind) ?? n
-    if getline(h) =~ Heads[kind] && index(out, h) < 0
+    if Head(h, kind) && index(out, h) < 0
       insert(out, h)
     endif
   endfor
@@ -184,7 +199,7 @@ enddef
 
 # the attributes above a function
 def Attributes(l: number): string
-  var out = ''
+  var out = matchstr(getline(l), '^\s*\zs#\[.\{-}\]\ze\s*\%(\a\)')
   for n in range(l - 1, max([1, l - 30]), -1)
     var text = getline(n)
     if text =~ '^\s*$' || indent(n) < indent(l) || indent(n) == indent(l) && text !~ '^\s*\%(#\[\|//\|[])}]\)'
@@ -300,7 +315,8 @@ def Go(how: string, file: string): dict<any>
       var name = matchstr(getline(l), Func .. '\@>')->matchstr(' \zs\w\+')
       # (testify: a suite's method is a test within the function that runs the suite)
       var method = matchlist(getline(l), '^func (\w*\s*\*\?\(\w\+\)) \(Test\w*\)(')
-      var sub = matchstr(getline(l), '\<t\.Run("\zs\%([^"\\]\|\\.\)*\ze"')
+      var run_it = getline(l) =~# '\<[tb]\.Run('
+      var sub = matchstr(getline(l), '\<[tb]\.Run("\zs\%([^"\\]\|\\.\)*\ze"\s*,')
       if !empty(method)
         var ran = indexof(getline(1, '$'), (_, t) => t =~ '\<suite\.Run(.*\<' .. method[1] .. '\>')
         while ran >= 0 && getline(ran + 1) !~# Func
@@ -313,17 +329,22 @@ def Go(how: string, file: string): dict<any>
         names = [runner, method[2]]
       elseif name !=# ''
         names = [name]
-      elseif sub !=# '' && !empty(names)
-        extend(names, split(substitute(sub, '\s', '_', 'g'), '/'))
+      elseif run_it && !empty(names)
+        # (a name that is not known here, t.Run(tt.name, ...): any of them. The one in it was looked for right
+        # below the test, and go said there were no tests to run)
+        extend(names, sub ==# '' ? [''] : split(substitute(sub, '\s', '_', 'g'), '/'))
       elseif empty(names)
         break
       endif
     endfor
   endif
+  while names[-1 :] ==# ['']
+    remove(names, -1)
+  endwhile
   var run: dict<any> = {top: dir, kind: 'go', what: fnamemodify(file, ':t'), names: names, tags: trim(Tags())}
   if !empty(names)
-    run.what = join(names, '/')
-    run.regex = join(mapnew(names, (_, n) => '^' .. Regex(n) .. '$'), '/')
+    run.what = join(mapnew(names, (_, n) => n ?? '...'), '/')
+    run.regex = join(mapnew(names, (_, n) => n ==# '' ? '' : '^' .. Regex(n) .. '$'), '/')
     var rx = shellescape(run.regex)
     run.cmd = 'go test ' .. Tags() .. '-v ' .. (names[0] =~# '^Benchmark' ? "-run '^$' -bench " : '-run ') .. rx .. ' .'
     return run
@@ -436,7 +457,9 @@ def JsRunner(dir: string): list<string>
 enddef
 # the title a test or a describe was given
 def Title(l: number): string
-  var title = matchlist(getline(l), '(\s*\([''"`]\)\(\%(\\.\|\%(\1\)\@!.\)*\)\1')->get(2, '')
+  var line = getline(l) .. (getline(l) =~ '(\s*$' ? trim(getline(nextnonblank(l + 1))) : '')
+  # (each()'s own values may be text as well)
+  var title = matchlist(line, (line =~ '\.each\>.*)(' ? '\.each\>.*)' : '') .. '(\s*\([''"`]\)\(\%(\\.\|\%(\1\)\@!.\)*\)\1')->get(2, '')
   return substitute(title, '\\\(.\)', '\1', 'g')
 enddef
 def Js(how: string, file: string): dict<any>
@@ -449,7 +472,7 @@ def Js(how: string, file: string): dict<any>
   exe = runner ==# 'node' ? 'node --test' : (exe ==# '' ? 'npx ' .. runner : shellescape(fnamemodify(exe, ':p'))) .. (runner ==# 'vitest' ? ' run' : '')
   if how ==# 'all'
     return {top: top, kind: 'js', what: 'all tests', cmd: exe}
-  elseif search(Heads.other, 'nw') == 0
+  elseif search(Heads.other .. '\|' .. Open, 'nw') == 0
     return {}
   endif
   var path = ' ' .. shellescape(Under(file, top))
@@ -460,7 +483,7 @@ def Js(how: string, file: string): dict<any>
   # (what each() and a template put into a title is not known here)
   var parts = mapnew(titles, (_, t) => split(t, '%[sdifjoOpc#]\|\${[^}]*}\|\$\h[[:alnum:]_.]*', 1)->map((_, w) => Regex(w))->join('.*'))
   var here = Chain(line('.'), 'other')[-1]
-  var end = getline(here) =~# '^\s*\%(describe\|context\|suite\)\>' ? '' : '$'
+  var end = getline(here) =~# '^\s*\%(test\.\)\?\%(describe\|context\|suite\)\>' ? '' : '$'
   return {top: top, kind: 'js', what: titles[-1], cmd: runner ==# 'node' ? exe .. ' --test-name-pattern=' .. shellescape('^' .. parts[-1] .. end) .. path
     : exe .. path .. (runner ==# 'mocha' ? ' -g ' : ' -t ') .. shellescape('^' .. join(parts, runner ==# 'vitest' ? ' (> )?' : ' ') .. end)}
 enddef
