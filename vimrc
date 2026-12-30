@@ -473,6 +473,8 @@ silent! set showtabline=2
 let s:tabline_due = &showtabline != 2  " (not when it is one's own choice, set showtabline=0)
 augroup vimzip_tabline
   autocmd!
+  " (another file's tab closed, by :bdelete 2 or a menu: it stayed on the bar until the next key)
+  autocmd BufDelete,BufAdd * if !exists('s:tabs_timer') | let s:tabs_timer = timer_start(0, {-> [execute('unlet! s:tabs_timer'), execute('redrawtabline')]}) | endif
   autocmd VimResized * if s:tabline_due | silent! set showtabline=2 | let s:tabline_due = &showtabline != 2 | endif
 augroup END
 " long lines wrap at word boundaries, continued under their own indent
@@ -3564,12 +3566,22 @@ let g:lightline = {
   \ 'enable': {'statusline': 0, 'tabline': 1},
   \ 'separator': {'left': '', 'right': ''}, 'subseparator': {'left': '', 'right': ''},
   \ 'tabline': {'left': [['buffers']], 'right': [[]]},
-  \ 'component_expand': {'buffers': 'lightline#bufferline#buffers'},
+  \ 'component_expand': {'buffers': 'VimzipTabs'},
   \ 'component_type': {'buffers': 'tabsel'}}
 let g:lightline#bufferline#clickable = 1
 let g:lightline#bufferline#unnamed = 'Untitled'
 let g:lightline#bufferline#min_buffer_count = 1
 let g:lightline.component_raw = {'buffers': 1}
+" (from the tree or a terminal the file edited is still the current tab: none was, and with many open
+" the bar went to its end, that file out of sight)
+function! VimzipTabs() abort
+  let w = &buftype ==# '' ? 0 : s:EditorWin()
+  if !w || w == win_getid()
+    return lightline#bufferline#buffers()
+  endif
+  call win_execute(w, 'let s:tabs = lightline#bufferline#buffers()')
+  return s:tabs
+endfunction
 " clicking a tab opens that file: Vim's tabline has no click handlers for buffers (only Neovim),
 " so read the name under the mouse and find its buffer (names shown as 's/util.c' when duplicated)
 function! s:Click() abort
@@ -3596,6 +3608,12 @@ function! s:Click() abort
   if m.screenrow != 1 || m.winid
     return "\<LeftMouse>"
   endif
+  let b = s:TabAt(m)
+  return b ? ":\<C-u>call " . expand('<SID>') . "Buf('buffer " . b . "')\<CR>" : ''
+endfunction
+" the file whose tab is under the mouse, 0 for none
+function! s:TabAt(m) abort
+  let m = a:m
   " the row as text, with the screen column each character starts at (wide characters take two)
   let [row, cols] = ['', []]
   for c in range(1, &columns)
@@ -3615,13 +3633,13 @@ function! s:Click() abort
         let first = cols[strchars(row[: at]) - 1]
         let last = cols[min([strchars(row[: at + strlen(label)]), len(cols)]) - 1]
         if m.screencol >= first && m.screencol <= last
-          return ":\<C-u>call " . expand('<SID>') . "Buf('buffer " . b.bufnr . "')\<CR>"
+          return b.bufnr
         endif
         break
       endif
     endfor
   endfor
-  return ''
+  return 0
 endfunction
 nnoremap <silent> <expr> <LeftMouse> <SID>Click()
 function! s:InsertClick() abort
@@ -3647,6 +3665,57 @@ tnoremap <silent> <expr> <LeftMouse> <SID>TermClick()
 " (and while selecting: the click there did nothing)
 xnoremap <silent> <expr> <LeftMouse> <SID>InsertClick()
 let g:NERDTreeMouseMode = 3
+" a right click: the menu of what is there (autoload/vimzip/menu.vim); Shift+F10 at the cursor
+function! s:RightClick(visual, mouse) abort
+  let m = a:mouse ? getmousepos() : {'screenrow': screenrow(), 'screencol': screencol(), 'winid': win_getid(), 'line': line('.'), 'column': col('.')}
+  if getcmdwintype() !=# '' || a:mouse && m.winid && win_gettype(m.winid) ==# 'popup'
+    return
+  endif
+  if m.screenrow == 1 && !m.winid
+    let b = s:TabAt(m)
+    let items = !b ? [] : [['Close', '', {-> s:BufClose(b, '')}], ['Close the others', '', {-> VimzipCloseOthers(b)}], [],
+          \ ['Copy its path', '', {-> [s:Copy(fnamemodify(bufname(b), ':p')), s:Say('Copied: ' . fnamemodify(bufname(b), ':p'))]}]]
+    return vimzip#menu#Open(items, m.screenrow, m.screencol)
+  endif
+  if !m.winid || !m.line
+    return
+  endif
+  let kind = getbufvar(winbufnr(m.winid), '&filetype')
+  if getbufvar(winbufnr(m.winid), '&buftype') !=# '' && kind !=# 'nerdtree' && !(a:visual && m.winid == win_getid())
+    return
+  endif
+  " (inside the selection it is about that, else about the place clicked)
+  let [first, last] = [getpos("'<")[1 : 2], getpos("'>")[1 : 2]]
+  let inside = a:visual && m.winid == win_getid() && (!a:mouse || m.line >= first[0] && m.line <= last[0]
+        \ && (visualmode() ==# 'V' || (m.line > first[0] || m.column >= first[1]) && (m.line < last[0] || m.column <= last[1])))
+  call win_gotoid(m.winid)
+  if !inside
+    call cursor(m.line, m.column)
+  endif
+  redraw
+  call vimzip#menu#Open(kind ==# 'nerdtree' ? vimzip#menu#Tree() : vimzip#menu#Code(inside), m.screenrow, m.screencol)
+endfunction
+function! VimzipRightClick() abort
+  call s:RightClick(0, 1)
+endfunction
+for [s:k, s:how] in [['<RightMouse>', 1], ['<S-F10>', 0]]
+  execute 'nnoremap <silent>' s:k ':<C-u>call <SID>RightClick(0, ' . s:how . ')<CR>'
+  execute 'inoremap <silent>' s:k '<Esc>:call <SID>RightClick(0, ' . s:how . ')<CR>'
+  execute 'xnoremap <silent>' s:k ':<C-u>call <SID>RightClick(1, ' . s:how . ')<CR>'
+endfor
+" (from a terminal: over another window; in its own it is the program's)
+tnoremap <silent> <expr> <RightMouse> win_gettype() ==# 'popup' <Bar><Bar> getmousepos().winid == win_getid() ? "\<lt>RightMouse>" : "\<lt>C-w>:call VimzipRightClick()\<lt>CR>"
+for s:k in ['<RightDrag>', '<RightRelease>', '<2-RightMouse>', '<3-RightMouse>', '<4-RightMouse>']
+  execute 'noremap <silent>' s:k '<Nop>'
+  execute 'inoremap <silent>' s:k '<Nop>'
+endfor
+function! VimzipCloseOthers(...) abort
+  let keep = a:0 ? a:1 : winbufnr(s:EditorWin())
+  call s:Buf('buffer ' . keep)
+  for b in filter(map(getbufinfo({'buflisted': 1}), 'v:val.bufnr'), 'v:val != keep && getbufvar(v:val, "&buftype") ==# ""')
+    call s:BufClose(b, '')
+  endfor
+endfunction
 
 " smooth scrolling with the mouse wheel or a touchpad (g:vimzip_smooth_scroll = 0: as vim does): the
 " steps add up, and the window under the mouse moves a third of what is left every 16 ms. A
@@ -3919,7 +3988,15 @@ function! s:Status(w) abort
     if below && has_key(s:title_keys, getbufvar(winbufnr(below), '&filetype'))
       return '%#VimzipTitle#' . s:Esc(s:TitleOver(w, below))
     endif
-    return '%#VimzipTitle# ' . (below ? s:Esc(s:Title(below)) : '')
+    " (two panels side by side under it: a title over each)
+    let line = ' ' . (below ? s:Title(below) : '')
+    for n in range(1, winnr('$'))
+      let [r, c] = win_screenpos(n)
+      if c > col && c < col + winwidth(w) && r == row + winheight(w) + 1 + !empty(getwininfo(w)[0].winbar)
+        let line .= repeat(' ', c - col - strdisplaywidth(line)) . ' ' . s:Title(win_getid(n))
+      endif
+    endfor
+    return '%#VimzipTitle#' . s:Esc(line)
   endif
   " this window's columns of the bar
   let [first, last] = [col, col + winwidth(w) - 1]
@@ -4360,6 +4437,50 @@ function! s:TermResume() abort
     normal! i
   endif
 endfunction
+" where a panel at the bottom opens: beside the one there (terminal, build), not over it, which left the
+" code a few lines
+function! s:Bottom(buf, vertical, under) abort
+  let w = bufwinid(a:buf)
+  if w > 0 && winwidth(w) >= 80
+    call win_gotoid(w)
+    return a:vertical
+  endif
+  return a:under
+endfunction
+" on a low screen the terminal and the build give their place to the debugger or the problems, and come back
+" (each brings back what it put away itself: closing the problems does not end the debugger's)
+let s:put_away = {}
+augroup vimzip_bottom
+  autocmd!
+augroup END
+function! VimzipBottomAway(who) abort
+  if &lines >= 45
+    return
+  endif
+  let from = win_getid()
+  for b in [get(s:, 'term', -1), get(s:, 'build', -1)]
+    let w = bufwinnr(b)
+    if w > 0 && winnr('$') > 1 && win_getid(w) != from
+      let s:put_away[a:who] = add(get(s:put_away, a:who, []), b)
+      execute w . 'hide'
+    endif
+  endfor
+  call win_gotoid(from)
+endfunction
+function! VimzipBottomBack(who) abort
+  let away = has_key(s:put_away, a:who) ? remove(s:put_away, a:who) : []
+  let from = win_getid()
+  for b in filter(uniq(sort(away)), 'bufexists(v:val) && bufwinid(v:val) < 0')
+    if b == get(s:, 'term', -1)
+      call s:ToggleTerm()
+    elseif b == get(s:, 'build', -1) && s:Split('silent ' . s:Bottom(get(s:, 'term', -1), 'rightbelow vertical', 'botright') . ' sbuffer ' . b)
+      setlocal winfixheight
+      let s:set[win_getid()] = winheight(0)
+      call s:Layout()
+    endif
+    call win_gotoid(from)
+  endfor
+endfunction
 function! s:ToggleTerm() abort
   let t = get(s:, 'term', -1)
   let w = bufwinnr(t)
@@ -4371,13 +4492,13 @@ function! s:ToggleTerm() abort
   call s:EditWin()
   let s:term_from = win_getid()
   if bufexists(t) && term_getstatus(t) =~# 'running'
-    if !s:Split('silent botright sbuffer ' . t)
+    if !s:Split('silent ' . s:Bottom(get(s:, 'build', -1), 'leftabove vertical', 'botright') . ' sbuffer ' . t)
       return
     endif
     execute 'resize' s:PanelSize('term')
     call s:TermResume()
   else
-    if !s:Split('botright terminal ++rows=' . s:PanelSize('term') . ' ++kill=hup ++close')
+    if !s:Split(s:Bottom(get(s:, 'build', -1), 'leftabove vertical terminal', 'botright terminal ++rows=' . s:PanelSize('term')) . ' ++kill=hup ++close')
       return
     endif
     call s:TermKeys()
@@ -6347,6 +6468,14 @@ xnoremap <C-c> y
 " panels: Space e explorer, Space o outline, Space a AI agent (and VSCode's keys)
 nnoremap <silent> <F2> :<C-u>call <SID>Explorer()<CR>
 nnoremap <silent> <C-S-e> :<C-u>call <SID>Explorer()<CR>
+" every action by name (the tree and panels too: it is done in the file)
+nnoremap <silent> <leader>p :<C-u>call vimzip#menu#Palette(0)<CR>
+xnoremap <silent> <leader>p :<C-u>call vimzip#menu#Palette(1)<CR>
+nnoremap <silent> <C-S-p> :<C-u>call vimzip#menu#Palette(0)<CR>
+xnoremap <silent> <C-S-p> :<C-u>call vimzip#menu#Palette(1)<CR>
+" (a terminal without Ctrl+Shift codes sends Ctrl+p for it: that stays the files)
+nnoremap <silent> <C-p> :<C-u>call <SID>Buf('Files')<CR>
+xnoremap <C-p> <C-p>
 tnoremap <silent> <C-S-e> <C-w>:if <SID>NotInPopup() <Bar> call <SID>Explorer() <Bar> endif<CR>
 nnoremap <silent> <leader>e :<C-u>call <SID>Explorer()<CR>
 nnoremap <silent> <F3> :<C-u>call <SID>Outline()<CR>
@@ -7431,10 +7560,12 @@ function! s:Problems(...) abort
   endif
   call s:EditWin()
   let from = win_getid()
+  call VimzipBottomAway('problems')
   " (quietly: vim says where a list opened again is, and with our line after it stopped at Press ENTER)
   if !s:Split('silent botright copen ' . max([6, min([12, len(items) + 1])]))
     return
   endif
+  execute 'autocmd vimzip_bottom WinClosed' win_getid() "++once call timer_start(0, {-> VimzipBottomBack('problems')})"
   if !a:0 || empty(items)
     call win_gotoid(from)
   endif
@@ -7624,7 +7755,7 @@ function! s:RunPanel(cmd, name, top, done) abort
   if bufwinnr(old) > 0
     execute bufwinnr(old) . 'wincmd w'
     enew
-  elseif !s:Split('botright ' . s:PanelSize('term') . 'new')
+  elseif !s:Split(s:Bottom(get(s:, 'term', -1), 'rightbelow vertical new', 'botright ' . s:PanelSize('term') . 'new'))
     return
   endif
   if bufexists(old)
@@ -10210,23 +10341,27 @@ endfunction
 
 " the first start: what to try first and where the keys are, once (the first key typed closes it
 " and does its job)
-function! s:Welcome() abort
-  let mark = s:cache . '/welcomed'
+function! s:Welcomes() abort
   " (nor over a commit message or a file another program opened: the next start shows it)
-  if filereadable(mark) || &diff || get(g:, 'vimzip_welcome', 1) == 0 || &filetype =~# '^git'
-        \ || argc() > 0 && !isdirectory(argv(0))
+  return !(filereadable(s:cache . '/welcomed') || &diff || get(g:, 'vimzip_welcome', 1) == 0 || &filetype =~# '^git'
+        \ || argc() > 0 && !isdirectory(argv(0)))
+endfunction
+function! s:Welcome() abort
+  if !s:Welcomes()
     return
   endif
+  let mark = s:cache . '/welcomed'
   silent! call mkdir(s:cache, 'p')
   silent! call writefile([], mark)
   let rows = [['Ctrl+p', 'open a file by name'], ['Ctrl+Shift+f', 'find text in the project (Space fs)'],
         \ ['Space e', 'the file tree'], ['F4', 'a terminal'], ['Ctrl+s', 'save (files save themselves too)'],
         \ [':q', 'close the tab (the last one: quit)'], ['', ''],
-        \ ['Space ?  F1', 'every key and command'], ['Space, wait', 'a menu of the keys that follow it']]
+        \ ['Space p', 'find any action by name and do it'], ['Space ?  F1', 'every key and command'], ['Space, wait', 'a menu of the keys that follow it']]
   let lines = ['Welcome to vimzip, a ready-to-use vim', ''] + map(copy(rows), 'v:val[0] ==# "" ? "" : printf("  %-13s %s", v:val[0], v:val[1])')
   let id = popup_create(lines + ['', 'any key to start'], {'border': [], 'padding': [1, 3, 1, 3], 'zindex': 250,
         \ 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'highlight': 'Normal', 'mapping': 0,
-        \ 'filter': {id, key -> [popup_close(id), 0][1]}})
+        \ 'filter': {id, key -> [popup_close(id), 0][1]}, 'callback': {-> timer_start(0, {-> s:EmptyHints()})}})
+  let s:welcome = id
   call matchaddpos('Title', [1], 10, -1, {'window': id})
   call matchaddpos('Comment', [len(lines) + 2], 10, -1, {'window': id})
   for i in range(len(rows))
@@ -10242,6 +10377,10 @@ autocmd VimEnter * call timer_start(300, {-> s:Welcome()})
 silent! call prop_type_add('vimzip_hint', {'highlight': 'Comment'})
 function! s:EmptyHints() abort
   let empty = &buftype ==# '' && bufname('') ==# '' && line('$') == 1 && getline(1) ==# '' && !exists('b:vimzip_view')
+  " (the first start's window says the same)
+  if empty && (s:Welcomes() || !empty(popup_getpos(get(s:, 'welcome', 0))))
+    return
+  endif
   if empty && !get(b:, 'vimzip_hints', 0)
     let b:vimzip_hints = 1
     for t in [s:KeyHint('files', 'Ctrl+p') . '  open a file     ' . s:KeyHint('find', 'Ctrl+Shift+f') . '  find text     '
@@ -10369,8 +10508,8 @@ function! s:DebugQuit() abort
     for b in filter(term_list(), 'bufname(v:val) ==# "gdb"')
       call job_stop(term_getjob(b), 'kill')
     endfor
-  elseif exists('*vimzip#dap#close')
-    call vimzip#dap#close()
+  elseif !exists('*vimzip#dap#close') || !vimzip#dap#close()
+    call s:Say('Nothing is being debugged: F5 starts it')
   endif
 endfunction
 function! s:Debug() abort
@@ -10436,12 +10575,19 @@ function! s:Debug() abort
         silent! call remove(g:termdebug_config, 'command')
       endif
     endif
+    call VimzipBottomAway('debug')
     execute 'TermdebugCommand' run
   endif
 endfunction
 " the newest program in the places builds put them ('' if none)
 function! s:Built() abort
   let [new, at] = ['', -1]
+  " (the open file's own, "ask" beside ask.c, before a newer one of another file)
+  let own = expand('%:.:r')
+  if &filetype =~# '^\%(c\|cpp\|rust\|zig\|d\)$' && own !=# '' && executable(fnamemodify(own, ':p')) && !isdirectory(own)
+        \ && getftime(own) >= getftime(expand('%')) && index([0z7F454C46, 0zCFFAEDFE], readblob(own, 0, 4)) >= 0
+    return fnameescape(own =~# '/' ? own : './' . own)
+  endif
   let below = vimzip#cmake#programs('.')
   let dirs = ['build', 'build/bin', 'bin', 'out', 'target/debug', 'zig-out/bin', 'cmake-build-debug']
   " (vim started in a folder of the project, src/: also what Space cb built, which is above)
@@ -10589,22 +10735,30 @@ augroup vimzip_debug
   autocmd User TermdebugStartPre call s:DebugLayout()
   autocmd User TermdebugStartPost call s:DebugStarted()
   autocmd User TermdebugStopPre call s:DebugStop()
-  autocmd User TermdebugStopPost call s:BreaksBack()
+  autocmd User TermdebugStopPost call s:BreaksBack() | call timer_start(0, {-> VimzipBottomBack('debug')})
 augroup END
+" a step without a debugger: it did nothing, and said nothing
+function! s:DebugDo(command) abort
+  if exists(':' . a:command) == 2 && (exists('g:vimzip_dap') || exists(':RunOrContinue') == 2)
+    execute 'silent!' a:command
+  else
+    call s:Say('Nothing is being debugged: F5 starts it')
+  endif
+endfunction
 nnoremap <silent> <F5> :<C-u>call <SID>Debug()<CR>
 nnoremap <silent> <F9> :<C-u>call <SID>ToggleBreak()<CR>
 inoremap <silent> <F9> <C-o>:call <SID>ToggleBreak()<CR>
-nnoremap <silent> <F10> :silent! Over<CR>
-nnoremap <silent> <F11> :silent! Step<CR>
-nnoremap <silent> <S-F11> :silent! Finish<CR>
+nnoremap <silent> <F10> :<C-u>call <SID>DebugDo('Over')<CR>
+nnoremap <silent> <F11> :<C-u>call <SID>DebugDo('Step')<CR>
+nnoremap <silent> <S-F11> :<C-u>call <SID>DebugDo('Finish')<CR>
 nnoremap <silent> <S-F5> :<C-u>call <SID>DebugQuit()<CR>
 " the same on Space d, for terminals that keep the F-keys for themselves
 nnoremap <silent> <leader>dd :<C-u>call <SID>Debug()<CR>
 nnoremap <silent> <leader>db :<C-u>call <SID>ToggleBreak()<CR>
-nnoremap <silent> <leader>dn :silent! Over<CR>
-nnoremap <silent> <leader>di :silent! Step<CR>
-nnoremap <silent> <leader>do :silent! Finish<CR>
-nnoremap <silent> <leader>dp :silent! Stop<CR>
+nnoremap <silent> <leader>dn :<C-u>call <SID>DebugDo('Over')<CR>
+nnoremap <silent> <leader>di :<C-u>call <SID>DebugDo('Step')<CR>
+nnoremap <silent> <leader>do :<C-u>call <SID>DebugDo('Finish')<CR>
+nnoremap <silent> <leader>dp :<C-u>call <SID>DebugDo('Stop')<CR>
 nnoremap <silent> <leader>dq :<C-u>call <SID>DebugQuit()<CR>
 
 " ─── personal overrides ──────────────────────────────────────────────────────────────────────────

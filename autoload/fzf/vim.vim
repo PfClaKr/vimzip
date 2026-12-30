@@ -26,6 +26,26 @@ if !empty(s:own) && exists('*<SNR>' . s:own[-1].sid . '_ag_to_qf')
   execute "function! " . s:name . "(line)\n  return " . expand('<SID>') . "ToQf(a:line)\nendfunction"
 endif
 
+" the keys at the top of a list, written as everywhere in vimzip: Ctrl+x, not C-X
+if !empty(s:own) && exists('*<SNR>' . s:own[-1].sid . '_build_hint')
+  let s:hint = '<SNR>' . s:own[-1].sid . '_build_hint'
+  let s:Hint = funcref(s:hint)
+  function! s:Keys(...) abort
+    let text = substitute(call(s:Hint, a:000), '\C\%(\<\|\e\[[0-9;]*m\)\zs\%([CAS]-\)\+\a\>',
+          \ {m -> substitute(substitute(substitute(m[0], 'C-', 'Ctrl+', ''), 'A-', 'Alt+', ''), '\%(+\|S-\)\zs\a$', '\l&', '')}, 'g')
+    for [from, to] in [['Show', 'show'], ['Open', 'open'], ['HSplit', 'below'], ['VSplit', 'beside'], ['Select/deselect all', 'all / none']]
+      let text = substitute(text, '\C\<' . escape(from, '/') . '\>', to, 'g')
+    endfor
+    " (what is asked for most first: the end is cut on a narrow list)
+    let keys = split(text, '  ')
+    return join(sort(keys, {a, b -> s:Rank(a) - s:Rank(b)}), '  ')
+  endfunction
+  function! s:Rank(key) abort
+    return a:key =~# 'open$' ? 0 : a:key =~# '\%(beside\|below\)$' ? 1 : 2
+  endfunction
+  execute "function! " . s:hint . "(...)\n  return call('" . expand('<SID>') . "Keys', a:000)\nendfunction"
+endif
+
 " and the file beside the list: preview.sh cuts the name at its first : ("File not found log-12"). Such
 " a file is given to it as an open one, with its line.
 let s:Preview = funcref('fzf#vim#with_preview')

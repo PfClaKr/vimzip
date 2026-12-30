@@ -564,6 +564,7 @@ function! vimzip#dap#close() abort
   let w = bufwinid(get(s:, 'term', -1))
   if w > 0
     call s:DropTerm()
+    call VimzipBottomBack('debug')
   endif
   return w > 0
 endfunction
@@ -662,6 +663,7 @@ endfunction
 function! s:Term(argv, cwd, env) abort
   let from = win_getid()
   call VimzipEditWin()
+  call VimzipBottomAway('debug')
   let source = win_getid()
   let wide = winwidth(0) >= 90 || winwidth(0) >= 48 && winheight(0) < 16
   let [width, height] = [max([min([40, winwidth(0) / 2]), min([90, winwidth(0) * 2 / 5])]), max([5, min([&lines / 3, winheight(0) / 2])])]

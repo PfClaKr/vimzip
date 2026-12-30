@@ -144,6 +144,8 @@ let s:vimzip = [
       \   ['K', '(debugging) value under cursor'],
       \   ['click Step  Next ...', 'the buttons over the source']]],
       \ ['More', [
+      \   ['Space p  Ctrl+Shift+p', 'every action: type to find one, Enter does it'],
+      \   ['right click  Shift+F10', 'a menu of what can be done there'],
       \   ['Space ,', 'settings: type to find one'],
       \   ['Space ?  F1', 'this help'],
       \   ['Space, then wait', 'a menu of the keys after it']]],
@@ -675,7 +677,7 @@ function! s:LeaderWords() abort
   endfor
   " (vim's man page plugin adds Space K)
   " (one key each: an entry of two keys, 'stage / undo this change', said the same of both)
-  call extend(words, {'K': 'manual page of the word', '?': 'every key and command', ',': 'settings', 'e': 'file tree',
+  call extend(words, {'K': 'manual page of the word', '?': 'every key and command', 'p': 'find an action, do it', ',': 'settings', 'e': 'file tree',
         \ 'fb': 'open files', 'fr': 'recent files', 'ga': 'stage this change', 'gu': 'undo this change',
         \ 'gP': 'push', 'gF': 'pull', 'gd': 'compare with last commit', 'ts': 'new terminal below',
         \ 'tv': 'new terminal beside', 'mc': 'keep the current change', 'mi': 'keep the incoming change',

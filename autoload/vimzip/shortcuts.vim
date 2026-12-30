@@ -86,6 +86,8 @@ let s:groups = [
       \   ['debug_end', 'End debugging', ['<S-F5>', '<Space>dq'], 'stop quit']]],
       \ ['Help', [
       \   ['settings', 'Settings', ['<C-,>', '<Space>,'], 'preferences'],
+      \   ['palette', 'Find an action and do it', ['<C-S-p>', '<Space>p'], 'command palette'],
+      \   ['menu', 'Menu at the cursor', ['<S-F10>'], 'right click context'],
       \   ['keys', 'Every key and command', ['<F1>', '<Space>?'], 'help']]]]
 
 let s:actions = {}
@@ -318,6 +320,28 @@ function! vimzip#shortcuts#Apply(sid) abort
       echomsg 'vimzip: ' . key . ': ' . v:exception
     endtry
   endfor
+endfunction
+
+" an action done as by its key, on the selection there was (visual); one left without a key too
+function! vimzip#shortcuts#Run(id, visual) abort
+  let mode = a:visual && stridx(s:actions[a:id].modes, 'x') >= 0 ? 'x' : 'n'
+  let map = {}
+  for key in vimzip#shortcuts#Of(a:id)
+    let map = empty(map) ? maparg(key, mode, 0, 1) : map
+  endfor
+  for u in empty(map) ? s:undo : []
+    let map = u[0] ==# mode && index(s:actions[a:id].keys, u[1]) >= 0 ? u[2] : map
+  endfor
+  if empty(map)
+    return
+  endif
+  " (its mapping under another name: some terminals' Ctrl+Shift+v is a plain Ctrl+v, fed as one too)
+  let raw = "\<Plug>(vimzip-run)"
+  let map = extend(copy(map), {'lhs': '<Plug>(vimzip-run)', 'lhsraw': raw, 'buffer': 0})
+  silent! unlet map.lhsrawalt
+  call mapset(mode, 0, map)
+  call feedkeys(mode ==# 'x' ? 'gv' : '', 'n')
+  call feedkeys(raw, 'm')
 endfunction
 
 " ─── the help and the Space menu ─────────────────────────────────────────────────────────────────
