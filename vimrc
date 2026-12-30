@@ -4637,7 +4637,7 @@ function! s:AiSend(selected) abort
   let [first, last] = a:selected ? [line("'<"), line("'>")] : [line('.'), line('.')]
   let file = &buftype ==# '' && bufname(b) !=# '' && bufname(b) !~# '^\a\+://' ? fnamemodify(bufname(b), ':p') : ''
   let from = {'file': file, 'first': first, 'last': last, 'filetype': &filetype, 'modified': &modified || !filereadable(file),
-        \ 'lines': a:selected ? getregion(getpos("'<"), getpos("'>"), {'type': visualmode()}) : [getline('.')],
+        \ 'lines': a:selected ? s:SelectedLines() : [getline('.')],
         \ 'problems': get(g:, 'vimzip_ai_problems', 1) && file !=# ''
         \   ? filter(s:ProblemItems(), 'get(v:val, "bufnr", 0) == b && v:val.lnum >= first && v:val.lnum <= last') : []}
   if match(from.lines, '\S') < 0
@@ -6497,7 +6497,25 @@ nnoremap <silent> <leader>fb :<C-u>call <SID>Buf('Buffers')<CR>
 nnoremap <silent> <leader>fr :<C-u>call <SID>Buf('History')<CR>
 nnoremap <silent> <leader>fp :<C-u>call <SID>PickProject()<CR>
 function! s:Selection() abort
-  return join(getregion(getpos("'<"), getpos("'>"), {'type': visualmode()}), "\n")
+  return join(s:SelectedLines(), "\n")
+endfunction
+" (a block to the end of each line, Ctrl+v and $: getregion() stops at the column of its corner)
+function! s:SelectedLines() abort
+  let view = winsaveview()
+  normal! gv
+  let [from, to] = [getpos('v'), getpos('.')]
+  if mode() ==# "\<C-v>" && winsaveview().curswant == v:maxcol
+    let left = min([virtcol('v', 1)[0], virtcol('.', 1)[0]])
+    let lines = getline(min([from[1], to[1]]), max([from[1], to[1]]))
+    " (a tab the block starts within: its rest as spaces, as y copies it)
+    call map(lines, {_, l -> [l, matchstr(l, '\%>' . (left - 1) . 'v.*')]})
+    call map(lines, {_, l -> repeat(' ', strdisplaywidth(strpart(l[0], 0, strlen(l[0]) - strlen(l[1]))) - left + 1) . l[1]})
+  else
+    let lines = getregion(from, to, {'type': mode()})
+  endif
+  execute "normal! \<Esc>"
+  call winrestview(view)
+  return lines
 endfunction
 
 " tabs and files
