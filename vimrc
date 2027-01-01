@@ -6086,7 +6086,7 @@ function! s:Pixels(buf) abort
   if has('gui_running') || $TMUX !=# '' || $TERM =~# '^screen'
     return ''
   endif
-  if &termguicolors && ($KITTY_WINDOW_ID !=# '' || $TERM =~# 'kitty\|ghostty' || $TERM_PROGRAM ==# 'ghostty')
+  if &termguicolors && ($KITTY_WINDOW_ID !=# '' || $TERM . $VIMZIP_TERM =~# 'kitty\|ghostty' || $TERM_PROGRAM ==# 'ghostty')
     return 'kitty'
   endif
   " (the answer to vim's question at start, DA1: 4 among its numbers is sixel)
