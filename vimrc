@@ -4413,7 +4413,28 @@ command! -bang VimzipQuitAll call s:QuitAll(<bang>0)
 command! -bang VimzipWriteQuitAll silent! wall | call s:QuitAll(<bang>0)
 " (echo: the command :q stands for stayed on the line below, ":VimzipQuit")
 command! -bang VimzipQuit echo "" | call s:Quit(<bang>0)
-command! -bang VimzipWriteQuit update | call s:Quit(<bang>0)
+" (a new file with no name is asked for one, as Ctrl+s does: "E32: No file name" it was)
+function! s:NoName() abort
+  return &buftype ==# '' && bufname('') ==# '' && &modified
+endfunction
+function! s:WriteQuit(bang) abort
+  if s:NoName()
+    call s:Save()
+    if s:NoName()
+      return
+    endif
+  endif
+  try
+    execute 'update' . (a:bang ? '!' : '')
+  catch
+    call s:Say(substitute(v:exception, '^Vim(\a\+):', '', ''), 'ErrorMsg')
+    return
+  endtry
+  call s:Quit(a:bang)
+endfunction
+command! -bang VimzipWriteQuit call s:WriteQuit(<bang>0)
+command! VimzipWrite call s:Save()
+cnoreabbrev <expr> w getcmdtype() ==# ':' && getcmdline() ==# 'w' && <SID>NoName() ? 'VimzipWrite' : 'w'
 nnoremap <silent> <C-w>q :<C-u>VimzipQuit<CR>
 nnoremap <silent> <C-w><C-q> :<C-u>VimzipQuit<CR>
 nnoremap <silent> <C-w>c :<C-u>VimzipQuit<CR>
