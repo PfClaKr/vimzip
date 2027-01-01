@@ -43,6 +43,16 @@ The answers go to `~/.config/vimzip/vimrc` (change them with `Space ,`, or run `
 your shell's rc file (bash, zsh or fish). `install.sh --yes` takes the usual choices without
 asking.
 
+## Take it to a server
+
+```sh
+vimzip ssh user@server              # a shell there, with vimzip and your settings
+vimzip ssh user@server src/main.c   # or straight into a file or folder
+```
+
+The first time this copies vimzip and your settings over ssh, so the server needs neither internet nor
+root. It also works from x86-64 to ARM64 and back.
+
 ## What you get
 
 - **Find:** `Ctrl+p` opens a file, `Ctrl+Shift+f` searches the project, and replacing across it shows every

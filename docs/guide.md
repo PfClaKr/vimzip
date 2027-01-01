@@ -79,6 +79,22 @@ The first start shows the few keys to begin with.
 
 ![Space ?](keys.png)
 
+## On other servers
+
+`vimzip ssh server` connects as `ssh server` does (the same `~/.ssh/config`, keys, and options such as
+`-p 2222` or `-J jump`) and brings vimzip along. `vimzip ssh server ~/project` opens a file or folder there,
+and the connection ends when you close it.
+
+- **The program** goes to `~/vimzip` on the server when it has none or an older one, about 22 MB through the ssh
+  connection: no internet and no root needed there. Its own `vim` and shell settings stay as they are;
+  `~/vimzip/install.sh` there makes vimzip its `vim`.
+- **Another architecture** (x86-64 to ARM64 or back): this computer downloads that archive once from github.com.
+- **Your settings**, `~/.config/vimzip` except the list of projects, go along at every connection. A file changed
+  on the server is kept; `vimzip ssh --settings server` replaces it. What your vimrc reads from
+  elsewhere, and language servers, are not copied.
+
+If `vimzip` is not found on this computer, run `~/vimzip/install.sh` once more, or use `~/vimzip/ssh.sh server`.
+
 ## Configure
 
 **`Space ,`** (`Ctrl+,` where the terminal sends it, or `:Settings`) opens every setting in one window,

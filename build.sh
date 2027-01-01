@@ -17,7 +17,7 @@ find "$D/pack" -depth \( -name .git -o -name .github -o -name test -o -name test
 cp vimrc "$D/vimrc"
 # not used here: the tutor and non-UTF-8 spell files
 rm -rf "$D/runtime/tutor" "$D"/runtime/spell/*.ascii.* "$D"/runtime/spell/*.latin1.*
-cp vim install.sh update.sh "$D/"
+cp vim install.sh update.sh ssh.sh "$D/"
 # the release it is (update.sh compares it), dev when built here
 echo "${VIMZIP_VERSION:-dev}" > "$D/VERSION"
 cp vimzip-files vimzip-tags vimzip-ctags "$D/bin/"
