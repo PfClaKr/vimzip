@@ -20,7 +20,7 @@ rm -rf "$D/runtime/tutor" "$D"/runtime/spell/*.ascii.* "$D"/runtime/spell/*.lati
 cp vim install.sh update.sh ssh.sh "$D/"
 # the release it is (update.sh compares it), dev when built here
 echo "${VIMZIP_VERSION:-dev}" > "$D/VERSION"
-cp vimzip-files vimzip-tags vimzip-ctags "$D/bin/"
+cp vimzip-files vimzip-tags vimzip-ctags vimzip-lsp "$D/bin/"
 # pictures and PDF text for vim (see "images and PDFs" in the vimrc)
 (cd tools/vimzip-view && CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$D/bin/vimzip-view" .)
 cp -r after autoload colors themes "$D/"

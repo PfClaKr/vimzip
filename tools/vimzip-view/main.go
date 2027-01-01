@@ -58,8 +58,10 @@ func main() {
 		err = cells(os.Args[2], cols, rows, palette)
 	case len(os.Args) == 3 && os.Args[1] == "pdf":
 		err = text(os.Args[2])
+	case len(os.Args) == 4 && os.Args[1] == "unzip":
+		err = unzip(os.Args[2], os.Args[3])
 	default:
-		err = fmt.Errorf("usage: vimzip-view image FILE COLS ROWS [256] [CELLWxCELLH] | pdf FILE | cells FILE COLS ROWS [256] [CELLWxCELLH] | sixel|kitty FILE COLS ROWS CELLW CELLH")
+		err = fmt.Errorf("usage: vimzip-view image FILE COLS ROWS [256] [CELLWxCELLH] | pdf FILE | unzip FILE DIR | cells FILE COLS ROWS [256] [CELLWxCELLH] | sixel|kitty FILE COLS ROWS CELLW CELLH")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "vimzip-view:", err)

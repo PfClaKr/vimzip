@@ -2083,6 +2083,8 @@ endfunction
 " Per language: id (for :Lsp and g:vimzip_lsp), name, filetypes, and the servers to try in order as
 " [ALE linter, program, how to install]. One is on when installed (not under 1 GB free: s:Light);
 " :Lsp lists them and turns one on or off, kept in ~/.config/vimzip/lsp.json.
+" (those vimzip-lsp installed come last, after one's own: autoload/vimzip/servers.vim)
+let $PATH .= stridx($PATH . ':', ':' . g:vimzip_home . '/.local/share/vimzip/bin:') < 0 ? ':' . g:vimzip_home . '/.local/share/vimzip/bin' : ''
 let s:servers = [
   \ ['c', 'C/C++', ['c', 'cpp'], [['clangd', 'clangd', 'install clangd (apt, brew, ...)']]],
   \ ['rust', 'Rust', ['rust'], [['analyzer', 'rust-analyzer', 'rustup component add rust-analyzer']]],
@@ -2119,7 +2121,8 @@ endfunction
 " own typescript comes first, as in VSCode with "use workspace version"
 function! s:TsServer() abort
   let up = vimzip#file#Up(index(['typescript', 'javascript', 'typescriptreact', 'javascriptreact'], &filetype) >= 0 ? expand('%:p:h') : getcwd())
-  for own in finddir('.yarn/sdks/typescript', up, -1)[: 0] + finddir('node_modules/typescript', up, -1)[: 0]
+  " (the project's needs Node.js: without one on this machine, vimzip's own tsc reads the project)
+  for own in !executable('node') ? [] : finddir('.yarn/sdks/typescript', up, -1)[: 0] + finddir('node_modules/typescript', up, -1)[: 0]
     if filereadable(own . '/lib/tsserver.js')
       return 'tsserver'
     elseif filereadable(own . '/bin/tsc')
@@ -2133,6 +2136,9 @@ function! s:Ts7(tsc) abort
     return 0
   endif
   let real = resolve(a:tsc)
+  if a:tsc ==# g:vimzip_home . '/.local/share/vimzip/bin/tsc'
+    return 1
+  endif
   " (a script of pnpm's, volta's: asked)
   return real =~# '/typescript/bin/tsc$' ? !filereadable(real[: -8] . 'lib/tsserver.js')
         \ : str2nr(matchstr(system(shellescape(a:tsc) . ' --version'), '\d\+')) >= 7
@@ -2152,7 +2158,7 @@ endfunction
 function! s:TscLsp() abort
   for ft in ['typescript', 'javascript']
     silent! call ale#linter#Define(ft, {'name': 'tsc', 'lsp': 'stdio',
-          \ 'executable': {b -> ale#path#FindExecutable(b, 'typescript_tsc', ['node_modules/.bin/tsc'])},
+          \ 'executable': {b -> executable('node') ? ale#path#FindExecutable(b, 'typescript_tsc', ['node_modules/.bin/tsc']) : g:ale_typescript_tsc_executable},
           \ 'command': '%e --lsp --stdio',
           \ 'initialization_options': {'vimzip_ts': 1, 'userPreferences': {'useAliasesForRenames': v:false, 'providePrefixAndSuffixTextForRename': v:false}},
           \ 'language': {b -> getbufvar(b, '&filetype')},
@@ -2210,6 +2216,11 @@ function! s:LspState(lang) abort
   let on = want is -1 ? !(s:lite && s:res.mem < 1024) : !!want
   return [on ? 'on' : 'off', found[0][1], found[0][0]]
 endfunction
+" (not turned off ahead, nor on a machine too small for one)
+function! s:LspWanted(id) abort
+  let set = get(g:, 'vimzip_lsp', {})
+  return !(get(type(set) == v:t_dict ? extend(copy(set), s:LspSaved()) : {a:id: set}, a:id, 1) is 0) && !(s:lite && s:res.mem < 1024)
+endfunction
 let s:lsp_done = {}
 function! s:LspSetup() abort
   let s:lsp_on = {}
@@ -2242,6 +2253,9 @@ function! s:LspFor(ft) abort
         silent! call remove(s:lsp_on, ft)
       endif
     endfor
+    if state ==# 'missing' && s:LspWanted(lang[0])
+      call vimzip#servers#Offer(lang[0], lang[1], lang[2])
+    endif
   endfor
 endfunction
 " (a:1: for this too, of ALE's names: CMake's server knows no definitions, uses or renaming, pylsp no
@@ -2334,6 +2348,37 @@ function! VimzipLspList() abort
   endfor
   return list
 endfunction
+" what is kept in lsp.json beside the choices: the languages not to ask about again
+function! VimzipLspNever(...) abort
+  let saved = s:LspSaved()
+  let never = type(get(saved, 'never', [])) == v:t_list ? get(saved, 'never', []) : []
+  if a:0
+    let saved.never = uniq(sort(never + [a:1]))
+    call mkdir(fnamemodify(s:lsp_file, ':h'), 'p')
+    call writefile([json_encode(saved)], s:lsp_file)
+  endif
+  return never
+endfunction
+" one was installed or removed: what ran of it ends (its files are replaced or gone), and a new one is on,
+" also where it was off: turned off before, or for lack of memory
+function! VimzipLspNew(id, installed) abort
+  let lang = filter(copy(s:servers), 'v:val[0] ==# a:id')[0]
+  for server in lang[3]
+    execute 'silent! ALEStopLSP!' server[0]
+  endfor
+  " (the one before gone first: its end took the new one along)
+  call timer_start(300, {-> s:LspNew(lang, a:id, a:installed)})
+endfunction
+function! s:LspNew(lang, id, installed) abort
+  let kept = get(s:LspSaved(), a:id, v:null)
+  call VimzipLspKeep(a:id, kept is 0 && a:installed ? v:null : kept)
+  if a:installed && s:LspState(a:lang)[0] ==# 'off'
+    call VimzipLspKeep(a:id, 1)
+  endif
+endfunction
+function! VimzipLspHas(id) abort
+  return s:LspState(filter(copy(s:servers), 'v:val[0] ==# a:id')[0])[0] !=# 'missing'
+endfunction
 function! VimzipLspKept(id) abort
   return has_key(s:LspSaved(), a:id)
 endfunction
@@ -2369,14 +2414,22 @@ function! s:LspSet(id, ...) abort
     call s:Say('Unknown language: ' . a:id . ' (' . join(map(copy(s:servers), 'v:val[0]'), ', ') . ')', 'WarningMsg')
     return
   endif
+  if a:0 && a:1 =~? '^\(install\|remove\)$'
+    call vimzip#servers#{a:1 =~? '^i' ? 'Install' : 'Remove'}(lang[0], lang[1])
+    return
+  endif
   if a:0 && a:1 !~? '^\(on\|off\|1\|0\)$'
-    call s:Say('Lsp ' . a:id . ' on, or off (not ' . a:1 . ')', 'WarningMsg')
+    call s:Say('Lsp ' . a:id . ' on, off, install or remove (not ' . a:1 . ')', 'WarningMsg')
     return
   endif
   let [state, server, linter] = s:LspState(lang)
   " (one not installed yet can still be turned off ahead)
   if state ==# 'missing' && !(a:0 && a:1 =~? '^\(off\|0\)$')
-    echohl WarningMsg | echo lang[1] . ': no language server installed. To get one: ' . server | echohl None
+    if vimzip#servers#Can(lang[0])
+      call vimzip#servers#Install(lang[0], lang[1])
+    else
+      echohl WarningMsg | echo lang[1] . ': no language server installed. To get one: ' . server | echohl None
+    endif
     return
   endif
   let on = a:0 ? a:1 =~? '^\(on\|1\)$' : state !=# 'on'
@@ -2392,9 +2445,10 @@ function! s:LspMenu(...) abort
   for lang in s:servers
     let [state, server, _] = s:LspState(lang)
     call add(lines, printf('%s %-14s %s', state ==# 'on' ? '●' : state ==# 'off' ? '○' : ' ', lang[1],
-          \ state ==# 'on' ? server : state ==# 'off' ? server . ' (off)' : 'not installed: ' . server))
+          \ state ==# 'on' ? server : state ==# 'off' ? server . ' (off)' : vimzip#servers#Busy(lang[0]) ? 'being installed...'
+          \ : vimzip#servers#Can(lang[0]) ? 'not installed: Enter installs it' : 'not installed: ' . server))
   endfor
-  let id = popup_menu(lines, {'title': ' Language servers  Enter: on/off  Esc: close ', 'filter': function('s:PopupMenuKey'), 'callback': function('s:LspPicked'),
+  let id = popup_menu(lines, {'title': ' Language servers  Enter: on/off, install  Esc: close ', 'filter': function('s:PopupMenuKey'), 'callback': function('s:LspPicked'),
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1]})
   call win_execute(id, 'call cursor(' . get(a:, 1, 1) . ', 1)')
 endfunction
@@ -2405,7 +2459,7 @@ function! s:LspPicked(id, result) abort
   endif
 endfunction
 function! VimzipLspComplete(lead, line, pos) abort
-  let words = len(split(a:line[: a:pos - 1], ' ', 1)) <= 2 ? map(copy(s:servers), 'v:val[0]') : ['on', 'off']
+  let words = len(split(a:line[: a:pos - 1], ' ', 1)) <= 2 ? map(copy(s:servers), 'v:val[0]') : ['on', 'off', 'install', 'remove']
   return filter(words, 'stridx(v:val, a:lead) == 0')
 endfunction
 command! -nargs=* -complete=customlist,VimzipLspComplete Lsp

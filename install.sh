@@ -87,7 +87,7 @@ if [ "$ask" = uninstall ]; then
   restore
   unrc_all
   rc_ok || echo "vimzip: $rc cannot be written: take the lines between '# vimzip start' and '# vimzip end' away there"
-  echo "vimzip: uninstalled (links and $rc lines). Left: $D, $CONF, ~/.cache/vimzip"
+  echo "vimzip: uninstalled (links and $rc lines). Left: $D, $CONF, ~/.cache/vimzip, ~/.local/share/vimzip"
   exit 0
 fi
 
