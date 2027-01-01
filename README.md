@@ -78,11 +78,11 @@ The [guide](docs/guide.md) covers every feature and setting.
 
 ## In numbers
 
-| | vimzip | VS Code |
-|---|---|---|
-| Download | 22 MB | 294 MB |
-| Installed | 76 MB | 1,154 MB |
-| Needs | any x86-64 or ARM64 Linux | glibc 2.28+ and desktop libraries |
+| | vimzip | VS Code | VS Code Server (for SSH) |
+|---|---|---|---|
+| Download | 22 MB | 294 MB | 245 MB |
+| Installed | 76 MB | 1,154 MB | 728 MB |
+| Needs | any x86-64 or ARM64 Linux | glibc 2.28+ and desktop libraries | glibc 2.28+ |
 
 | `vim .` | Time until the file tree shows | Memory |
 |---|---|---|
@@ -92,8 +92,8 @@ The [guide](docs/guide.md) covers every feature and setting.
 It starts on CentOS 7, Rocky Linux 8, Debian 10 and Ubuntu 18.04 as they come, without a network.
 
 <sub>Measured on 1 January 2027 on a 4-core 2.3 GHz x86-64 cloud machine: vimzip 2026.12.30.366, medians of 11
-starts. Memory is vim's own; indexing a project takes more for a while. VS Code 1.148.0, its .deb without
-extensions. Installed is the space taken on disk.</sub>
+starts. Memory is vim's own; indexing a project takes more for a while. VS Code and its server 1.148.0,
+as a .deb and a .tar.gz, without added extensions. Installed is the space taken on disk.</sub>
 
 ## vimzip or Neovim?
 
