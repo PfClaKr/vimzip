@@ -118,8 +118,18 @@ the vimrc gives vim's own look.
 Language servers give errors, `gd`, `gr`, `K` and completion (`Ctrl+x Ctrl+o`). vimzip uses one
 when it is installed: clangd (C/C++), rust-analyzer, pyright or pylsp (Python), gopls, dart (Dart
 and Flutter), tsserver or TypeScript 7's tsc (TypeScript/JS), lua-language-server, bash-language-server, zls and
-cmake-language-server (CMakeLists.txt). `:Lsp` (or `Space cl`) lists them and turns one on or off;
-`:Lsp rust off` does it directly, and the choice is kept. Defaults can go in the vimrc:
+cmake-language-server (CMakeLists.txt).
+
+Without one, opening a file of C/C++, Rust, Python, Go, TypeScript/JS, Lua or Zig asks in the corner
+whether to install it: `Enter` installs, `Esc` asks again another day, `N` never for that language. For shell
+scripts and CMake, which are not asked about, and for the others at any time: `:Lsp bash install`, or `Enter`
+on it in `:Lsp`; the same again gets the newest, `:Lsp bash remove` takes it away. No root is needed: they go to
+`~/.local/share/vimzip`, downloaded from pypi.org, registry.npmjs.org, nodejs.org or github.com, also for systems as
+old as CentOS 7 and for Alpine. pyright and bash-language-server run on Node.js: one of their own is put there when
+yours is missing or older than 20. Rust goes through `rustup` when you have it, Go builds its own (`gopls`), and a
+server you installed yourself always comes first. `let g:vimzip_lsp_install = 0` never asks.
+
+`:Lsp` (or `Space cl`) lists them and turns one on or off; `:Lsp rust off` does it directly, and the choice is kept. Defaults can go in the vimrc:
 `let g:vimzip_lsp = {'python': 'pylsp', 'go': 0}`.
 
 Saving (`Ctrl+s`, `:w`; not the autosave while typing) formats the file when the project has its

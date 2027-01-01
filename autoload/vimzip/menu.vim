@@ -171,6 +171,7 @@ let s:commands = [
       \ ['Undo the last rename', 'revert', 'UndoRename'],
       \ ['Undo the last replace in the project', 'revert', 'UndoReplace'],
       \ ['Read the include paths from CMake again', '', 'CMake'],
+      \ ['Install a language server', 'lsp clangd pyright gopls rust-analyzer completion', 'Lsp'],
       \ ['Update vimzip', 'version upgrade', 'VimzipUpdate'],
       \ ['About this vimzip', 'version info', 'VimzipInfo'],
       \ ['Messages shown earlier', 'log', 'messages']]

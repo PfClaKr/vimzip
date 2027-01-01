@@ -66,7 +66,7 @@ function! s:Table() abort
         \   ['Variables and call stack', 'g:vimzip_debug_panel', 'switch', 1, 'Python and Go: a panel with them beside the source (:Var opens it too).', {'later': 'from the next start'}],
         \   ['Python to debug with', 'g:vimzip_debug_python', 'text', '', "A path; empty, the active environment, the project's .venv, or python3.", {'empty': 'automatic', 'later': 'from the next start'}],
         \   ['Go build flags', 'g:vimzip_debug_go_flags', 'text', '', 'Given to go build for the debugger, such as -tags=integration.', {'empty': 'none', 'later': 'from the next start'}]]],
-        \ ['Language servers', s:Servers()],
+        \ ['Language servers', [['Offer to install one', 'g:vimzip_lsp_install', 'switch', 1, 'Opening a file of a language without one asks, and installs it without root.', {}]] + s:Servers()],
         \ ['Git and files', [
         \   ['Line blame', 'g:vimzip_blame', 'switch', 1, 'Who last changed the line, faintly after its end (Space gb).', {}],
         \   ['Change marks', 'g:vimzip_git_marks', 'switch', 1, 'Lines added, changed and deleted since the last commit, beside them and at the window edge.', {}],
@@ -161,7 +161,8 @@ function! s:Servers() abort
   let rows = []
   for l in VimzipLspList()
     if l.state ==# 'missing'
-      call add(rows, [l.name, 'lsp:' . l.id, 'info', '', 'To get one: ' . l.server, {'shown': 'not installed'}])
+      call add(rows, [l.name, 'lsp:' . l.id, 'info', '', vimzip#servers#Can(l.id) ? 'Enter installs one, without root (or your own way: ' . l.server . ').' : 'To get one: ' . l.server,
+            \ {'shown': vimzip#servers#Busy(l.id) ? 'being installed...' : 'not installed'}])
     else
       let of = [[0, 'off']] + (len(l.servers) > 1 ? copy(l.servers) : [[1, l.server]])
       let value = l.state ==# 'off' ? 0 : len(l.servers) > 1 ? l.linter : 1
@@ -651,7 +652,12 @@ function! s:Step(item, by) abort
   elseif a:item.kind ==# 'link'
     let s:said = VimzipOpen(a:item.x.url) ? 'Opened in the browser' : 'No browser here (over ssh?): ' . a:item.x.url
   elseif a:item.var =~# '^lsp:'
-    let s:said = 'No language server installed for it'
+    if vimzip#servers#Can(a:item.var[4 :])
+      call vimzip#servers#Install(a:item.var[4 :], a:item.name)
+      let s:said = 'Being installed: this window can be closed meanwhile'
+    else
+      let s:said = 'No language server installed for it'
+    endif
   endif
 endfunction
 " a shortcut's new keys pressed; add: beside those it has

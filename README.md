@@ -10,7 +10,7 @@ too old for VS Code's and Neovim's official builds.
 ![Installing vimzip over SSH, then completion and debugging](docs/demo.gif)
 
 <sub>Recorded on Ubuntu 18.04 over SSH. Python's language server (`pylsp`) and `debugpy` were already on
-that server: vimzip uses the language servers and debuggers it finds, they are not in the archive.</sub>
+that server: they are not in the archive, but vimzip offers to install the language servers.</sub>
 
 ## Try it without installing
 
@@ -47,7 +47,8 @@ asking.
 
 - **Find:** `Ctrl+p` opens a file, `Ctrl+Shift+f` searches the project, and replacing across it shows every
   change first
-- **Code:** completion as you type, errors, go to definition, rename, quick fixes, formatting, snippets
+- **Code:** completion as you type, errors, go to definition, rename, quick fixes, formatting, snippets; a
+  missing language server is installed without root when you say yes
 - **Run:** build (`Ctrl+Shift+b`), the test at the cursor (`Space ct`), and a debugger (`F5`) for C, C++, Rust,
   Python and Go
 - **Git:** status, blame, history, stashes, merge conflicts with a key for each choice
@@ -71,7 +72,7 @@ vimzip is a finished editor to drop on a machine. Neovim is a base to build your
 | Oldest glibc | any (static) | 2.34 for Neovim's own x86-64 build ¹ |
 | First start without internet | works | downloads its plugins first |
 | Plugins | Vim plugins | Vim plugins and the much larger Lua ecosystem |
-| Language servers | uses those installed | installs them for you (mason.nvim) |
+| Language servers | offers to install the common ones, no root | installs many more (mason.nvim) |
 | Syntax colors | mostly by patterns | from a parsed syntax tree (treesitter) |
 | Maintained by | one person | large communities |
 
@@ -98,7 +99,7 @@ where vimzip did. For such systems there are
 ```sh
 ~/vimzip/update.sh                  # update now
 ~/vimzip/update.sh --rollback       # back to the one before
-~/vimzip/install.sh --uninstall && rm -rf ~/vimzip ~/vimzip.old ~/vimzip.new ~/.cache/vimzip ~/.config/vimzip    # uninstall
+~/vimzip/install.sh --uninstall && rm -rf ~/vimzip ~/vimzip.old ~/vimzip.new ~/.cache/vimzip ~/.config/vimzip ~/.local/share/vimzip    # uninstall
 ```
 
 Once a week vimzip looks on github.com for a newer release and says so (`:VimzipUpdate` gets it).

@@ -1,0 +1,326 @@
+#!/bin/sh
+# Language servers without root, into ~/.local/share/vimzip (vim asks, or :Lsp LANGUAGE install).
+# plan: what would be downloaded, as "server<TAB>size", or why it cannot be (exit 1); nothing is sent.
+set -u
+B=$(dirname "$(readlink -f "$0")")
+S=${VIMZIP_HOME:-${HOME:?}}/.local/share/vimzip
+W=$S/lock
+NODE=24
+# (the last Node.js for glibc 2.17 to 2.27, and a bash-language-server that runs on it)
+OLD_NODE=v16.20.2 OLD_BASH=5.4.0
+# (where github.com does not say which is the latest)
+LUA=3.19.4
+LANGS='c rust python go typescript lua bash zig cmake'
+
+die() { echo "$*"; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+# is version $1 at least $2 (by each number)
+least() {
+  awk -v a="$1" -v b="$2" 'BEGIN { n = split(b, y, "."); split(a, x, ".")
+    for (i = 1; i <= n; i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 > y[i] + 0); exit 0 }'
+}
+# (as update.sh's)
+online() {
+  [ -n "${https_proxy:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ] && return 0
+  awk 'NR > 1 && $2 == "00000000" { f = 1 } END { exit !f }' /proc/net/route 2>/dev/null ||
+    awk '$1 ~ /^0+$/ && $2 == "00" && $NF != "lo" { f = 1 } END { exit !f }' /proc/net/ipv6_route 2>/dev/null
+}
+
+# the C library here: musl, or glibc's version
+libc() {
+  for f in /lib/ld-musl-*.so.1; do [ -e "$f" ] && { echo musl; return; }; done
+  v=$(getconf GNU_LIBC_VERSION 2>/dev/null || ldd --version 2>/dev/null | head -n 1)
+  echo "$v" | sed -n 's/.*[^0-9]\(2\.[0-9][0-9]*\).*/\1/p'
+}
+machine() {
+  case $(uname -m) in
+    x86_64|amd64) A=x86_64 N=x64 ;;
+    aarch64|arm64) A=aarch64 N=arm64 ;;
+    *) die "no language servers are built for $(uname -m)" ;;
+  esac
+  L=$(libc)
+  case $L in musl) ;; 2.*) least "$L" 2.17 || L=old ;; *) L=old ;; esac
+}
+version_of() { "$@" 2>/dev/null | sed -n 's/^[^0-9]*\([0-9][0-9.]*\).*/\1/p' | head -n 1; }
+
+# ─── what each needs ───
+# a Node.js: one's own when it is new enough, else one only for the servers ($n: its version)
+plan_node() {
+  need=
+  n=$(version_of "$S/node/bin/node" --version)
+  [ -z "$n" ] || return 0
+  n=$(version_of node --version)
+  if [ -n "$n" ] && least "$n" 20 && { [ "${1:-}" != npm ] || have npm; }; then return 0; fi
+  [ "$L" != old ] || die "needs Node.js 20"
+  need="65 MB with Node.js"
+}
+plan() {
+  case $1 in
+    c)
+      [ "$L" != old ] || die "needs glibc 2.17"
+      if [ "$L" = musl ] || least "$L" 2.28; then z=28; else z=56; fi
+      echo "clangd	$z MB" ;;
+    rust)
+      if have rustup; then echo "rust-analyzer	with rustup"
+      elif [ "$L" = musl ] && [ "$A" = x86_64 ]; then
+        [ -e /usr/lib/libgcc_s.so.1 ] || die "needs libgcc (apk add libgcc)"
+        echo "rust-analyzer	16 MB"
+      elif [ "$L" != musl ] && least "$L" 2.28; then echo "rust-analyzer	16 MB"
+      else die "needs rustup on this system (rustup.rs)"; fi ;;
+    python) plan_node; echo "pyright	${need:-6 MB}" ;;
+    go)
+      v=$(version_of go env GOVERSION)
+      [ -n "$v" ] || die "needs Go itself"
+      least "$v" 1.16 || die "needs Go 1.16, this is $v"
+      echo "gopls	built with your Go, a minute or two" ;;
+    typescript) echo "tsc	11 MB" ;;
+    lua)
+      case $L in musl|old) die "not built for this system: your package manager may have it" ;; esac
+      echo "lua-language-server	4 MB" ;;
+    bash) plan_node npm; echo "bash-language-server	${need:-5 MB}" ;;
+    zig)
+      v=$(zig version 2>/dev/null) || die "needs zig itself"
+      case $v in *-*) die "no zls for a development version of zig ($v)" ;; esac
+      least "$v" 0.12 || die "needs zig 0.12, this is $v"
+      have xz || die "needs xz to unpack it"
+      echo "zls	4 MB" ;;
+    cmake)
+      v=$(version_of python3 --version)
+      { [ -n "$v" ] && least "$v" 3.8; } || die "needs Python 3.8"
+      python3 -c 'import venv' 2>/dev/null || die "needs Python's venv module"
+      echo "cmake-language-server	5 MB" ;;
+    *) die "unknown language: $1 ($LANGS)" ;;
+  esac
+}
+
+# ─── downloads ───
+fetch() {
+  if have curl; then curl -fsSL --connect-timeout 10 --retry 2 -o "$2" "$1"
+  else wget -qO "$2" "$1"; fi
+}
+get() {
+  fetch "$1" "$2" && return 0
+  h=${1#https://}
+  echo "$1" >&2
+  die "the download from ${h%%/*} failed"
+}
+# the file $1's checksum is $2, by sha256sum or sha512sum
+check() {
+  { [ -n "$2" ] && have "$3"; } || die "the download of $4 cannot be checked"
+  [ "$("$3" "$1" | cut -d ' ' -f 1)" = "$2" ] || die "the download of $4 is damaged"
+}
+untar() { { mkdir -p "$3" && tar -x"$1"f "$2" -C "$3"; } || die "could not unpack $2"; }
+# PyPI's newest file of project $1 whose name fits $2, into $3
+pypi() {
+  get "https://pypi.org/simple/$1/" "$W/index"
+  # (versions in order; no pre-releases)
+  u=$(sed -n 's/.*href="\([^"#]*\)#sha256=\([0-9a-f]*\)".*/\1 \2/p' "$W/index" | grep -E "/$2 " | awk '{ n = split($1, p, "/"); split(p[n], q, "-"); print q[2], $0 }' |
+    grep -E '^[0-9.]+ ' | sort -t . -k 1,1n -k 2,2n -k 3,3n -k 4,4n | tail -n 1 | cut -d ' ' -f 2-)
+  [ -n "$u" ] || die "no $1 for this system on pypi.org"
+  get "${u% *}" "$3"
+  check "$3" "${u#* }" sha256sum "$1"
+}
+# npm's newest $1, unpacked into $2
+npm_get() {
+  get "https://registry.npmjs.org/$1/latest" "$W/index"
+  u=$(grep -o '"tarball" *: *"[^"]*"' "$W/index" | head -n 1 | cut -d '"' -f 4)
+  h=$(grep -o '"integrity" *: *"sha512-[^"]*"' "$W/index" | head -n 1 | cut -d '"' -f 4)
+  [ -n "$u" ] || die "registry.npmjs.org has no $1"
+  get "$u" "$W/npm.tgz"
+  check "$W/npm.tgz" "$(echo "${h#sha512-}" | base64 -d 2>/dev/null | od -An -v -tx1 | tr -d ' \n')" sha512sum "$1"
+  untar z "$W/npm.tgz" "$W/npm"
+  mv "$W/npm/package" "$2"
+}
+get_node() {
+  plan_node "${1:-}"
+  js=node
+  [ ! -x "$S/node/bin/node" ] || js=$S/node/bin/node
+  [ -n "$need" ] || return 0
+  echo "downloading Node.js (60 MB)"
+  if [ "$L" = musl ]; then
+    # (nodejs.org's needs a libstdc++ that Alpine does not have by itself; this has its own)
+    pypi nodejs-wheel-binaries "nodejs_wheel_binaries-$NODE\.[^/]*-musllinux_[0-9_]*_$A\.whl" "$W/node.whl"
+    "$B/vimzip-view" unzip "$W/node.whl" "$W/node" || die "could not unpack Node.js"
+    rm -rf "${W:?}/node/nodejs_wheel/include"
+    ln -s nodejs_wheel/bin nodejs_wheel/lib "$W/node/"
+  else
+    u=https://nodejs.org/dist/latest-v$NODE.x f="linux-$N"
+    if ! least "$L" 2.28; then u=https://nodejs.org/dist/$OLD_NODE; fi
+    get "$u/SHASUMS256.txt" "$W/sums"
+    s=$(grep -- "-$f\.tar\.gz$" "$W/sums")
+    get "$u/${s##* }" "$W/node.tgz"
+    check "$W/node.tgz" "${s%% *}" sha256sum Node.js
+    untar z "$W/node.tgz" "$W/nodes"
+    mv "$W"/nodes/node-* "$W/node"
+    rm -rf "${W:?}/node/include" "${W:?}/node/share"
+  fi
+  works "$W/node/bin/node" --version
+  n=$(version_of "$W/node/bin/node" --version) js=$S/node/bin/node
+  put node
+}
+# $W/$1 in place of the one before
+put() {
+  rm -rf "${S:?}/${1:?}.old"
+  if [ -e "$S/$1" ]; then mv "$S/$1" "$S/$1.old"; fi
+  mv "$W/$1" "$S/$1" || die "could not write $S/$1"
+  rm -rf "${S:?}/${1:?}.old"
+}
+# bin/$1 runs the rest (d: this folder, node: the servers' own, else the one on PATH)
+run_as() {
+  mkdir -p "$S/bin"
+  # shellcheck disable=SC2016
+  printf '%s\n' '#!/bin/sh' 'd=${0%/*}/..' 'node=$d/node/bin/node' '[ -x "$node" ] || node=node' "exec $2 \"\$@\"" > "$W/run"
+  chmod +x "$W/run" && mv "$W/run" "$S/bin/$1"
+}
+
+# ─── each server ───
+# shellcheck disable=SC2016  # ($d, $node: the script's that run_as writes)
+install() {
+  case $1 in
+    c)
+      echo "downloading clangd"
+      if [ "$L" = musl ]; then f="clangd-[^/]*-musllinux_[0-9_]*_$A\.whl"
+      elif least "$L" 2.28; then f="clangd-[^/]*manylinux_2_28_$A\.whl"
+      else f="clangd-[^/]*manylinux2014_$A\.whl"; fi
+      pypi clangd "$f" "$W/clangd.whl"
+      echo "unpacking clangd"
+      "$B/vimzip-view" unzip "$W/clangd.whl" "$W/clangd" || die "could not unpack clangd"
+      works "$W/clangd/clangd/data/bin/clangd" --version
+      put clangd
+      run_as clangd '"$d/clangd/clangd/data/bin/clangd"' ;;
+    rust)
+      if have rustup; then
+        echo "rustup is getting rust-analyzer"
+        rustup component add rust-analyzer rust-src >&2 || die "rustup could not add rust-analyzer"
+      else
+        echo "downloading rust-analyzer"
+        f=$([ "$L" = musl ] && echo musl || echo gnu)
+        get "https://github.com/rust-lang/rust-analyzer/releases/latest/download/rust-analyzer-$A-unknown-linux-$f.gz" "$W/ra.gz"
+        { mkdir "$W/rust-analyzer" && gzip -dc "$W/ra.gz" > "$W/rust-analyzer/rust-analyzer"; } || die "could not unpack rust-analyzer"
+        chmod +x "$W/rust-analyzer/rust-analyzer"
+        works "$W/rust-analyzer/rust-analyzer" --version
+        put rust-analyzer
+        run_as rust-analyzer '"$d/rust-analyzer/rust-analyzer"'
+      fi ;;
+    python)
+      get_node
+      echo "downloading pyright"
+      npm_get pyright "$W/pyright"
+      works "$js" "$W/pyright/index.js" --version
+      put pyright
+      run_as pyright '"$node" "$d/pyright/index.js"'
+      run_as pyright-langserver '"$node" "$d/pyright/langserver.index.js"' ;;
+    go)
+      v=$(version_of go env GOVERSION)
+      if least "$v" 1.21; then g=latest
+      elif least "$v" 1.19; then g=v0.15.3
+      elif least "$v" 1.18; then g=v0.14.2
+      else g=v0.11.0; fi
+      # (GOTOOLCHAIN: the latest may need a newer Go to be built, which go then gets by itself)
+      echo "building gopls"
+      mkdir "$W/gopls"
+      (cd "$W" && GOTOOLCHAIN=auto GOFLAGS='' GOWORK=off GOOS='' GOARCH='' GOBIN="$W/gopls" go install "golang.org/x/tools/gopls@$g") >&2 || die "go could not build gopls"
+      works "$W/gopls/gopls" version
+      put gopls
+      run_as gopls '"$d/gopls/gopls"' ;;
+    typescript)
+      echo "downloading TypeScript"
+      npm_get "@typescript/typescript-linux-$N" "$W/typescript"
+      works "$W/typescript/lib/tsc" --version
+      put typescript
+      run_as tsc '"$d/typescript/lib/tsc"' ;;
+    lua)
+      echo "downloading lua-language-server"
+      u=https://github.com/LuaLS/lua-language-server/releases
+      t=$(curl -sI --connect-timeout 3 --max-time 10 "$u/latest" 2>/dev/null | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/releases/tag/||p' | head -n 1)
+      t=${t:-$LUA}
+      get "$u/download/$t/lua-language-server-$t-linux-$N.tar.gz" "$W/lua.tgz"
+      untar z "$W/lua.tgz" "$W/lua-language-server"
+      works "$W/lua-language-server/bin/lua-language-server" --version
+      put lua-language-server
+      run_as lua-language-server '"$d/lua-language-server/bin/lua-language-server"' ;;
+    bash)
+      get_node npm
+      echo "downloading bash-language-server"
+      npm=$S/node/lib/node_modules/npm/bin/npm-cli.js
+      if [ -f "$npm" ]; then set -- "$js" "$npm"; else set -- npm; fi
+      g=$(least "$n" 20 && echo latest || echo "$OLD_BASH")
+      mkdir "$W/bash-language-server"
+      "$@" install --prefix "$W/bash-language-server" --ignore-scripts --no-audit --no-fund --omit=dev --loglevel=error \
+        "bash-language-server@$g" >&2 || die "npm could not get bash-language-server"
+      works "$js" "$W/bash-language-server/node_modules/bash-language-server/out/cli.js" --version
+      put bash-language-server
+      run_as bash-language-server '"$node" "$d/bash-language-server/node_modules/bash-language-server/out/cli.js"' ;;
+    zig)
+      echo "downloading zls"
+      v=$(zig version) p=${v##*.}
+      # (zls 0.14.0 is for zig 0.14.1 too)
+      while ! fetch "https://github.com/zigtools/zls/releases/download/${v%.*}.$p/zls-$A-linux.tar.xz" "$W/zls.txz"; do
+        p=$((p - 1))
+        [ "$p" -ge 0 ] || die "no zls for zig $v could be downloaded"
+      done
+      untar J "$W/zls.txz" "$W/zls"
+      works "$W/zls/zls" --version
+      put zls
+      run_as zls '"$d/zls/zls"' ;;
+    cmake)
+      echo "downloading cmake-language-server"
+      v=$(version_of python3 --version)
+      # (Debian's Python has no pip in its venv module: pip runs from its own wheel)
+      if least "$v" 3.10; then f='pip-[0-9.]*-py3-none-any\.whl'; else f='pip-25\.0\.1-py3-none-any\.whl'; fi
+      pypi pip "$f" "$W/pip.whl"
+      # (a venv knows its place: made where it stays)
+      rm -rf "${S:?}/cmake-language-server"
+      if ! { python3 -m venv --without-pip "$S/cmake-language-server" &&
+        "$S/cmake-language-server/bin/python" "$W/pip.whl/pip" install -q --disable-pip-version-check --no-cache-dir cmake-language-server 'pygls<2' >&2 && "$S/cmake-language-server/bin/cmake-language-server" --version >&2; }; then
+        rm -rf "${S:?}/cmake-language-server"
+        die "pip could not get cmake-language-server"
+      fi
+      run_as cmake-language-server '"$d/cmake-language-server/bin/python" "$d/cmake-language-server/bin/cmake-language-server"' ;;
+  esac
+}
+works() {
+  e=$("$@" 2>&1 >/dev/null </dev/null) && return 0
+  die "the download does not run here: $(echo "$e" | grep -iE 'error|not found|denied' | tail -n 1)"
+}
+
+# ─── taken away ───
+remove() {
+  case $1 in
+    c) r=clangd b=clangd ;; rust) r=rust-analyzer b=$r ;; python) r=pyright b='pyright pyright-langserver' ;;
+    go) r=gopls b=gopls ;; typescript) r=typescript b=tsc ;; lua) r=lua-language-server b=$r ;;
+    bash) r=bash-language-server b=$r ;; zig) r=zls b=zls ;; cmake) r=cmake-language-server b=$r ;;
+    *) die "unknown language: $1 ($LANGS)" ;;
+  esac
+  [ -e "$S/$r" ] || die "vimzip did not install one"
+  for f in $b; do rm -f "${S:?}/bin/$f"; done
+  rm -rf "${S:?}/${r:?}"
+  [ -e "$S/pyright" ] || [ -e "$S/bash-language-server" ] || rm -rf "${S:?}/node"
+  echo "$r is removed"
+}
+
+usage() { echo "usage: vimzip-lsp plan|install|remove LANGUAGE ($LANGS)" >&2; exit 2; }
+[ $# = 2 ] || usage
+case $1 in
+  plan|install)
+    machine
+    got=$(plan "$2") || die "$got"
+    case $got in *with*) ;; *) have curl || have wget || die "needs curl or wget" ;; esac
+    online || die "no network"
+    [ "$1" = install ] || { echo "$got"; exit 0; }
+    { mkdir -p "$S" 2>/dev/null && [ -w "$S" ]; } || die "$S cannot be written"
+    # (one left by an install that was killed, here or over an hour ago, is stale)
+    was=$(cat "$W/pid" 2>/dev/null)
+    if [ -n "$(find "$W" -maxdepth 0 -mmin +60 2>/dev/null)" ] ||
+      { [ -n "$was" ] && [ "${was#* }" = "$(uname -n)" ] && ! kill -0 "${was%% *}" 2>/dev/null; }; then rm -rf "${W:?}"; fi
+    mkdir "$W" 2>/dev/null || die "another install is running"
+    echo "$$ $(uname -n)" > "$W/pid"
+    # (vim closed meanwhile: what is said goes nowhere, the install goes on)
+    trap '' PIPE
+    trap 'rm -rf "${W:?}"' EXIT
+    trap 'exit 2' HUP INT TERM
+    install "$2"
+    echo "${got%%	*} is installed" ;;
+  remove) remove "$2" ;;
+  *) usage ;;
+esac
