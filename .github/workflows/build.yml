@@ -47,6 +47,23 @@ jobs:
             script -qec "sh try.sh -c 'sleep 3 | call writefile([v:version], \"/tmp/ran\") | qa!' README.md" /dev/null
           test -s /tmp/ran
           test -z "$(find /tmp/home /tmp/try -mindepth 1 | tee /dev/stderr)"
+      # (vimzip ssh to a server without it, this machine: the program and a setting arrive, nothing else stays)
+      - run: |
+          [ -x /usr/sbin/sshd ] || { sudo apt-get update && sudo apt-get install -y openssh-server; }
+          sudo mkdir -p /run/sshd
+          t=/tmp/ssh-test
+          mkdir -p $t/home/.config/vimzip
+          tar -xzf dist/vimzip-linux-${{ matrix.arch }}.tar.gz -C $t
+          echo 'let g:vimzip_blame = 0' > $t/home/.config/vimzip/vimrc
+          ssh-keygen -qt ed25519 -N '' -f $t/key
+          sudo /usr/sbin/sshd -f /dev/null -h $t/key -p 2222 -o ListenAddress=127.0.0.1 -o PidFile=$t/pid -o UsePAM=yes \
+            -o StrictModes=no -o AuthorizedKeysFile=$t/key.pub
+          (for _ in $(seq 60); do [ -e ~/vimzip ] || sleep 1; done; sleep 3; echo 'vimzip --version > /tmp/ssh-ran; exit'; sleep 5) | VIMZIP_HOME=$t/home TERM=xterm timeout 120 \
+            script -qec "$t/vimzip/ssh.sh -p 2222 -i $t/key -o StrictHostKeyChecking=no 127.0.0.1" /dev/null
+          sudo kill "$(cat $t/pid)"
+          grep -q '^VIM' /tmp/ssh-ran
+          cmp $t/home/.config/vimzip/vimrc ~/.config/vimzip/vimrc
+          test -z "$(find ~ /tmp ~/.cache/vimzip -maxdepth 1 \( -name 'vimzip.in*' -o -name 'vimzip-ssh.*' -o -name 'ssh.*' \) | tee /dev/stderr)"
       - uses: actions/upload-artifact@v7
         with:
           name: vimzip-linux-${{ matrix.arch }}

@@ -182,6 +182,8 @@ link() {
 }
 if [ "$name" = vim ]; then
   for n in vim vi view vimdiff; do link "$n"; done
+  # (for vimzip ssh; a vimzip of your own stays)
+  [ -e "$BIN/vimzip" ] || [ -e "$BIN/vimzip.before-vimzip" ] || link vimzip
 else
   link vimzip
 fi

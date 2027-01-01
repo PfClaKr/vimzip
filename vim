@@ -4,6 +4,8 @@ D=$0
 case $D in */*) ;; *) D=./$D ;; esac
 [ -L "$D" ] && D=$(readlink -f "$D")
 D=$(CDPATH= cd -P -- "${D%/*}/" && pwd)
+# (vimzip only: as vim, "ssh" is a file to open)
+case ${0##*/}:${1:-} in vimzip:ssh) shift; exec "$D/ssh.sh" "$@" ;; esac
 # an update downloaded before (update.sh): put in place now, and this start is the new one's
 if [ -d "$D.new" ] && [ -x "$D/update.sh" ] && "$D/update.sh" --apply; then exec "$0" "$@"; fi
 export VIMZIP="$D" VIMRUNTIME="$D/runtime" PATH="$D/bin:$PATH"

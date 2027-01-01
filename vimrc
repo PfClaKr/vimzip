@@ -5676,6 +5676,11 @@ function! s:UpdateCheck(...) abort
   if filereadable(note)
     call s:Say(join(readfile(note)))
     call delete(note)
+    " (installed as vim before there was `vimzip ssh`: the command for it)
+    let bin = expand('~/.local/bin/')
+    if resolve(bin . 'vim') ==# resolve($VIMZIP . '/vim') && getftype(bin . 'vimzip') ==# ''
+      call system('ln -s ' . shellescape($VIMZIP . '/vim') . ' ' . shellescape(bin . 'vimzip'))
+    endif
   endif
   let mode = s:UpdateMode()
   let stamp = s:cache . '/.update-checked'
