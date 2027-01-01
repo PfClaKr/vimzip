@@ -2973,8 +2973,17 @@ function! s:Tags(query, bang) abort
         \ . 'printf "%-24s\t%s\t%s\n", substr($0, 1, i - 1), r, t }')
         \ . ' n=' . (len(getcwd()) + 1) . ' d=' . s:Sh(escape(getcwd(), '\') . '/')
         \ . ' m=' . (up ==# '' ? 0 : len(root) + 1) . ' e=' . s:Sh(escape(root, '\') . '/') . ' u=' . up . ' ' . join(map(files, 's:Sh(v:val)'))
-  call fzf#vim#tags('', fzf#vim#with_preview({'source': list, 'placeholder': '--tag {2}:{-1}:{3..}',
-        \ 'options': ['--query', a:query, '--prompt', 'Symbol> ']}), a:bang)
+  let path = $PATH
+  if !executable('perl')
+    " (fzf.vim gives up without one)
+    let $PATH .= ':' . $VIMZIP . '/autoload/fzf/without-perl'
+  endif
+  try
+    call fzf#vim#tags('', fzf#vim#with_preview({'source': list, 'placeholder': '--tag {2}:{-1}:{3..}',
+          \ 'options': ['--query', a:query, '--prompt', 'Symbol> ']}), a:bang)
+  finally
+    let $PATH = path
+  endtry
 endfunction
 command! -bang -nargs=* Tags call s:Tags(<q-args>, <bang>0)
 " search for the selection / the word under the cursor, as plain text

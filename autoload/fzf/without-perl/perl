@@ -1,0 +1,3 @@
+#!/bin/sh
+# never run: fzf.vim's list of symbols asks for a perl that ours does not use (vim.vim beside this folder)
+exit 1
