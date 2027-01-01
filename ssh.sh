@@ -21,7 +21,7 @@ usage() {
 clean() {
   trap '' HUP INT TERM
   [ -z "$P" ] || kill "$P" 2>/dev/null
-  [ ! -S "$S" ] || ssh -S "$S" -O exit "$host" 2>/dev/null
+  [ ! -S "$S" ] || ssh -S "$S" -o ControlMaster=no -O exit "$host" 2>/dev/null
   [ -z "$tmp" ] || rm -f "${tmp:?}"
   [ -z "$T" ] || rm -rf "${T:?}"
 }
@@ -125,11 +125,16 @@ elif [ -e vimzip ] || [ -L vimzip ]; then v=other
 else v=none; fi
 n=$(cat "${d:-vimzip}.new/VERSION" 2>/dev/null)
 k=$(df -Pk . 2>/dev/null | awk 'NR == 2 { print $4 }')
-w=yes; [ -w . ] || w=no
-echo "vimzip-ssh: $(uname -s) $(uname -m) $v ${n:-none} ${k:-unknown} $w"
+printf '#!/bin/sh\nexit 0\n' > ".vimzip-run.$$" && chmod +x ".vimzip-run.$$"
+x=yes; "./.vimzip-run.$$" 2>/dev/null || [ ! -s ".vimzip-run.$$" ] || x=no
+rm -f ".vimzip-run.$$"
+w=yes; [ -w "$(dirname "${d:-$PWD/vimzip}")" ] || w=no
+# (on a line of its own, after what the shell's settings say)
+echo
+echo "vimzip-ssh: $(uname -s) $(uname -m) $v ${n:-none} ${k:-unknown} $w $x"
 END
-got=$(ssh -S "$S" -o ClearAllForwardings=yes -T "$@" "$host" sh < "$T/ask" | sed -n 's/^vimzip-ssh: //p')
-read -r os machine there next free writable <<END
+got=$(ssh -S "$S" -o ControlMaster=no -o ClearAllForwardings=yes -T "$@" "$host" sh < "$T/ask" | sed -n 's/^vimzip-ssh: //p')
+read -r os machine there next free writable runs <<END
 $got
 END
 [ -n "$os" ] || die "the server ran no commands"
@@ -144,14 +149,19 @@ case $there in
   dev) [ "$ver" != dev ] || send=1 ;;
   *) if [ "$ver" = dev ] || { newer "$ver" "$there" && { [ "$next" = none ] || newer "$ver" "$next"; }; }; then send=1; fi ;;
 esac
+if [ -n "$send" ] && [ "$writable" = no ] && [ "$there" != none ] && [ "$there" != broken ]; then
+  say "the older vimzip there ($there) stays: where it is cannot be written"
+  send=
+fi
 if [ -n "$send" ]; then
   [ "$writable" = yes ] || die "the home folder on the server cannot be written"
+  [ "$runs" = yes ] || die "programs cannot run in the home folder on the server (mounted noexec)"
   [ "$free" = unknown ] || [ "$free" -ge 120000 ] || die "the server's home folder needs 120 MB free, it has $((free / 1024)) MB"
   archive "$a"
   size=$(wc -c < "$file")
   say "copying vimzip to ~/vimzip on $host ($((size / 1000000)) MB)..."
-  ssh -S "$S" -o ClearAllForwardings=yes -T "$@" "$host" \
-    "sh -c 'cd && umask 022 && mkdir vimzip.in-$id && tar -xzof - -C vimzip.in-$id'" < "$file" &
+  ssh -S "$S" -o ControlMaster=no -o ClearAllForwardings=yes -T "$@" "$host" \
+    "sh -c 'cd && umask 022 && mkdir vimzip.in-$id && tar -xzof - -C vimzip.in-$id'" < "$file" > /dev/null &
   P=$!
   # (how far: where ssh is in the file)
   while [ -t 2 ] && at=$(awk '/^pos:/ { print $2 }' "/proc/$P/fdinfo/0" 2>/dev/null) && [ -n "$at" ]; do
@@ -159,8 +169,12 @@ if [ -n "$send" ]; then
     sleep 0.3 2>/dev/null || sleep 1
   done
   [ ! -t 2 ] || printf '\r    \r' >&2
-  # (what came of it is deleted by a later one: the connection may be gone now)
-  wait "$P" || { P=; die "the copy failed"; }
+  wait "$P" || {
+    P=
+    # (a full disk or quota; with the connection gone too, a later one deletes it)
+    ssh -S "$S" -o ControlMaster=no -o BatchMode=yes -o ConnectTimeout=5 -T "$@" "$host" "rm -rf vimzip.in-${id:?}" > /dev/null 2>&1
+    die "the copy failed"
+  }
   P=
 fi
 
@@ -168,7 +182,7 @@ fi
 O=$T/out
 mkdir -p "$O/settings"
 if [ -d "$CONF" ]; then
-  (cd "$CONF" && tar -chf - --exclude=./projects .) | tar -xof - -C "$O/settings"
+  (cd "$CONF" && tar -chf - --exclude=./projects --exclude=.git . 2>/dev/null) | tar -xof - -C "$O/settings"
 fi
 [ -z "$force" ] || : > "$O/force"
 [ -z "$path" ] || printf '%s\n' "$path" > "$O/path"
@@ -180,6 +194,7 @@ trap 'rm -rf "${W:?}" "${I:?}"' EXIT
 trap 'exit 129' HUP
 trap 'exit 143' TERM
 cd || exit
+export SHELL="${SHELL:-/bin/sh}"
 say() { echo "vimzip: $*" >&2; }
 find .cache/vimzip -maxdepth 1 -name 'ssh.*' -mtime +7 -exec rm -rf {} + 2>/dev/null
 
@@ -187,7 +202,9 @@ if [ -d "$I" ]; then
   n=$I
   [ ! -d "$I/vimzip" ] || n=$I/vimzip
   "$n/bin/vim" --version >/dev/null 2>&1 || { say "programs cannot run in $HOME on this server (noexec?)"; exit 1; }
-  if [ -e vimzip ]; then
+  if [ "$(cat vimzip/VERSION 2>/dev/null)" = "$(cat "$n/VERSION")" ] && vimzip/bin/vim --version >/dev/null 2>&1 && ! grep -qx dev vimzip/VERSION; then
+    : # (another terminal's copy came first)
+  elif [ -e vimzip ]; then
     # (beside it, as update.sh does: not under a vim that is running)
     d=$(readlink -f vimzip)
     [ -n "$d" ] && rm -rf "${d:?}.new" && mv "$n" "$d.new" || exit 1
@@ -212,6 +229,8 @@ files "$new" > "$W/new"
 files "$sent" > "$W/sent"
 while IFS= read -r f; do
   same "$new/$f" "$conf/$f" && continue
+  # (lsp.json without a choice: what installing a language server here leaves)
+  [ "$f" != lsp.json ] || [ "$(cat "$conf/$f" 2>/dev/null)" != '{}' ] || [ -e "$sent/$f" ] || rm -f "${conf:?}/lsp.json"
   if [ ! -e "$conf/$f" ] || [ -e "$W/force" ] || same "$sent/$f" "$conf/$f"; then
     { mkdir -p "$(dirname "$conf/$f")" && cat "$new/$f" > "$conf/$f"; } 2>/dev/null || bad=1
   elif ! same "$new/$f" "$sent/$f"; then kept="$kept $f"; fi
@@ -229,6 +248,8 @@ fi
 # your shell as at any login, with vimzip on PATH at the end; or the editor from there, so that it
 # finds the language servers your shell's settings put on PATH
 p='PATH=$HOME/.local/bin:$PATH; export PATH'
+# (before it too: settings that go on to tmux or another shell never reach the end)
+eval "$p"
 [ ! -e "$W/path" ] || p="exec sh '$W/edit'"
 case ${SHELL##*/} in
   bash)
@@ -252,13 +273,16 @@ EOT
     ZDOTDIR=$W "$SHELL" -l -i ;;
   fish)
     [ -e "$W/path" ] || p='set -gx PATH $HOME/.local/bin $PATH'
-    "$SHELL" -l -i -C "$p" ;;
+    # (fish before 2.7 has no -C)
+    if "$SHELL" -C true -c true 2>/dev/null; then "$SHELL" -l -i -C "$p"
+    elif [ -e "$W/path" ]; then "$SHELL" -l -c "$p"
+    else "$SHELL" -l -i; fi ;;
   sh|dash|ash|ksh|mksh|busybox)
     { echo 'unset ENV'; echo "$p"; } > "$W/rc"
     ENV=$W/rc "$SHELL" -l -i ;;
   *)
     if [ -e "$W/path" ]; then "$SHELL" -c "sh '$W/edit'"
-    else PATH=$HOME/.local/bin:$PATH "$SHELL"; fi ;;
+    else "$SHELL"; fi ;;
 esac
 END
 cat > "$O/edit" <<'END'
@@ -270,6 +294,6 @@ exec "$HOME/vimzip/vim" "$p"
 END
 
 w=.cache/vimzip/ssh.$id
-tar -cf - -C "$O" . | ssh -S "$S" -o ClearAllForwardings=yes -T "$@" "$host" \
+tar -cf - -C "$O" . | ssh -S "$S" -o ControlMaster=no -o ClearAllForwardings=yes -T "$@" "$host" \
   "sh -c 'cd && mkdir -p .cache/vimzip && mkdir -m 700 $w && tar -xof - -C $w'" || die "cannot write to ~/.cache on the server"
-ssh -S "$S" -t "$@" "$host" "sh $w/go"
+ssh -S "$S" -o ControlMaster=no -t "$@" "$host" "sh $w/go"
