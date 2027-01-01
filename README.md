@@ -132,3 +132,8 @@ text, in `tools/`), and the plugins ALE, fugitive, gitgutter, gv.vim, NERDTree w
 nerdtree-git-plugin, fzf.vim, gutentags, tagbar, lightline and lightline-bufferline.
 
 To build it yourself, see [docs/build.md](docs/build.md).
+
+## License
+
+[MIT](LICENSE) for vimzip's own code. The programs and plugins in it keep their own licenses, and
+`patches/vim` is under vim's.
