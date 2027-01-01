@@ -45,6 +45,13 @@ if !executable(&shell) && !executable(matchstr(&shell, '^\S\+'))
   let &shell = executable('/bin/bash') ? '/bin/bash' : '/bin/sh'
   let $SHELL = &shell
 endif
+" a login shell that reads no sh commands (tcsh, nushell ...): searching, tests and stashes failed. Its own are
+" the terminals, sh does the rest
+let s:own_shell = ''
+if &shell =~# '\%(^\|/\)\%(t\=csh\|nu\|elvish\|xonsh\|pwsh\|rc\|es\)\%(\s\|$\)'
+  let s:own_shell = &shell
+  let &shell = executable('/bin/bash') ? '/bin/bash' : '/bin/sh'
+endif
 " a cache file named after a path ('/' as '%'), or after a hash of it when that name would be too
 " long for a file name (255 bytes, reached sooner with Korean; room left for a '.tmp')
 function! s:CacheName(path, ext) abort
@@ -109,6 +116,8 @@ function! s:Later() abort
   for file in uniq(map(copy(s:later), 'v:val[1]'))
     execute 'runtime!' file
   endfor
+  " (SourcePost is not told of a script read in an autocommand: the lists had none of vimzip's settings)
+  runtime autoload/fzf.vim
   let s:later = []
   call s:GvNames()
   call s:FastNERDTree()
@@ -3139,6 +3148,9 @@ let g:fzf_layout = {'window': {'width': 0.9, 'height': 0.8}}
 let s:fzf_own_command = $FZF_DEFAULT_COMMAND
 function! VimzipFzfRun(Run, args) abort
   let env = environ()
+  if s:own_shell !=# ''
+    let $SHELL = &shell
+  endif
   let $FZF_DEFAULT_OPTS = trim('--bind=tab:toggle-out,enter:wait+accept ' . $FZF_DEFAULT_OPTS . ' --bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up'
         \ . ',ctrl-f:preview-page-down,ctrl-b:preview-page-up,shift-down:preview-down,shift-up:preview-up'
         \ . ' --no-select-1 --no-exit-0 --no-print-query --no-print0 --no-expect --no-header-lines')
@@ -3149,7 +3161,7 @@ function! VimzipFzfRun(Run, args) abort
   try
     return call(a:Run, a:args)
   finally
-    for name in ['FZF_DEFAULT_OPTS', 'FZF_DEFAULT_COMMAND']
+    for name in ['FZF_DEFAULT_OPTS', 'FZF_DEFAULT_COMMAND', 'SHELL']
       if has_key(env, name)
         call setenv(name, env[name])
       else
@@ -4541,7 +4553,7 @@ function! s:ToggleTerm() abort
     execute 'resize' s:PanelSize('term')
     call s:TermResume()
   else
-    if !s:Split(s:Bottom(get(s:, 'build', -1), 'leftabove vertical terminal', 'botright terminal ++rows=' . s:PanelSize('term')) . ' ++kill=hup ++close')
+    if !s:Split(s:Bottom(get(s:, 'build', -1), 'leftabove vertical terminal', 'botright terminal ++rows=' . s:PanelSize('term')) . ' ++kill=hup ++close ' . s:own_shell)
       return
     endif
     call s:TermKeys()
@@ -4591,7 +4603,7 @@ function! s:ToggleAi() abort
     " (closed when the agent is done; one that failed, not installed or a mistyped name, stays to
     " say why: it went as soon as it came, with nothing said)
     let buf = -1  " (there before the lambda, which then sees it set)
-    let buf = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup', 'term_name': 'AI: ' . cmd,
+    let buf = term_start([s:own_shell ?? &shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup', 'term_name': 'AI: ' . cmd,
           \ 'out_cb': {_, msg -> vimzip#ai#output(buf, msg)},
           \ 'exit_cb': {_, status -> timer_start(100, {-> s:AiDone(buf, status)})}})
     if bufexists(t) && t != buf
@@ -5135,7 +5147,7 @@ function! s:NewTerm(vert) abort
     call s:EditWin()  " (beside the editor, not splitting the tree or the outline)
   endif
   let [from, height] = [win_getid(), &buftype ==# 'terminal' ? winheight(0) : 0]
-  if !s:Split((a:vert ? 'vertical ' : '') . 'terminal ++kill=hup ++close')
+  if !s:Split((a:vert ? 'vertical ' : '') . 'terminal ++kill=hup ++close ' . s:own_shell)
     return
   endif
   call s:TermKeys()
