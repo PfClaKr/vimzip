@@ -485,6 +485,14 @@ function! vimzip#settings#show(...) abort
   call s:Render()
 endfunction
 
+" (a language server installed while it is open)
+function! vimzip#settings#Fresh() abort
+  if get(s:, 'id', 0) && s:mode !=# 'value' && s:mode !=# 'keys'
+    call s:Load()
+    call s:Render()
+  endif
+endfunction
+
 function! s:Cut(text, w) abort
   if strdisplaywidth(a:text) <= a:w
     return a:text

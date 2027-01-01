@@ -2081,7 +2081,8 @@ endfunction
 " own typescript comes first, as in VSCode with "use workspace version"
 function! s:TsServer() abort
   let up = vimzip#file#Up(index(['typescript', 'javascript', 'typescriptreact', 'javascriptreact'], &filetype) >= 0 ? expand('%:p:h') : getcwd())
-  for own in finddir('.yarn/sdks/typescript', up, -1)[: 0] + finddir('node_modules/typescript', up, -1)[: 0]
+  " (the project's needs Node.js: without one on this machine, vimzip's own tsc reads the project)
+  for own in !executable('node') ? [] : finddir('.yarn/sdks/typescript', up, -1)[: 0] + finddir('node_modules/typescript', up, -1)[: 0]
     if filereadable(own . '/lib/tsserver.js')
       return 'tsserver'
     elseif filereadable(own . '/bin/tsc')
@@ -2117,7 +2118,7 @@ endfunction
 function! s:TscLsp() abort
   for ft in ['typescript', 'javascript']
     silent! call ale#linter#Define(ft, {'name': 'tsc', 'lsp': 'stdio',
-          \ 'executable': {b -> ale#path#FindExecutable(b, 'typescript_tsc', ['node_modules/.bin/tsc'])},
+          \ 'executable': {b -> executable('node') ? ale#path#FindExecutable(b, 'typescript_tsc', ['node_modules/.bin/tsc']) : g:ale_typescript_tsc_executable},
           \ 'command': '%e --lsp --stdio',
           \ 'initialization_options': {'vimzip_ts': 1, 'userPreferences': {'useAliasesForRenames': v:false, 'providePrefixAndSuffixTextForRename': v:false}},
           \ 'language': {b -> getbufvar(b, '&filetype')},
@@ -2318,9 +2319,25 @@ function! VimzipLspNever(...) abort
   endif
   return never
 endfunction
-" one was installed or removed: on, if it was turned off before, and its open files checked
-function! VimzipLspNew(id) abort
-  call VimzipLspKeep(a:id, get(s:LspSaved(), a:id, v:null) is 0 ? v:null : get(s:LspSaved(), a:id, v:null))
+" one was installed or removed: what ran of it ends (its files are replaced or gone), and a new one is on,
+" also where it was off: turned off before, or for lack of memory
+function! VimzipLspNew(id, installed) abort
+  let lang = filter(copy(s:servers), 'v:val[0] ==# a:id')[0]
+  for server in lang[3]
+    execute 'silent! ALEStopLSP!' server[0]
+  endfor
+  " (the one before gone first: its end took the new one along)
+  call timer_start(300, {-> s:LspNew(lang, a:id, a:installed)})
+endfunction
+function! s:LspNew(lang, id, installed) abort
+  let kept = get(s:LspSaved(), a:id, v:null)
+  call VimzipLspKeep(a:id, kept is 0 && a:installed ? v:null : kept)
+  if a:installed && s:LspState(a:lang)[0] ==# 'off'
+    call VimzipLspKeep(a:id, 1)
+  endif
+endfunction
+function! VimzipLspHas(id) abort
+  return s:LspState(filter(copy(s:servers), 'v:val[0] ==# a:id')[0])[0] !=# 'missing'
 endfunction
 function! VimzipLspKept(id) abort
   return has_key(s:LspSaved(), a:id)

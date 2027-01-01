@@ -36,7 +36,12 @@ function! vimzip#servers#Offer(id, name, types) abort
 endfunction
 " asked once such a file is in front and nothing else is going on
 function! s:Wait(ask, times) abort
-  let free = mode(1) ==# 'n' && state('moxs') ==# '' && !s:id && s:busy ==# '' && reg_recording() ==# ''
+  " (installed by another vim meanwhile)
+  if VimzipLspHas(a:ask.id)
+    call VimzipLspNew(a:ask.id, 1)
+    return
+  endif
+  let free = mode(1) ==# 'n' && state('moxs') ==# '' && !s:id && s:busy ==# '' && reg_recording() . reg_executing() ==# ''
         \ && empty(filter(popup_list(), 'has_key(popup_getoptions(v:val), "filter")'))
         \ && index(a:ask.types, &filetype) >= 0 && &buftype ==# '' && bufname('') !=# '' && &modifiable && !&readonly && !&diff
   if free
@@ -46,7 +51,7 @@ function! s:Wait(ask, times) abort
   endif
 endfunction
 function! s:Ask(ask) abort
-  let s:ask = a:ask
+  let [s:ask, s:since, s:count] = [a:ask, reltime(), 0]
   let s:keys = [['Enter install', "\<CR>"], ['Esc later', "\<Esc>"], ['N never for ' . a:ask.name, 'N']]
   call s:Corner(['Install ' . a:ask.server . ' for ' . a:ask.name . '?', 'Completion, errors, go to definition (' . a:ask.size . ', no root)',
         \ join(map(copy(s:keys), 'v:val[0]'), '   ')], {'filter': function('s:Filter'), 'filtermode': 'n', 'time': 60000})
@@ -78,14 +83,25 @@ function! s:Filter(id, key) abort
     if key ==# ''
       return 1
     endif
-  elseif mode(1) !=# 'n' || state('mo') !=# ''
-    " (the Enter of r or f is theirs)
+  elseif key[0] ==# "\x80"
+    " (an arrow, or vim's own events, such as the cursor resting)
     return 0
+  else
+    let [counted, s:count] = [s:count, key =~# '^\d$']
+    " (theirs: the Enter of r, 5 or a macro, the N of a search, a key typed just as this came up)
+    if counted || mode(1) !=# 'n' || state('mo') !=# '' || reg_recording() . reg_executing() !=# ''
+          \ || key ==# 'N' && v:hlsearch && @/ !=# '' || reltimefloat(reltime(s:since)) < 0.5
+      return 0
+    endif
   endif
   let ask = s:ask
   if key ==# "\<CR>"
     call s:Close()
-    call vimzip#servers#Install(ask.id, ask.name)
+    if VimzipLspHas(ask.id)
+      call VimzipLspNew(ask.id, 1)
+    else
+      call vimzip#servers#Install(ask.id, ask.name)
+    endif
   elseif key ==# "\<Esc>"
     call s:Close()
     silent! call writefile([], s:Stamp(ask.id))
@@ -106,14 +122,21 @@ function! s:Close() abort
   endif
   let [s:id, s:ask] = [0, {}]
 endfunction
+function! s:Place() abort
+  return {'line': &lines - &cmdheight - 1, 'col': &columns - 1, 'maxwidth': max([10, &columns - 6])}
+endfunction
 function! s:Corner(lines, opts) abort
   let ask = s:ask
   call s:Close()
   let s:ask = ask
-  let s:id = popup_create(a:lines, extend({'line': &lines - &cmdheight - 1, 'col': &columns - 1, 'pos': 'botright', 'border': [], 'padding': [0, 1, 0, 1],
+  let s:id = popup_create(a:lines, extend(extend(s:Place(), {'pos': 'botright', 'tabpage': -1, 'border': [], 'padding': [0, 1, 0, 1],
         \ 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'highlight': 'Normal', 'zindex': 200, 'wrap': 0,
-        \ 'maxwidth': max([10, &columns - 6]), 'callback': function('s:Gone')}, a:opts))
+        \ 'callback': function('s:Gone')}), a:opts))
 endfunction
+augroup vimzip_servers_place
+  autocmd!
+  autocmd VimResized * if s:id | call popup_move(s:id, s:Place()) | endif
+augroup END
 function! s:Gone(id, _) abort
   let s:id = s:id == a:id ? 0 : s:id
 endfunction
@@ -141,15 +164,16 @@ function! s:Installed(id, name, out, status, log) abort
   let text = a:name . ': ' . get(a:out, -1, 'the install could not start')
   if a:status == 0
     call s:Corner([text], {'time': 5000})
-    call VimzipLspNew(a:id)
+    call VimzipLspNew(a:id, 1)
   else
     let why = getfsize(a:log) > 0 ? ['(more in ' . fnamemodify(a:log, ':~') . ')'] : []
     call s:Corner([text] + why, {'time': 15000, 'highlight': 'WarningMsg', 'wrap': 1})
   endif
+  call vimzip#settings#Fresh()
 endfunction
 function! vimzip#servers#Remove(id, name) abort
   let said = vimzip#servers#Can(a:id) ? trim(system(shellescape(s:prog) . ' remove ' . a:id)) : 'vimzip did not install one'
   let failed = v:shell_error
-  call VimzipLspNew(a:id)
+  call VimzipLspNew(a:id, 0)
   call VimzipSay(a:name . ': ' . said, failed ? 'WarningMsg' : 'None')
 endfunction
