@@ -26,12 +26,12 @@ endfunction
 " the part of it with the caret in at most room cells: [shown, byte of the caret, its bytes]
 function! vimzip#field#Show(text, caret, room) abort
   let [text, from] = [a:text . '_', 0]
-  while from < a:caret && strdisplaywidth(strcharpart(text, from, a:caret - from + 1)) > a:room - (from > 0)
+  while from < a:caret && strwidth(strcharpart(text, from, a:caret - from + 1)) > a:room - (from > 0)
     let from += 1
   endwhile
   let lead = from ? '…' : ''
   let shown = lead . strcharpart(text, from)
-  while strdisplaywidth(shown) > max([1, a:room])
+  while strwidth(shown) > max([1, a:room])
     let shown = strcharpart(shown, 0, strchars(shown) - 1)
   endwhile
   return [shown, strlen(lead . strcharpart(text, from, a:caret - from)), strlen(strcharpart(text, a:caret, 1))]
@@ -45,4 +45,18 @@ function! vimzip#field#Title(title, room) abort
     call remove(parts, -2)
   endwhile
   return join(parts, '   ')
+endfunction
+
+" the cells a line of code takes, a tab to its next stop. Not by strdisplaywidth(): it counts what the
+" window the cursor is in puts in where it wraps the line ('breakindent'), and strwidth() no tabs
+function! vimzip#field#Cells(text) abort
+  if stridx(a:text, "\t") < 0
+    return strwidth(a:text)
+  endif
+  let [cells, parts] = [0, split(a:text, "\t", 1)]
+  for part in parts[: -2]
+    let cells += strwidth(part)
+    let cells += &tabstop - cells % &tabstop
+  endfor
+  return cells + strwidth(parts[-1])
 endfunction

@@ -135,7 +135,7 @@ def GoesOn(n: number, line: string, typed: bool): number
       return indent(n - 1)
     endif
     var value = start =~ Assign ? matchstr(start, Assign .. '\s*\ze[^[:blank:]\\]') : ''
-    var to = value !=# '' ? strdisplaywidth(value) : indent(first) + &tabstop
+    var to = value !=# '' ? vimzip#field#Cells(value) : indent(first) + &tabstop
     return typed ? Tabs(to) : to
   elseif n - 1 > first && start =~ Assign && getline(first + 1)[0] ==# line[0] && join(getline(first, n)) !~ '[(){}]'
     # (a list: one under the other)

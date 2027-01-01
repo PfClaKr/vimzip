@@ -1,0 +1,30 @@
+diff --git a/src/indent.c b/src/indent.c
+index 0e0b644fc..c27bba45c 100644
+--- a/src/indent.c
++++ b/src/indent.c
+@@ -1965,6 +1965,12 @@ get_expr_indent(void)
+     int		use_sandbox = was_set_insecurely(curwin,
+ 					    (char_u *)"indentexpr", OPT_LOCAL);
+     sctx_T	save_sctx = current_sctx;
++    win_T	*save_curwin = curwin;
++    int		save_wrap = curwin->w_p_wrap;
++
++    // Columns are those of the text: not with what 'breakindent' and
++    // 'showbreak' put in where this window wraps the line.
++    curwin->w_p_wrap = FALSE;
+ 
+     // Save and restore cursor position and curswant, in case it was changed
+     // via :normal commands
+@@ -1990,6 +1996,12 @@ get_expr_indent(void)
+ 	--sandbox;
+     --textlock;
+     current_sctx = save_sctx;
++    if (save_wrap && win_valid(save_curwin))
++    {
++	save_curwin->w_p_wrap = TRUE;
++	save_curwin->w_valid &= ~(VALID_WROW|VALID_WCOL|VALID_VIRTCOL|VALID_CHEIGHT
++			     |VALID_CROW|VALID_BOTLINE|VALID_BOTLINE_AP);
++    }
+ 
+     // Restore the cursor position so that 'indentexpr' doesn't need to.
+     // Pretend to be in Insert mode, allow cursor past end of line for "o"

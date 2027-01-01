@@ -98,7 +98,7 @@ const Generic = '^\s*\%(\%(public\|protected\|private\|static\|final\|abstract\|
 const Query = '^\%(from\|let\|where\|select\|orderby\|join\|group\)\s\%([^=;]*;\)\@!'
 const Super = '^\s*[])}]\+ \+: '
 # an operator at a line's end: it goes on in the next
-const Going = '\%(&&\|||\|??\|?:\|[^+]+\|[^-]-\|\s[*/%|&]\)$'
+const Going = '\%(&&\|||\|??\|?:\|[^+]+\|[^-]-\|\s[*/%|&<>]\)$'
 # where the next character that says something is
 const Next = {'E': '[<{]', 'T': '["''{/<>]', '`': '[`$\\]', '<': '[]["''`/(){}<>]', '': '[]["''`/(){}<]'}
 # as read last: the lines from the first on, and what was open after each
@@ -267,7 +267,8 @@ def Read(line: string, lnum: number, before: list<Open>): list<Open>
         elseif text[i + 1] =~ '[[:alpha:]_$]' && strpart(text, i) !~# '^<\w\+\%(\s\+extends\>\|\s*,\)'
           add(open, ['T', lnum, false])
         endif
-      elseif c ==# '<' && i + 1 >= end
+      elseif c ==# '<' && i + 1 >= end && text[i - 1] !~ '\s'
+        # (f<  with its types below; "a <" goes on as "a &&" does)
         add(open, ['<', lnum, true])
       endif
     endif
@@ -483,7 +484,7 @@ enddef
 def InText(lnum: number, col = 1): bool
   return indexof(synstack(lnum, col), (_, id) => synIDattr(id, 'name') =~? 'comment\|string') >= 0
 enddef
-def Inside(lnum: number, from = 0): number
+export def Inside(lnum: number, from = 0): number
   if lnum < 2
     return -1
   endif
@@ -575,7 +576,7 @@ def Inside(lnum: number, from = 0): number
     return max([0, indent(p) + (trim(read[p - start]) =~ '[[({]$' ? step : 0) - (line =~ '^[])}]' ? step : 0)])
   elseif !last && &filetype ==# 'swift' && before =~ ',$' && line !~ '^[])}]'
     # (under the first argument)
-    return p == at ? strdisplaywidth(strpart(opener, 0, OpenAt(opener))) : indent(p)
+    return p == at ? vimzip#field#Cells(strpart(opener, 0, OpenAt(opener))) : indent(p)
   elseif !last && &filetype ==# 'cs' && line =~ '^{' && before =~ '\%(=>\|)\|\w\)$'
     # (a function given to another, its { below)
     return indent(p)
@@ -623,7 +624,7 @@ def Inside(lnum: number, from = 0): number
   var own = indent(origin) + (kind !=# '' && &filetype !=# 'rust' && origin == at && opener =~ '^\s*[?:|] ' ? (&expandtab ? 2 : step) : 0)
   # (a <- b match {: scalafmt counts from the b)
   if &filetype ==# 'scala' && opener =~ '^\s*\S.\{-}\s<-\s' && len(open) > 1 && open[-2][0] ==# '{' && read[open[-2][1] - start] =~# '\<for\s*{$'
-    own = strdisplaywidth(matchstr(opener, '^\s*\S.\{-}\s<-\s\+'))
+    own = vimzip#field#Cells(matchstr(opener, '^\s*\S.\{-}\s<-\s\+'))
   endif
   # (its named arguments, f(a, {: in line with the first ones)
   if &filetype ==# 'dart' && opener =~ '^[^(]*, [[{]$'
@@ -830,7 +831,7 @@ def Inside(lnum: number, from = 0): number
       return base
     endif
     var q = prevnonblank(p - 1)
-    return indent(p) + (q >= at && q > start && read[q - start] =~ '=>$' && q == p - 1 || q > at && (read[q - start] =~ Going || read[q - start] =~# '\%(=>\|[=:]\|^\s*return\)$') ? 0 : on)
+    return indent(p) + (q >= at && q > start && read[q - start] =~ '=>$' && q == p - 1 || q > at && (read[q - start] =~ Going && !(before =~ '\s[<>]$' && read[q - start] =~ '\%(&&\|||\)$') || read[q - start] =~# '\%(=>\|[=:]\|^\s*return\)$') ? 0 : on)
   elseif kind ==# '' || kind ==# '{'
     # a statement without its ";"
     if Header(before)
@@ -964,7 +965,7 @@ export def Cstyle()
   &l:cinoptions = ''
   var lines = getline(1, 3000)
   var step = shiftwidth()
-  var Width = (l: string): number => strdisplaywidth(matchstr(l, '^\s*'))
+  var Width = (l: string): number => vimzip#field#Cells(matchstr(l, '^\s*'))
   # votes: what the file does, and how often
   var votes: dict<dict<number>> = {N: {}, g: {}, ':': {}, '(': {}, W: {}, '+': {}, i: {}, b: {}}
   var scope = -1  # the column of the last class
@@ -1015,7 +1016,7 @@ export def Cstyle()
           text = substitute(text, '([^()]*)', (m) => repeat('x', strlen(m[0])), 'g')
         endwhile
         if text =~ '('
-          Vote(votes, '(', Width(lines[next]) == strdisplaywidth(strpart(text, 0, strridx(text, '(') + 1)) ? 1 : 0)
+          Vote(votes, '(', Width(lines[next]) == vimzip#field#Cells(strpart(text, 0, strridx(text, '(') + 1)) ? 1 : 0)
         endif
       endif
     endif
@@ -1199,7 +1200,7 @@ export def C(): number
         return indent(nextnonblank(at + 1))
       elseif at > 0 && getline(at)[col - 1] ==# '{' && strpart(getline(at), col) =~ '^\.\h' && get(b:, 'vimzip_braced', 0) > 0
         # ({.a = 1,  .b = 2)
-        return strdisplaywidth(strpart(getline(at), 0, col))
+        return vimzip#field#Cells(strpart(getline(at), 0, col))
       endif
     endif
   elseif p > 0 && getline(v:lnum) =~ '^\s*:\s*\h[[:alnum:]_:<>, ]*[({]' && getline(p) =~# ')\s*\%(noexcept\)\=$' && getline(p) !~ '?' && get(b:, 'vimzip_init', -1) >= 0
@@ -1272,10 +1273,33 @@ def HtmlLine(): number
     var n = Inside(lnum, nextnonblank(at + 1))
     return n >= 0 ? n : indent(p)
   endif
+  return Rules(p, at, line)
+enddef
+
+# what is in a <style> that begins in line at, by the line p above it
+export def Rules(p: number, at: number, line: string): number
   var before = trim(substitute(getline(p), '/\*.\{-}\*/', '', 'g'))
-  return before =~ '^\*' && before !~ '[{,]$' ? indent(p) - (before =~ '\*/$' ? 1 : 0)
-    : before =~ '^/\*' && before !~ '\*/' ? indent(p) + (line =~ '^\*' ? 1 : 0)
-    : max([0, indent(p) + (before =~ '{$' ? shiftwidth() : 0) - (line =~ '^}' ? shiftwidth() : 0)])
+  if before =~ '^[^/].*\*/$\|^\*/$'
+    # (after a comment: in line with its /*)
+    var from = p
+    while from > at && getline(from) !~ '/\*'
+      from -= 1
+    endwhile
+    return from > at && getline(from) =~ '^\s*/\*' ? indent(from) : indent(p)
+  elseif before =~ '^\*' && before !~ '[{,]$'
+    return indent(p)
+  elseif before =~ '^/\*' && before !~ '\*/'
+    return indent(p) + (line =~ '^\*' ? 1 : 0)
+  elseif before =~ '^[[:alnum:]-]\+:$'
+    # (its value on the lines below)
+    return indent(p) + shiftwidth()
+  endif
+  # (after such a value: from its first line)
+  var l = p
+  while before =~ ';$' && l - 1 > at && getline(l - 1) =~ '[:,]\s*$' && indent(l - 1) <= indent(l)
+    l -= 1
+  endwhile
+  return max([0, indent(l) + (before =~ '{$' ? shiftwidth() : 0) - (line =~ '^}' ? shiftwidth() : 0)])
 enddef
 
 def Template(lnum: number): number
@@ -1540,6 +1564,9 @@ export def Ruby(own: string): number
   try
     g:ruby_indent_assignment_style = hanging ? 'hanging' : style
     return eval(own)
+  catch /^Vim\%((\a\+)\)\=:E121:/
+    # (an "end" vim's finds no beginning of)
+    return vimzip#blocks#Typing() ? max([0, indent(code) - shiftwidth()]) : indent(lnum)
   finally
     g:ruby_indent_assignment_style = style
   endtry

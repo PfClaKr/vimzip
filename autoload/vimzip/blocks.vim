@@ -332,7 +332,7 @@ export def Indent(): number
     elseif First(p, depth) == s
       # (a)  cmd: the next ones in line with it, where the file has them so)
       var beside = matchend(getline(s), '^\s*(\=[^()]*)\s\+\ze[^#[:blank:]]')
-      return !Typing() && beside > 0 && indent(lnum) == virtcol([s, beside + 1]) - 1 ? indent(lnum) : indent(s) + shiftwidth()
+      return !Typing() && beside > 0 && indent(lnum) == vimzip#field#Cells(strpart(getline(s), 0, beside)) ? indent(lnum) : indent(s) + shiftwidth()
     endif
     at = s
     base = indent(s) + shiftwidth()

@@ -436,8 +436,16 @@ augroup vimzip_indent
   " (Python's own languages)
   autocmd FileType starlark,tiltfile,snakemake,kivy if &l:indentexpr ==# '' | setlocal indentexpr=vimzip#indent#Python() indentkeys=0{,0},0),0],!^F,o,O,e,<:>,=elif,=except
         \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
-  autocmd FileType htmldjango,liquid if &l:indentexpr =~# '^\%(HtmlIndent\|GetLiquidIndent\)()$'
-        \ | let &l:indentexpr = 'vimzip#enter#Mixed("g:' . &l:indentexpr . '")' | setlocal indentkeys+=0=</,=end,=else,=elif,=elsif,=empty | endif
+  autocmd FileType htmldjango,liquid,jinja,twig,nunjucks if &l:indentexpr =~# '^$\|^\%(HtmlIndent\|GetLiquidIndent\)()$'
+        \ && expand('<afile>:t') !~? '\.\%(ya\=ml\|conf\|cfg\|ini\|sh\|json\|service\|env\|toml\|txt\|sql\|py\|properties\|js\|css\|md\)\>'
+        \ | setlocal indentexpr=vimzip#markup#Indent() indentkeys=o,O,<>>,!^F,0=</,0),0],0},=end,=else,=elif,=elsif,=elseif,=empty
+        \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
+  autocmd FileType eruby if &l:indentexpr =~# '^GetErubyIndent(' && get(b:, 'eruby_subtype', 'html') =~# '^\%(html\|xhtml\|xml\|svg\|turbo_stream\)$'
+        \ | setlocal indentexpr=vimzip#markup#Indent() indentkeys=o,O,<>>,!^F,0=</,0),0],0},=end,=else,=elsif,=rescue,=ensure,=when | endif
+  " (not in an .ejs that makes a script)
+  autocmd FileType svelte,ejs,astro if &l:indentexpr !~# '^vimzip#' && (&filetype !=# 'ejs' || line('$') < 3 || search('^\s*</\=\a', 'nw') > 0) | setlocal indentexpr=vimzip#markup#Indent()
+        \ indentkeys=o,O,<>>,!^F,0=</,0),0],0},=/if,=/each,=/await,=/key,=/snippet,=:else,=:then,=:catch
+        \ | let b:undo_indent = get(b:, 'undo_indent', 'exe') . ' | setlocal indentexpr< indentkeys<' | endif
   autocmd FileType julia if &l:indentexpr ==# 'GetJuliaIndent()' | setlocal indentexpr=vimzip#enter#Julia() | endif
   autocmd FileType,BufReadPost,BufNewFile * call s:KeepIndent()
   " (Enter after "/// text" put "//" there, without a space)
@@ -1120,8 +1128,18 @@ function! s:NewName(b, old, ...) abort
     execute 'silent! doautocmd <nomodeline> gutentags_buffer_' . a:b 'BufWritePost' fnameescape(expand('%:p'))
   endif
 endfunction
+" a new file's kind told by what is in it, a script without an extension (#!/usr/bin/env python3) or a Django
+" template: vim looks when a file is opened, when there was nothing in it yet
+function! s:KindNow() abort
+  if &buftype ==# '' && !exists('b:vimzip_kind') && (&filetype ==# '' && getline(1) =~# '^#!.'
+        \ || &filetype ==# 'html' && match(getline(1, 20), '{%-\=\s*\%(extends\|load\|block\|include\|if\|for\)\>') >= 0)
+    let b:vimzip_kind = 1
+    silent filetype detect
+  endif
+endfunction
 augroup vimzip_autosave
   autocmd!
+  autocmd BufWritePost * if str2nr(expand('<abuf>')) == bufnr('') | call s:KindNow() | endif
   autocmd BufFilePre * let s:old_name = expand('%:p')
   " (:w name in a buffer without one is no BufFilePost)
   autocmd BufWritePost * if !exists('b:vimzip_indented') && &buftype ==# '' && str2nr(expand('<abuf>')) == bufnr('')
@@ -2428,6 +2446,8 @@ function! s:GitGutterOn() abort
 endfunction
 " its keys are set with the other git keys (Space g, ]c [c)
 let g:gitgutter_map_keys = 0
+" (a file named [id].tsx is that file, not a pattern)
+let g:gitgutter_git_args = '--literal-pathspecs'
 " Space gp: the hunk in a popup at the cursor
 let g:gitgutter_preview_win_floating = 1
 " (in a frame as the other popups: without one it read as part of the code beside it)
@@ -2656,7 +2676,8 @@ function! s:TimelineUpdate() abort
   let [dir, name, out] = [shellescape(fnamemodify(f, ':h')), shellescape(fnamemodify(f, ':t')), []]
   " (no optional locks: a status refreshing the index right after a save made a git commit typed in
   " the terminal at that moment fail with index.lock)
-  let cmd = 'cd ' . dir . ' && GIT_OPTIONAL_LOCKS=0 git status --porcelain -- ' . name . '; echo @@; git -c core.quotepath=false log --follow -n 300 --name-only'
+  " (literal: to git [id].tsx is a pattern, which d.tsx beside it matched too)
+  let cmd = 'cd ' . dir . ' && export GIT_LITERAL_PATHSPECS=1 && GIT_OPTIONAL_LOCKS=0 git status --porcelain -- ' . name . '; echo @@; git -c core.quotepath=false log --follow -n 300 --name-only'
         \ . ' --format=%x01%h%x09%at%x09%an%x09%s -- ' . name
   call job_start(['sh', '-c', cmd], {'err_io': 'null', 'out_cb': {_, l -> add(out, l)},
         \ 'close_cb': {_ -> s:TimelineRender(f, out)}})
@@ -2725,9 +2746,11 @@ function! s:TimelineOpen() abort
       let path = it.path !=# '' ? it.path : expand('%')
       execute 'Gedit' fnameescape(it.sha . ':' . path)
       " the commit that added the file has nothing to compare with: show the file as it was
-      call system('git -C ' . shellescape(fnamemodify(s:tl.file, ':h')) . ' cat-file -e ' . shellescape(it.sha . '~1:' . path))
-      if !v:shell_error
-        call s:DiffSplit('leftabove', it.sha . '~1')
+      " (one that renamed it: with the name it had before, the next commit's in the list)
+      let old = get(filter([path, get(get(s:tl.items, i + 1, {}), 'path', '')], {_, p -> p !=# '' && [system('git -C '
+            \ . shellescape(fnamemodify(s:tl.file, ':h')) . ' cat-file -e ' . shellescape(it.sha . '~1:' . p)), v:shell_error][1] == 0}), 0, '')
+      if old !=# ''
+        call s:DiffSplit('leftabove', it.sha . '~1' . (old ==# path ? '' : ':' . fnameescape(old)))
       else
         setlocal nobuflisted
         nnoremap <buffer> <silent> q :<C-u>call <SID>TimelineCloseDiff()<CR>
@@ -3170,6 +3193,48 @@ function! s:NERDTreeSortChildren() dict
   let self.children = map(sort(keys), {_, k -> kids[str2nr(matchstr(k, '\d\+$'))]})
   let g:NERDTreeOldSortOrder = g:NERDTreeSortOrder
 endfunction
+" Read again (a file made or deleted in it, a git pull), it looked for each file with some ten of those
+" comparisons and asked the disk for all of it twice: vim stood still for 3.5 s in a folder of 2000 files.
+" The nodes there are by their path instead, and of a file only what changed.
+function! s:NERDTreeRefresh() dict
+  let tree = self.getNerdtree()
+  call self.path.refresh(tree)
+  if !self.isOpen && empty(self.children)
+    return
+  endif
+  let [dir, had, kids, bad] = [substitute(self.path.str(), '/$', '', '') . '/', {}, [], []]
+  for k in self.children
+    let had[k.path.getLastPathComponent(0)] = k
+  endfor
+  for i in self._glob('*', 1) + self._glob('.*', 0)
+    let name = fnamemodify(i, i[-1 :] ==# '/' ? ':h:t' : ':t')
+    let node = get(had, name, {})
+    try
+      if !empty(node) && node.path.isDirectory == isdirectory(dir . name)
+        if node.path.isDirectory || node.path.isSymLink || getftype(dir . name) !=# 'file'
+          call node.refresh()
+        else
+          let node.path.isReadOnly = !filewritable(dir . name)
+          let node.path.isExecutable = getfperm(dir . name) =~# 'x'
+          call g:NERDTreePathNotifier.NotifyListeners('refresh', node.path, tree, {})
+          call node.path.cacheDisplayString()
+        endif
+      else
+        let node = g:NERDTreeFileNode.New(g:NERDTreePath.New(i), tree)
+        let node.parent = self
+        call g:NERDTreePathNotifier.NotifyListeners('init', node.path, tree, {})
+      endif
+      call add(kids, node)
+    catch /^NERDTree.\(InvalidArguments\|InvalidFiletype\)Error/
+      call add(bad, i)
+    endtry
+  endfor
+  let self.children = kids
+  call self.sortChildren()
+  if !empty(bad)
+    call nerdtree#echoWarning(len(bad) . ' Invalid file(s): ' . join(bad, ', '))
+  endif
+endfunction
 " It also renders by appending to one string, which copies it once per line; collect a list.
 function! s:NERDTreeRender(depth, drawText) dict
   let out = []
@@ -3183,7 +3248,8 @@ function! s:NERDTreeRenderInto(node, depth, drawText, out) abort
   endif
   if a:node.path.isDirectory ==# 1 && a:node.isOpen ==# 1
     let kids = a:node.getVisibleChildren()
-    if a:node.isCascadable() && a:depth > 0
+    " (only a folder with one thing in it can be: the visible ones were looked for twice)
+    if len(kids) == 1 && a:depth > 0 && a:node.isCascadable()
       call s:NERDTreeRenderInto(kids[0], a:depth, 0, a:out)
     else
       for k in kids
@@ -3229,6 +3295,7 @@ function! s:FastNERDTree() abort
   if exists('g:NERDTreeDirNode') && exists('g:NERDTreeFileNode') && !exists('s:nerdtree_sort')
     let s:nerdtree_sort = g:NERDTreeDirNode.sortChildren
     let g:NERDTreeDirNode.sortChildren = function('s:NERDTreeSortChildren')
+    let g:NERDTreeDirNode.refresh = function('s:NERDTreeRefresh')
     let g:NERDTreeDirNode._renderToString = function('s:NERDTreeRender')
     let g:NERDTreeFileNode._renderToString = function('s:NERDTreeRender')
   endif
@@ -3993,7 +4060,7 @@ function! s:Status(w) abort
     for n in range(1, winnr('$'))
       let [r, c] = win_screenpos(n)
       if c > col && c < col + winwidth(w) && r == row + winheight(w) + 1 + !empty(getwininfo(w)[0].winbar)
-        let line .= repeat(' ', c - col - strdisplaywidth(line)) . ' ' . s:Title(win_getid(n))
+        let line .= repeat(' ', c - col - strwidth(line)) . ' ' . s:Title(win_getid(n))
       endif
     endfor
     return '%#VimzipTitle#' . s:Esc(line)
@@ -4593,7 +4660,7 @@ function! s:AiSend(selected) abort
   let [first, last] = a:selected ? [line("'<"), line("'>")] : [line('.'), line('.')]
   let file = &buftype ==# '' && bufname(b) !=# '' && bufname(b) !~# '^\a\+://' ? fnamemodify(bufname(b), ':p') : ''
   let from = {'file': file, 'first': first, 'last': last, 'filetype': &filetype, 'modified': &modified || !filereadable(file),
-        \ 'lines': a:selected ? getregion(getpos("'<"), getpos("'>"), {'type': visualmode()}) : [getline('.')],
+        \ 'lines': a:selected ? s:SelectedLines() : [getline('.')],
         \ 'problems': get(g:, 'vimzip_ai_problems', 1) && file !=# ''
         \   ? filter(s:ProblemItems(), 'get(v:val, "bufnr", 0) == b && v:val.lnum >= first && v:val.lnum <= last') : []}
   if match(from.lines, '\S') < 0
@@ -6453,7 +6520,25 @@ nnoremap <silent> <leader>fb :<C-u>call <SID>Buf('Buffers')<CR>
 nnoremap <silent> <leader>fr :<C-u>call <SID>Buf('History')<CR>
 nnoremap <silent> <leader>fp :<C-u>call <SID>PickProject()<CR>
 function! s:Selection() abort
-  return join(getregion(getpos("'<"), getpos("'>"), {'type': visualmode()}), "\n")
+  return join(s:SelectedLines(), "\n")
+endfunction
+" (a block to the end of each line, Ctrl+v and $: getregion() stops at the column of its corner)
+function! s:SelectedLines() abort
+  let view = winsaveview()
+  normal! gv
+  let [from, to] = [getpos('v'), getpos('.')]
+  if mode() ==# "\<C-v>" && winsaveview().curswant == v:maxcol
+    let left = min([virtcol('v', 1)[0], virtcol('.', 1)[0]])
+    let lines = getline(min([from[1], to[1]]), max([from[1], to[1]]))
+    " (a tab the block starts within: its rest as spaces, as y copies it)
+    call map(lines, {_, l -> [l, matchstr(l, '\%>' . (left - 1) . 'v.*')]})
+    call map(lines, {_, l -> repeat(' ', strdisplaywidth(strpart(l[0], 0, strlen(l[0]) - strlen(l[1]))) - left + 1) . l[1]})
+  else
+    let lines = getregion(from, to, {'type': mode()})
+  endif
+  execute "normal! \<Esc>"
+  call winrestview(view)
+  return lines
 endfunction
 
 " tabs and files
@@ -6862,10 +6947,10 @@ function! s:Say(msg, ...) abort
   " (at least one cell: in a terminal 12 wide or less the cutting never ended)
   let room = max([1, &columns - 12])
   let msg = a:msg =~# 'Space \|Ctrl+\|\<F\d' ? vimzip#shortcuts#Told(a:msg) : a:msg
-  if strdisplaywidth(msg) > room
+  if strwidth(msg) > room
     " (by screen cells: a Hangul letter takes two)
     let msg = strcharpart(msg, 0, room)
-    while strdisplaywidth(msg) > room - 1
+    while strwidth(msg) > room - 1
       let msg = strcharpart(msg, 0, strchars(msg) - 1)
     endwhile
     let msg .= '…'
@@ -6901,7 +6986,7 @@ endfunction
 " a question with a likely answer in it, shown selected as in VSCode: a letter typed takes its place
 " (it went after it: "price" over "price" asked for "priceprice"), Enter takes it, an arrow edits it
 function! s:AskOver(prompt, text, cancel) abort
-  if a:text ==# '' || strdisplaywidth(a:prompt . a:text) > &columns - 12
+  if a:text ==# '' || strwidth(a:prompt . a:text) > &columns - 12
     return inputdialog(a:prompt, a:text, a:cancel)
   endif
   redraw
@@ -7526,13 +7611,15 @@ function! s:ProblemItems() abort
   let seen = {}
   for i in items
     let key = i.bufnr . ':' . i.lnum
-    let seen[key] = add(get(seen, key, []), [i.col, i.text])
+    let seen[key] = add(get(seen, key, []), [i.col, i.text, i.type])
   endfor
   " (the build's, where the checks did not already say so: at the same column, or in the same words; by
-  " the line alone, a second error on it was left out)
+  " the line alone, a second error on it was left out; a warning says nothing of an error there, and no
+  " check of a test that failed)
   for i in s:build_problems
-    let [col, text] = [get(i, 'col', 0), trim(get(i, 'text', ''))]
-    if empty(filter(copy(get(seen, get(i, 'bufnr', 0) . ':' . get(i, 'lnum', 0), [])), '!col || !v:val[0] || v:val[0] == col || stridx(v:val[1], text) >= 0'))
+    let [col, text, type, test] = [get(i, 'col', 0), trim(get(i, 'text', '')), get(i, 'type', 'E'), get(i, 'test', 0)]
+    if empty(filter(copy(get(seen, get(i, 'bufnr', 0) . ':' . get(i, 'lnum', 0), [])),
+          \ '!test && (!col || !v:val[0] || v:val[0] == col) && (type !=# "E" || v:val[2] ==# "E") || stridx(v:val[1], text) >= 0'))
       call add(items, i)
     endif
   endfor
@@ -7867,7 +7954,7 @@ function! s:TestDone(run, status, job) abort
     " (it did not come to the tests: the compiler's errors)
     call s:BuildProblems(out, a:run.top)
   elseif a:status != 0
-    let s:build_problems = said.items
+    let s:build_problems = map(said.items, 'extend(v:val, {"test": 1})')
     call vimzip#cols#build(s:build_problems, out)
   endif
   call s:ProblemsUpdate()
@@ -8504,6 +8591,16 @@ function! s:PairClose(ch) abort
   endif
   return a:ch
 endfunction
+" "<% if (a) { %>": the } put in behind belongs to another "<% } %>" further down
+function! s:PairPercent() abort
+  let line = getline('.')
+  let rest = strpart(line, col('.') - 1)
+  if s:PairsOn() && line[col('.') - 2] ==# '%' && rest =~# '^[)}]\+$' && strpart(line, 0, col('.') - 1) =~# '<%[^%]*{[^{}%]*[-_]\=%$'
+        \ && index(s:closers, s:PairPlace(rest[0], line('.'), len(rest) - 1)) >= 0
+    return repeat("\<Del>", len(rest)) . '>'
+  endif
+  return '>'
+endfunction
 function! s:PairJoin(at) abort
   let next = getline(line('.') + 1)
   let s:blocks = s:blocks[: -2]
@@ -8770,6 +8867,7 @@ inoremap <expr> <silent> " <SID>PairQuote('"')
 inoremap <expr> <silent> ' <SID>PairQuote("'")
 inoremap <expr> <silent> ` <SID>PairQuote('`')
 inoremap <expr> <silent> <BS> <SID>PairBS()
+autocmd vimzip_indent FileType ejs,eruby inoremap <buffer> <expr> <silent> > <SID>PairPercent()
 inoremap <expr> <silent> <C-h> <SID>PairBS()
 inoremap <expr> <silent> <CR> <SID>PairCR()
 inoremap <expr> <silent> / <SID>StarSlash()
@@ -8999,7 +9097,7 @@ function! s:Untab(text, ts) abort
   let out = ''
   for part in parts[: -2]
     let out .= part
-    let out .= repeat(' ', a:ts - strdisplaywidth(out) % a:ts)
+    let out .= repeat(' ', a:ts - strwidth(out) % a:ts)
   endfor
   return out . parts[-1]
 endfunction
@@ -9222,7 +9320,7 @@ function! s:PeekShow(file, lnum, lines) abort
   let s:peek = {'file': a:file, 'lnum': a:lnum}
   let title = ' ' . fnamemodify(a:file, ':~:.') . ':' . a:lnum . '  Enter: go there (Ctrl+v beside, Ctrl+x below)  Esc: close '
   " (as wide as its title, further left for it where the cursor is far to the right: it was cut there)
-  let width = min([max([80, strdisplaywidth(title)]), &columns - 10])
+  let width = min([max([80, strwidth(title)]), &columns - 10])
   let at = screenpos(win_getid(), line('.'), col('.')).col
   let id = popup_atcursor(shown, {'title': title, 'col': max([1, min([at, &columns - width - 4])]),
         \ 'border': [], 'borderchars': ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], 'padding': [0, 1, 0, 1],
@@ -10019,7 +10117,7 @@ function! s:GitRun(cmd, ...) abort
   endif
   " (also a new file not saved yet: compared with an empty staged copy git does not have)
   if get(a:, 1, 0) && &buftype ==# '' && expand('%') !~# '^\a\+://'
-    call system('git -C ' . shellescape(expand('%:p:h')) . ' ls-files --error-unmatch -- ' . shellescape(expand('%:t')))
+    call system('git --literal-pathspecs -C ' . shellescape(expand('%:p:h')) . ' ls-files --error-unmatch -- ' . shellescape(expand('%:t')))
     if v:shell_error
       call s:Say(expand('%:t') . ' is not in git yet', 'WarningMsg')
       return
@@ -10065,7 +10163,7 @@ function! s:GitCommit(args) abort
     let c = confirm('The conflicts are resolved in ' . join(left, ', ') . '. Stage and commit?', "&Yes\n&No", 1)
     redraw
     if c != 1 | return | endif
-    call FugitiveExecute(['add', '--'] + map(left, 'top . "/" . v:val'))
+    call FugitiveExecute(['--literal-pathspecs', 'add', '--'] + map(left, 'top . "/" . v:val'))
   endif
   let staged = FugitiveExecute(['diff', '--cached', '--quiet']).exit_status
   if a:args ==# '' && staged == 0 && !filereadable(FugitiveGitDir() . '/MERGE_HEAD')
@@ -10074,7 +10172,7 @@ function! s:GitCommit(args) abort
       call s:Say('Nothing to commit')
       return
     endif
-    let c = confirm('Nothing is staged (s stages a file). Stage ' . (changes > 1 ? 'all ' . changes . ' changes' : 'the change')
+    let c = confirm('Nothing is staged (s' . (&filetype ==# 'fugitive' ? '' : ' in Space gs') . ' stages a file). Stage ' . (changes > 1 ? 'all ' . changes . ' changes' : 'the change')
           \ . ' and commit?', "&Yes\n&No", 1)
     redraw
     if c != 1 | return | endif
@@ -10098,6 +10196,14 @@ function! s:GitCommit(args) abort
     endfor
   endif
   execute 'Git commit -q' . a:args
+endfunction
+" (Commit in the list of every action, Space p)
+function! VimzipCommit() abort
+  call s:EditWin()
+  if s:InGit()
+    call s:QuietWrite('wall')
+    call s:GitCommit('')
+  endif
 endfunction
 function! s:GitCommitted() abort
   let r = FugitiveResult()
