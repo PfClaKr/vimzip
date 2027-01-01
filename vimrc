@@ -45,6 +45,13 @@ if !executable(&shell) && !executable(matchstr(&shell, '^\S\+'))
   let &shell = executable('/bin/bash') ? '/bin/bash' : '/bin/sh'
   let $SHELL = &shell
 endif
+" a login shell that reads no sh commands (tcsh, nushell ...): searching, tests and stashes failed. Its own are
+" the terminals, sh does the rest
+let s:own_shell = ''
+if &shell =~# '\%(^\|/\)\%(t\=csh\|nu\|elvish\|xonsh\|pwsh\|rc\|es\)\%(\s\|$\)'
+  let s:own_shell = &shell
+  let &shell = executable('/bin/bash') ? '/bin/bash' : '/bin/sh'
+endif
 " a cache file named after a path ('/' as '%'), or after a hash of it when that name would be too
 " long for a file name (255 bytes, reached sooner with Korean; room left for a '.tmp')
 function! s:CacheName(path, ext) abort
@@ -109,6 +116,8 @@ function! s:Later() abort
   for file in uniq(map(copy(s:later), 'v:val[1]'))
     execute 'runtime!' file
   endfor
+  " (SourcePost is not told of a script read in an autocommand: the lists had none of vimzip's settings)
+  runtime autoload/fzf.vim
   let s:later = []
   call s:GvNames()
   call s:FastNERDTree()
@@ -158,8 +167,13 @@ function! s:MatchOp(name, ...) abort
   endif
 endfunction
 function! s:MatchOps() abort
+  " (in a line as long as a minified file matchit's % took minutes: vim's own there)
+  nnoremap <silent> <expr> <Plug>(MatchitNormalForward) col('$') > 10000 ? '%' : ":\<lt>C-u>call matchit#Match_wrapper('', 1, 'n')\<lt>CR>"
+  xnoremap <silent> <Plug>(vimzip-matchit) :<C-u>call matchit#Match_wrapper('', 1, 'v')<CR>:if line("''") != line('.') <Bar><Bar> col("''") != col('$') <Bar> execute "normal! m'" <Bar> endif<CR>gv``
+  xnoremap <silent> <Plug>(vimzip-match) %
+  xmap <silent> <expr> <Plug>(MatchitVisualForward) col('$') > 10000 ? "\<lt>Plug>(vimzip-match)" : "\<lt>Plug>(vimzip-matchit)"
   " (d50%, y3%: whole lines, up to that far into the file, as in vim)
-  onoremap <silent> <expr> <Plug>(MatchitOperationForward) v:count ? '%' : ':<C-u>call <SID>MatchOp("matchit#Match_wrapper", "", 1, "o")<CR>'
+  onoremap <silent> <expr> <Plug>(MatchitOperationForward) v:count <Bar><Bar> col('$') > 10000 ? '%' : ':<C-u>call <SID>MatchOp("matchit#Match_wrapper", "", 1, "o")<CR>'
   onoremap <silent> <Plug>(MatchitOperationBackward) :<C-u>call <SID>MatchOp('matchit#Match_wrapper', '', 0, 'o')<CR>
   onoremap <silent> <Plug>(MatchitOperationMultiBackward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'bW', 'o')<CR>
   onoremap <silent> <Plug>(MatchitOperationMultiForward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'W', 'o')<CR>
@@ -1449,6 +1463,14 @@ function! s:SyntaxSync() abort
       syntax sync clear
     endif
     syntax sync minlines=300
+  elseif &syntax =~# '^\%(java\|type\)script' && sync =~# 'the first line' && line('$') > 6000
+    " (read from the first line: the end of 30000 lines of JavaScript took 2 s, and longer ones lost their colors)
+    syntax sync clear
+    syntax sync minlines=1000
+  elseif &syntax ==# 'php' && sync =~# 'the first line' && line('$') > 6000
+    syntax sync clear
+    syntax sync match vimzipPhpSync grouphere phpRegion /^\s*\%(\%(abstract\|final\|public\|static\|private\|protected\)\s\+\)*\%(function\|class\)\s/
+    syntax sync minlines=3000
   endif
 endfunction
 augroup vimzip_code
@@ -2983,8 +3005,17 @@ function! s:Tags(query, bang) abort
         \ . 'printf "%-24s\t%s\t%s\n", substr($0, 1, i - 1), r, t }')
         \ . ' n=' . (len(getcwd()) + 1) . ' d=' . s:Sh(escape(getcwd(), '\') . '/')
         \ . ' m=' . (up ==# '' ? 0 : len(root) + 1) . ' e=' . s:Sh(escape(root, '\') . '/') . ' u=' . up . ' ' . join(map(files, 's:Sh(v:val)'))
-  call fzf#vim#tags('', fzf#vim#with_preview({'source': list, 'placeholder': '--tag {2}:{-1}:{3..}',
-        \ 'options': ['--query', a:query, '--prompt', 'Symbol> ']}), a:bang)
+  let path = $PATH
+  if !executable('perl')
+    " (fzf.vim gives up without one)
+    let $PATH .= ':' . $VIMZIP . '/autoload/fzf/without-perl'
+  endif
+  try
+    call fzf#vim#tags('', fzf#vim#with_preview({'source': list, 'placeholder': '--tag {2}:{-1}:{3..}',
+          \ 'options': ['--query', a:query, '--prompt', 'Symbol> ']}), a:bang)
+  finally
+    let $PATH = path
+  endtry
 endfunction
 command! -bang -nargs=* Tags call s:Tags(<q-args>, <bang>0)
 " search for the selection / the word under the cursor, as plain text
@@ -3140,6 +3171,9 @@ let g:fzf_layout = {'window': {'width': 0.9, 'height': 0.8}}
 let s:fzf_own_command = $FZF_DEFAULT_COMMAND
 function! VimzipFzfRun(Run, args) abort
   let env = environ()
+  if s:own_shell !=# ''
+    let $SHELL = &shell
+  endif
   let $FZF_DEFAULT_OPTS = trim('--bind=tab:toggle-out,enter:wait+accept ' . $FZF_DEFAULT_OPTS . ' --bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up'
         \ . ',ctrl-f:preview-page-down,ctrl-b:preview-page-up,shift-down:preview-down,shift-up:preview-up'
         \ . ' --no-select-1 --no-exit-0 --no-print-query --no-print0 --no-expect --no-header-lines')
@@ -3150,7 +3184,7 @@ function! VimzipFzfRun(Run, args) abort
   try
     return call(a:Run, a:args)
   finally
-    for name in ['FZF_DEFAULT_OPTS', 'FZF_DEFAULT_COMMAND']
+    for name in ['FZF_DEFAULT_OPTS', 'FZF_DEFAULT_COMMAND', 'SHELL']
       if has_key(env, name)
         call setenv(name, env[name])
       else
@@ -4467,7 +4501,28 @@ command! -bang VimzipQuitAll call s:QuitAll(<bang>0)
 command! -bang VimzipWriteQuitAll silent! wall | call s:QuitAll(<bang>0)
 " (echo: the command :q stands for stayed on the line below, ":VimzipQuit")
 command! -bang VimzipQuit echo "" | call s:Quit(<bang>0)
-command! -bang VimzipWriteQuit update | call s:Quit(<bang>0)
+" (a new file with no name is asked for one, as Ctrl+s does: "E32: No file name" it was)
+function! s:NoName() abort
+  return &buftype ==# '' && bufname('') ==# '' && &modified
+endfunction
+function! s:WriteQuit(bang) abort
+  if s:NoName()
+    call s:Save()
+    if s:NoName()
+      return
+    endif
+  endif
+  try
+    execute 'update' . (a:bang ? '!' : '')
+  catch
+    call s:Say(substitute(v:exception, '^Vim(\a\+):', '', ''), 'ErrorMsg')
+    return
+  endtry
+  call s:Quit(a:bang)
+endfunction
+command! -bang VimzipWriteQuit call s:WriteQuit(<bang>0)
+command! VimzipWrite call s:Save()
+cnoreabbrev <expr> w getcmdtype() ==# ':' && getcmdline() ==# 'w' && <SID>NoName() ? 'VimzipWrite' : 'w'
 nnoremap <silent> <C-w>q :<C-u>VimzipQuit<CR>
 nnoremap <silent> <C-w><C-q> :<C-u>VimzipQuit<CR>
 nnoremap <silent> <C-w>c :<C-u>VimzipQuit<CR>
@@ -4565,7 +4620,7 @@ function! s:ToggleTerm() abort
     execute 'resize' s:PanelSize('term')
     call s:TermResume()
   else
-    if !s:Split(s:Bottom(get(s:, 'build', -1), 'leftabove vertical terminal', 'botright terminal ++rows=' . s:PanelSize('term')) . ' ++kill=hup ++close')
+    if !s:Split(s:Bottom(get(s:, 'build', -1), 'leftabove vertical terminal', 'botright terminal ++rows=' . s:PanelSize('term')) . ' ++kill=hup ++close ' . s:own_shell)
       return
     endif
     call s:TermKeys()
@@ -4615,7 +4670,7 @@ function! s:ToggleAi() abort
     " (closed when the agent is done; one that failed, not installed or a mistyped name, stays to
     " say why: it went as soon as it came, with nothing said)
     let buf = -1  " (there before the lambda, which then sees it set)
-    let buf = term_start([&shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup', 'term_name': 'AI: ' . cmd,
+    let buf = term_start([s:own_shell ?? &shell, &shellcmdflag, cmd], {'curwin': 1, 'term_kill': 'hup', 'term_name': 'AI: ' . cmd,
           \ 'out_cb': {_, msg -> vimzip#ai#output(buf, msg)},
           \ 'exit_cb': {_, status -> timer_start(100, {-> s:AiDone(buf, status)})}})
     if bufexists(t) && t != buf
@@ -5159,7 +5214,7 @@ function! s:NewTerm(vert) abort
     call s:EditWin()  " (beside the editor, not splitting the tree or the outline)
   endif
   let [from, height] = [win_getid(), &buftype ==# 'terminal' ? winheight(0) : 0]
-  if !s:Split((a:vert ? 'vertical ' : '') . 'terminal ++kill=hup ++close')
+  if !s:Split((a:vert ? 'vertical ' : '') . 'terminal ++kill=hup ++close ' . s:own_shell)
     return
   endif
   call s:TermKeys()
@@ -6119,7 +6174,7 @@ function! s:Pixels(buf) abort
   if has('gui_running') || $TMUX !=# '' || $TERM =~# '^screen'
     return ''
   endif
-  if &termguicolors && ($KITTY_WINDOW_ID !=# '' || $TERM =~# 'kitty\|ghostty' || $TERM_PROGRAM ==# 'ghostty')
+  if &termguicolors && ($KITTY_WINDOW_ID !=# '' || $TERM . $VIMZIP_TERM =~# 'kitty\|ghostty' || $TERM_PROGRAM ==# 'ghostty')
     return 'kitty'
   endif
   " (the answer to vim's question at start, DA1: 4 among its numbers is sixel)

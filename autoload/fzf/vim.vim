@@ -53,8 +53,16 @@ let s:with_colon = join(['p=$1; shift; case $1 in --tag) ;; *:*) r=$1; f=; [ -f 
       \ 'while [ "$r" ]; do f=$f${r%%:*}; [ -f "$f" ] && break; [ "$r" = "${r#*:}" ] && break; r=${r#*:}; f=$f:; done;',
       \ 'case $f in *:*) if [ -f "$f" ]; then l=; [ "$f" = "$1" ] || { l=${1#"$f"}; l=${l#:}; l=:${l%%:*}; };',
       \ 'exec "$0" "$p" "/dev/fd/3$l" 3<"$f"; fi;; esac;; esac; exec "$0" "$p" "$@"'], ' ')
+let s:no_bash = expand('<sfile>:p:h') . '/preview.sh'
 function! fzf#vim#with_preview(...) abort
+  let own = get(get(g:, 'fzf_vim', {}), 'preview_bash', '') !=# '' || executable('bash')
+  if !own
+    let g:fzf_vim = extend(get(g:, 'fzf_vim', {}), {'preview_bash': exepath('sh')})
+  endif
   let spec = call(s:Preview, a:000)
+  if get(get(g:, 'fzf_vim', {}), 'preview_bash', '') ==# exepath('sh') && type(get(spec, 'options', 0)) == v:t_list
+    call map(spec.options, {_, o -> substitute(o, '^\S* \zs\S*/preview\.sh\S*', {-> fzf#shellescape(s:no_bash)}, '')})
+  endif
   if type(get(spec, 'options', 0)) == v:t_list
     let i = index(spec.options, '--preview') + 1
     if i > 0 && get(spec.options, i, '') =~# '^\S*bash '
