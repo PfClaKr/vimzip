@@ -166,3 +166,18 @@ If CMake fails (a missing package), what it found before is kept, else the proje
 headers are used instead, and `:CMake` tries again; so are they for projects without CMake (as
 VSCode's default include path does). A project's own `compile_commands.json` always comes first.
 `let g:vimzip_cmake = 0` turns this off.
+
+## Updates and files
+
+`install.sh` asks whether vimzip starts as `vim` or as `vimzip` with your vim left as it is, whether git and
+other programs open it, and a few settings. The answers go to `~/.config/vimzip/vimrc` and your shell's rc
+file (bash, zsh or fish); run it again to change them.
+
+Once a week vimzip looks on github.com for a newer release and says so (`:VimzipUpdate` gets it).
+`let g:vimzip_update = 'auto'` downloads it too, `0` (or `VIMZIP_UPDATE=0`) never looks: for
+machines where connections out are watched. Without a network route or a proxy nothing is sent at
+all. A download is checked (sha256, its vim runs), unpacked to `~/vimzip.new` and put in place at
+the next start while no vim of the old one is running; the old one stays as `~/vimzip.old`.
+
+Undo history, sessions and tags live in `~/.cache/vimzip`. Entries unused for 90 days (tags, words)
+or a year (undo, sessions) are removed automatically; `:VimzipInfo` shows the size.
