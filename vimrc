@@ -158,8 +158,13 @@ function! s:MatchOp(name, ...) abort
   endif
 endfunction
 function! s:MatchOps() abort
+  " (in a line as long as a minified file matchit's % took minutes: vim's own there)
+  nnoremap <silent> <expr> <Plug>(MatchitNormalForward) col('$') > 10000 ? '%' : ":\<lt>C-u>call matchit#Match_wrapper('', 1, 'n')\<lt>CR>"
+  xnoremap <silent> <Plug>(vimzip-matchit) :<C-u>call matchit#Match_wrapper('', 1, 'v')<CR>:if line("''") != line('.') <Bar><Bar> col("''") != col('$') <Bar> execute "normal! m'" <Bar> endif<CR>gv``
+  xnoremap <silent> <Plug>(vimzip-match) %
+  xmap <silent> <expr> <Plug>(MatchitVisualForward) col('$') > 10000 ? "\<lt>Plug>(vimzip-match)" : "\<lt>Plug>(vimzip-matchit)"
   " (d50%, y3%: whole lines, up to that far into the file, as in vim)
-  onoremap <silent> <expr> <Plug>(MatchitOperationForward) v:count ? '%' : ':<C-u>call <SID>MatchOp("matchit#Match_wrapper", "", 1, "o")<CR>'
+  onoremap <silent> <expr> <Plug>(MatchitOperationForward) v:count <Bar><Bar> col('$') > 10000 ? '%' : ':<C-u>call <SID>MatchOp("matchit#Match_wrapper", "", 1, "o")<CR>'
   onoremap <silent> <Plug>(MatchitOperationBackward) :<C-u>call <SID>MatchOp('matchit#Match_wrapper', '', 0, 'o')<CR>
   onoremap <silent> <Plug>(MatchitOperationMultiBackward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'bW', 'o')<CR>
   onoremap <silent> <Plug>(MatchitOperationMultiForward) :<C-u>call <SID>MatchOp('matchit#MultiMatch', 'W', 'o')<CR>
@@ -1431,6 +1436,14 @@ function! s:SyntaxSync() abort
       syntax sync clear
     endif
     syntax sync minlines=300
+  elseif &syntax =~# '^\%(java\|type\)script' && sync =~# 'the first line' && line('$') > 6000
+    " (read from the first line: the end of 30000 lines of JavaScript took 2 s, and longer ones lost their colors)
+    syntax sync clear
+    syntax sync minlines=1000
+  elseif &syntax ==# 'php' && sync =~# 'the first line' && line('$') > 6000
+    syntax sync clear
+    syntax sync match vimzipPhpSync grouphere phpRegion /^\s*\%(\%(abstract\|final\|public\|static\|private\|protected\)\s\+\)*\%(function\|class\)\s/
+    syntax sync minlines=3000
   endif
 endfunction
 augroup vimzip_code
